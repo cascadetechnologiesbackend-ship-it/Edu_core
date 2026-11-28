@@ -7,11 +7,16 @@ import {
   uuid,
   text,
   boolean,
+  integer,
   timestamp,
+  date,
+  jsonb,
   pgEnum,
   index,
   unique,
+  uniqueIndex,
   bigint,
+  numeric,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 import { schools, academicYears, users } from "./core";
@@ -65,6 +70,43 @@ export const familyRelationEnum = pgEnum("family_relation", [
   "GRANDPARENT",
 ]);
 
+export const penStatusEnum = pgEnum("pen_status", [
+  "MISSING",
+  "PENDING_SDMS_IMPORT",
+  "VERIFIED",
+  "DUPLICATE_FLAGGED",
+]);
+
+export const rollNumberStatusEnum = pgEnum("roll_number_status", [
+  "PROVISIONAL",
+  "FINAL",
+]);
+
+export const apaarIdStatusEnum = pgEnum("apaar_id_status", [
+  "NOT_REQUESTED",
+  "PENDING",
+  "CONSENT_PENDING",
+  "CONSENT_REFUSED",
+  "DEMOGRAPHIC_MISMATCH",
+  "PENDING_UDISE",
+  "GENERATED",
+  "MANUAL_OVERRIDE",
+  "NOGEN",
+  "WITHDRAWN",
+  "FAILED",
+]);
+
+export const apaarConsentStatusEnum = pgEnum("apaar_consent_status", [
+  "NOT_COLLECTED",
+  "GRANTED",
+  "OPTED_OUT",
+]);
+
+export type PenStatus = (typeof penStatusEnum.enumValues)[number];
+export type RollNumberStatus = (typeof rollNumberStatusEnum.enumValues)[number];
+export type ApaarIdStatus = (typeof apaarIdStatusEnum.enumValues)[number];
+export type ApaarConsentStatus = (typeof apaarConsentStatusEnum.enumValues)[number];
+
 // ─── students ─────────────────────────────────────────────────────────────────
 
 export const students = pgTable(
@@ -102,12 +144,36 @@ export const students = pgTable(
     pincode: text("pincode"),
     // Aadhaar — last 4 digits ONLY (DPDP mandatory)
     aadhaarLast4: text("aadhaar_last4"), // "1234" only — NEVER full number
-    apaarId: text("apaar_id"), // Academic Bank of Credits ID
+    penNumber: text("pen_number"), // 11-digit UDISE+ Permanent Education Number (unique per school)
+    penStatus: penStatusEnum("pen_status").notNull().default("MISSING"),
+    stateStudentCode: text("state_student_code"),
+    aadhaarNameMatch: boolean("aadhaar_name_match"),
+    aadhaarDobMatch: boolean("aadhaar_dob_match"),
+    aadhaarGenderMatch: boolean("aadhaar_gender_match"),
+    udiseEnrolledUnder: text("udise_enrolled_under"),
+    sdmsProfileSyncAt: timestamp("sdms_profile_sync_at", { withTimezone: true }),
+    apaarId: text("apaar_id"), // 12-digit Academic Bank of Credits / APAAR ID
+    studentIdentifier: text("student_identifier"), // Institutional scheme ID (e.g. STU-2026-0001)
+    rollNumberStatus: rollNumberStatusEnum("roll_number_status")
+      .notNull()
+      .default("PROVISIONAL"),
+    apaarIdStatus: apaarIdStatusEnum("apaar_id_status")
+      .notNull()
+      .default("NOT_REQUESTED"),
+    apaarConsentStatus: apaarConsentStatusEnum("apaar_consent_status")
+      .notNull()
+      .default("NOT_COLLECTED"),
+    apaarConsentDate: timestamp("apaar_consent_date", { withTimezone: true }),
+    apaarRequestedAt: timestamp("apaar_requested_at", { withTimezone: true }),
+    apaarRequestedById: uuid("apaar_requested_by_id"),
+    apaarVerifiedById: uuid("apaar_verified_by_id"),
+    apaarNotes: text("apaar_notes"),
     // Photo (S3 signed URL — not stored directly)
     photoS3Key: text("photo_s3_key"),
     // Class assignment (denormalised for performance — canonical in student_class_history)
     currentClassId: uuid("current_class_id"),
     currentSectionId: uuid("current_section_id"),
+    streamId: uuid("stream_id"),
     rollNumber: text("roll_number"),
     // Admission
     admissionDate: timestamp("admission_date", {
@@ -118,6 +184,19 @@ export const students = pgTable(
     rteApplicant: boolean("rte_applicant").notNull().default(false),
     optInTransport: boolean("opt_in_transport").notNull().default(false),
     optInHostel: boolean("opt_in_hostel").notNull().default(false),
+    isCwsn: boolean("is_cwsn").notNull().default(false),
+    cwsnNeedsScribe: boolean("cwsn_needs_scribe").notNull().default(false),
+    cwsnCompensatoryMinutesPerHour: integer("cwsn_compensatory_minutes_per_hour")
+      .notNull()
+      .default(0),
+    effectiveFromDate: date("effective_from_date"),
+    previousSchoolDaysPresent: integer("previous_school_days_present")
+      .notNull()
+      .default(0),
+    previousSchoolWorkingDays: integer("previous_school_working_days")
+      .notNull()
+      .default(0),
+    boardRollNumber: text("board_roll_number"),
     // Linked user account (for student login)
     userId: uuid("user_id"),
     // Primary parent/guardian user
@@ -169,6 +248,18 @@ export const students = pgTable(
     schoolRollIdx: index("students_school_roll_number_idx").on(
       t.schoolId,
       t.rollNumber,
+    ),
+    schoolStudentIdentifierUnique: uniqueIndex(
+      "students_school_student_identifier_unique",
+    )
+      .on(t.schoolId, t.studentIdentifier)
+      .where(sql`${t.studentIdentifier} IS NOT NULL`),
+    schoolPenUnique: uniqueIndex("students_school_pen_unique")
+      .on(t.schoolId, t.penNumber)
+      .where(sql`${t.penNumber} IS NOT NULL`),
+    schoolApaarIdx: index("students_school_apaar_idx").on(
+      t.schoolId,
+      t.apaarId,
     ),
   }),
 );
@@ -268,6 +359,18 @@ export const studentMedicalRecords = pgTable(
 
 // ─── student_class_history ────────────────────────────────────────────────────
 
+export const udiseProgressionStatusEnum = pgEnum("udise_progression_status", [
+  "PROMOTED_BY_EXAM",
+  "NOT_PROMOTED_REPEATER",
+  "PROMOTED_WITHOUT_EXAM",
+  "NOT_PROMOTED_ABSENCE",
+  "NOT_PROMOTED_COMPARTMENT",
+  "PROMOTED_PROVISIONALLY_COMPARTMENT",
+  "DISCONTINUED_BEFORE_EXAM",
+  "REPEATER_BY_CHOICE",
+  "LEFT_WITH_TC",
+]);
+
 export const studentClassHistory = pgTable(
   "student_class_history",
   {
@@ -285,6 +388,15 @@ export const studentClassHistory = pgTable(
     sectionId: uuid("section_id").notNull(),
     rollNumber: text("roll_number"),
     promotionStatus: text("promotion_status"), // "PROMOTED", "DETAINED", "TRANSFERRED"
+    udiseProgressionStatus: udiseProgressionStatusEnum(
+      "udise_progression_status",
+    ),
+    attendanceDaysInSession: integer("attendance_days_in_session"),
+    finalMarksPercentage: numeric("final_marks_percentage", {
+      precision: 5,
+      scale: 2,
+    }),
+    notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -554,6 +666,280 @@ export const profileChangeRequests = pgTable(
   })
 );
 
+// ─── student_exit_requests ───────────────────────────────────────────────────
+
+export const exitTypeEnum = pgEnum("exit_type", [
+  "TRANSFER",
+  "GRADUATION",
+  "DROPOUT",
+  "DECEASED",
+  "EXPULSION",
+]);
+
+export const exitRequestStatusEnum = pgEnum("exit_request_status", [
+  "DRAFT",
+  "FEES_CHECKED",
+  "TC_PREPARED",
+  "TC_ISSUED",
+  "CANCELLED",
+]);
+
+export const tcDuesPolicyEnum = pgEnum("tc_dues_policy", [
+  "STATUTORY_NON_BLOCKING",
+  "HARD_BLOCK",
+]);
+
+export const tcPromotionStatusEnum = pgEnum("tc_promotion_status", [
+  "PROMOTED",
+  "DETAINED",
+  "COMPLETING",
+]);
+
+export const tcConductGradeEnum = pgEnum("tc_conduct_grade", [
+  "A",
+  "B",
+  "C",
+  "D",
+]);
+
+export type ExitType = (typeof exitTypeEnum.enumValues)[number];
+export type ExitRequestStatus = (typeof exitRequestStatusEnum.enumValues)[number];
+export type TcDuesPolicy = (typeof tcDuesPolicyEnum.enumValues)[number];
+export type TcPromotionStatus = (typeof tcPromotionStatusEnum.enumValues)[number];
+export type TcConductGrade = (typeof tcConductGradeEnum.enumValues)[number];
+
+export const studentExitRequests = pgTable(
+  "student_exit_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "restrict" }),
+    academicYearId: uuid("academic_year_id").references(
+      () => academicYears.id,
+      { onDelete: "restrict" },
+    ),
+    exitType: exitTypeEnum("exit_type").notNull(),
+    requestedDate: date("requested_date").notNull().default(sql`CURRENT_DATE`),
+    effectiveLeavingDate: date("effective_leaving_date").notNull(),
+    reason: text("reason").notNull(),
+    tcDuesPolicy: tcDuesPolicyEnum("tc_dues_policy")
+      .notNull()
+      .default("STATUTORY_NON_BLOCKING"),
+    outstandingFeesPaise: bigint("outstanding_fees_paise", { mode: "bigint" })
+      .notNull()
+      .default(0n),
+    feeCapApplied: boolean("fee_cap_applied").notNull().default(false),
+    preparedById: uuid("prepared_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    checkedById: uuid("checked_by_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    status: exitRequestStatusEnum("status").notNull().default("DRAFT"),
+    scholarRegisterEntryId: uuid("scholar_register_entry_id"),
+    libraryNoc: boolean("library_noc").notNull().default(false),
+    transportNoc: boolean("transport_noc").notNull().default(false),
+    hostelNoc: boolean("hostel_noc").notNull().default(false),
+    cancelledById: uuid("cancelled_by_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancellationReason: text("cancellation_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    exitRequestsStudentStatusIdx: index("exit_requests_student_status_idx").on(
+      t.schoolId,
+      t.studentId,
+      t.status,
+    ),
+    exitRequestsSchoolIdx: index("exit_requests_school_idx").on(t.schoolId),
+  }),
+);
+
+// ─── scholar_register_entries ─────────────────────────────────────────────────
+// 23-field statutory scholar register (Govt of India format)
+
+export const scholarRegisterEntries = pgTable(
+  "scholar_register_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "restrict" }),
+    // Serial number — school-scoped atomic counter via school_counters
+    serialNumber: integer("serial_number").notNull(),
+    // Admission fields
+    admissionDate: date("admission_date").notNull(),
+    classAtAdmission: text("class_at_admission").notNull(),
+    // Personal fields (PII — application-layer AES-256 encryption)
+    nameEncrypted: text("name_encrypted").notNull(),
+    fatherNameEncrypted: text("father_name_encrypted"),
+    motherNameEncrypted: text("mother_name_encrypted"),
+    dateOfBirth: date("date_of_birth").notNull(),
+    gender: text("gender").notNull(),
+    category: text("category"),
+    religion: text("religion"),
+    motherTongue: text("mother_tongue"),
+    nationality: text("nationality").notNull().default("Indian"),
+    // Identity
+    penNumber: text("pen_number"),
+    aadhaarLast4: text("aadhaar_last4"),
+    udiseSocialCategory: text("udise_social_category"),
+    // Academic progression (per-year JSONB array)
+    classesAttended: jsonb("classes_attended").notNull().default(sql`'[]'::jsonb`),
+    promotedToClass: text("promoted_to_class"),
+    lastClassAttended: text("last_class_attended"),
+    // Exit fields (populated on TC issuance)
+    leavingDate: date("leaving_date"),
+    leavingReason: text("leaving_reason"),
+    leavingClass: text("leaving_class"),
+    leavingRemarks: text("leaving_remarks"),
+    conductRemarks: text("conduct_remarks"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    scholarRegisterStudentUnique: uniqueIndex(
+      "scholar_register_student_unique",
+    ).on(t.schoolId, t.studentId),
+    scholarRegisterSchoolIdx: index("scholar_register_school_idx").on(
+      t.schoolId,
+    ),
+  }),
+);
+
+// ─── transfer_certificates ───────────────────────────────────────────────────
+
+export const transferCertificates = pgTable(
+  "transfer_certificates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "restrict" }),
+    exitRequestId: uuid("exit_request_id")
+      .notNull()
+      .references(() => studentExitRequests.id, { onDelete: "restrict" }),
+    // TC-YYYY-NNNN — fresh serial for each issue/duplicate
+    tcNumber: text("tc_number").notNull(),
+    // 32-char HMAC-SHA256 hex for QR scan; never stored plain-text elsewhere
+    verificationHash: text("verification_hash").notNull(),
+    issueDate: date("issue_date").notNull().default(sql`CURRENT_DATE`),
+    academicYear: text("academic_year").notNull(),
+    classAtLeaving: text("class_at_leaving").notNull(),
+    sectionAtLeaving: text("section_at_leaving"),
+    // 23 TC statutory fields
+    conductGrade: tcConductGradeEnum("conduct_grade"),
+    attendanceWorkingDays: integer("attendance_working_days"),
+    attendancePresentDays: integer("attendance_present_days"),
+    promotionStatus: tcPromotionStatusEnum("promotion_status"),
+    feesPaidUpToDate: date("fees_paid_up_to_date"),
+    duesCleared: boolean("dues_cleared").notNull().default(false),
+    tcDuesPolicyNote: text("tc_dues_policy_note"),
+    // WP12a fields — "UNKNOWN" if board_profiles not yet configured
+    boardAffiliationCode: text("board_affiliation_code")
+      .notNull()
+      .default("UNKNOWN"),
+    udiseSchoolCode: text("udise_school_code").notNull().default("UNKNOWN"),
+    // Maker-checker + principal
+    preparedById: uuid("prepared_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    checkedById: uuid("checked_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    issuedByPrincipalId: uuid("issued_by_principal_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    // Duplicate handling
+    isDuplicate: boolean("is_duplicate").notNull().default(false),
+    originalTcId: uuid("original_tc_id"),
+    // PDF
+    pdfS3Key: text("pdf_s3_key"),
+    pdfGeneratedAt: timestamp("pdf_generated_at", { withTimezone: true }),
+    // Revocation
+    isRevoked: boolean("is_revoked").notNull().default(false),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revocationReason: text("revocation_reason"),
+    revokedById: uuid("revoked_by_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    // Public portal
+    publicVerificationEnabled: boolean("public_verification_enabled")
+      .notNull()
+      .default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    tcVerificationHashIdx: uniqueIndex("tc_verification_hash_idx").on(
+      t.verificationHash,
+    ),
+    tcNumberSchoolUnique: uniqueIndex("tc_number_school_unique").on(
+      t.schoolId,
+      t.tcNumber,
+    ),
+    transferCertificatesSchoolIdx: index("transfer_certificates_school_idx").on(
+      t.schoolId,
+      t.studentId,
+    ),
+    transferCertificatesExitRequestIdx: index(
+      "transfer_certificates_exit_request_idx",
+    ).on(t.exitRequestId),
+  }),
+);
+
+// ─── tc_verification_lookups (platform-scoped — rate-limiting log) ────────────
+// No school_id RLS — this is platform-level rate-limiting infrastructure.
+
+export const tcVerificationLookups = pgTable(
+  "tc_verification_lookups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id").notNull(),
+    tcNumber: text("tc_number"),
+    lookupMethod: text("lookup_method").notNull().default("HASH"),
+    result: text("result").notNull().default("NOT_FOUND"),
+    clientIp: text("client_ip"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    tcVerificationLookupsIpIdx: index("tc_verification_lookups_ip_idx").on(
+      t.clientIp,
+      t.createdAt,
+    ),
+    tcVerificationLookupsSchoolIdx: index(
+      "tc_verification_lookups_school_idx",
+    ).on(t.schoolId),
+  }),
+);
+
 // ─── Relations ─────────────────────────────────────────────────────────────────
 
 export const studentDocumentRequestsRelations = relations(
@@ -599,4 +985,180 @@ export const profileChangeRequestsRelations = relations(
     }),
   })
 );
+
+export const studentExitRequestsRelations = relations(
+  studentExitRequests,
+  ({ one, many }) => ({
+    school: one(schools, {
+      fields: [studentExitRequests.schoolId],
+      references: [schools.id],
+    }),
+    student: one(students, {
+      fields: [studentExitRequests.studentId],
+      references: [students.id],
+    }),
+    preparedByUser: one(users, {
+      fields: [studentExitRequests.preparedById],
+      references: [users.id],
+    }),
+    checkedByUser: one(users, {
+      fields: [studentExitRequests.checkedById],
+      references: [users.id],
+    }),
+    scholarRegisterEntry: one(scholarRegisterEntries, {
+      fields: [studentExitRequests.scholarRegisterEntryId],
+      references: [scholarRegisterEntries.id],
+    }),
+    transferCertificates: many(transferCertificates),
+  })
+);
+
+export const scholarRegisterEntriesRelations = relations(
+  scholarRegisterEntries,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [scholarRegisterEntries.schoolId],
+      references: [schools.id],
+    }),
+    student: one(students, {
+      fields: [scholarRegisterEntries.studentId],
+      references: [students.id],
+    }),
+  })
+);
+
+export const transferCertificatesRelations = relations(
+  transferCertificates,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [transferCertificates.schoolId],
+      references: [schools.id],
+    }),
+    student: one(students, {
+      fields: [transferCertificates.studentId],
+      references: [students.id],
+    }),
+    exitRequest: one(studentExitRequests, {
+      fields: [transferCertificates.exitRequestId],
+      references: [studentExitRequests.id],
+    }),
+    preparedByUser: one(users, {
+      fields: [transferCertificates.preparedById],
+      references: [users.id],
+    }),
+    checkedByUser: one(users, {
+      fields: [transferCertificates.checkedById],
+      references: [users.id],
+    }),
+    issuedByPrincipal: one(users, {
+      fields: [transferCertificates.issuedByPrincipalId],
+      references: [users.id],
+    }),
+  })
+);
+
+// ─── WP12c: student_sdms_facilities & dp_core_tracker ─────────────────────────
+
+export const dpCoreComponentEnum = pgEnum("dp_core_component", [
+  "TOK",
+  "EE",
+  "CAS",
+]);
+
+export const studentSdmsFacilities = pgTable(
+  "student_sdms_facilities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "cascade" }),
+    cwsnImpairmentCode: text("cwsn_impairment_code"),
+    disabilityPercentage: integer("disability_percentage"),
+    sldScreened: boolean("sld_screened").notNull().default(false),
+    asdScreened: boolean("asd_screened").notNull().default(false),
+    adhdScreened: boolean("adhd_screened").notNull().default(false),
+    giftedIdentified: boolean("gifted_identified").notNull().default(false),
+    nccScoutParticipated: boolean("ncc_scout_participated")
+      .notNull()
+      .default(false),
+    vocationalTradeSector: text("vocational_trade_sector"),
+    vocationalJobRole: text("vocational_job_role"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolStudentUnique: uniqueIndex(
+      "student_sdms_facilities_school_student_uidx",
+    ).on(t.schoolId, t.studentId),
+  }),
+);
+
+export const dpCoreTracker = pgTable(
+  "dp_core_tracker",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "cascade" }),
+    component: dpCoreComponentEnum("component").notNull(),
+    progressJson: jsonb("progress_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    supervisorId: uuid("supervisor_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    status: text("status").notNull().default("IN_PROGRESS"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolStudentComponentUnique: uniqueIndex(
+      "dp_core_tracker_school_student_component_uidx",
+    ).on(t.schoolId, t.studentId, t.component),
+  }),
+);
+
+export const studentSdmsFacilitiesRelations = relations(
+  studentSdmsFacilities,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [studentSdmsFacilities.schoolId],
+      references: [schools.id],
+    }),
+    student: one(students, {
+      fields: [studentSdmsFacilities.studentId],
+      references: [students.id],
+    }),
+  }),
+);
+
+export const dpCoreTrackerRelations = relations(dpCoreTracker, ({ one }) => ({
+  school: one(schools, {
+    fields: [dpCoreTracker.schoolId],
+    references: [schools.id],
+  }),
+  student: one(students, {
+    fields: [dpCoreTracker.studentId],
+    references: [students.id],
+  }),
+  supervisor: one(users, {
+    fields: [dpCoreTracker.supervisorId],
+    references: [users.id],
+  }),
+}));
 

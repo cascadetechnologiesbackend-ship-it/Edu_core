@@ -10,16 +10,19 @@ import {
   timestamp,
   integer,
   numeric,
+  jsonb,
   pgEnum,
   index,
   unique,
   uniqueIndex,
   varchar,
+  date,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 import { schools, academicYears, users } from "./core";
 import { students } from "./students";
 import { classes } from "./academics";
+import { vouchers } from "./accounts";
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
@@ -31,6 +34,15 @@ export const feeTermEnum = pgEnum("fee_term", [
   "ONE_TIME",
 ]);
 
+export const prorationModeEnum = pgEnum("proration_mode", [
+  "NONE",
+  "MONTHLY",
+  "TERMWISE",
+  "FULL_YEAR",
+]);
+
+export type ProrationMode = (typeof prorationModeEnum.enumValues)[number];
+
 export const feeHeadTypeEnum = pgEnum("fee_head_type", [
   "TUITION",
   "TRANSPORT",
@@ -40,6 +52,7 @@ export const feeHeadTypeEnum = pgEnum("fee_head_type", [
   "HOSTEL",
   "ACTIVITY",
   "ADMISSION",
+  "REGISTRATION",
   "EXAM",
   "MISCELLANEOUS",
 ]);
@@ -93,6 +106,41 @@ export const feeQueryStatusEnum = pgEnum("fee_query_status", [
   "ESCALATED",
 ]);
 
+export const installmentPlanStatusEnum = pgEnum("installment_plan_status", [
+  "PENDING_APPROVAL",
+  "ACTIVE",
+  "COMPLETED",
+  "DEFAULTED",
+  "CANCELLED",
+]);
+
+export const installmentItemStatusEnum = pgEnum("installment_item_status", [
+  "PENDING",
+  "PAID",
+  "PARTIAL",
+  "OVERDUE",
+]);
+
+export const concessionCategoryEnum = pgEnum("concession_category", [
+  "GENERAL",
+  "RTE_STATUTORY",
+  "SIBLING",
+  "STAFF_WARD",
+  "SCHOLARSHIP",
+]);
+
+export const concessionApprovalStatusEnum = pgEnum(
+  "concession_approval_status",
+  ["AUTO_APPLIED", "PENDING_APPROVAL", "APPROVED", "REJECTED"],
+);
+
+export const rteClaimStatusEnum = pgEnum("rte_claim_status", [
+  "ACCRUED",
+  "SUBMITTED_TO_STATE",
+  "PARTIALLY_SETTLED",
+  "SETTLED",
+]);
+
 // ─── fee_heads ────────────────────────────────────────────────────────────────
 
 export const feeHeads = pgTable(
@@ -116,6 +164,9 @@ export const feeHeads = pgTable(
       precision: 5,
       scale: 2,
     }).default("0"),
+    prorationMode: prorationModeEnum("proration_mode")
+      .notNull()
+      .default("NONE"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -149,6 +200,7 @@ export const feeStructures = pgTable(
     classId: uuid("class_id")
       .notNull()
       .references(() => classes.id, { onDelete: "restrict" }),
+    streamId: uuid("stream_id"),
     feeHeadId: uuid("fee_head_id")
       .notNull()
       .references(() => feeHeads.id, { onDelete: "restrict" }),
@@ -175,6 +227,7 @@ export const feeStructures = pgTable(
       t.academicYearId,
       t.classId,
     ),
+    streamIdx: index("fee_structures_stream_idx").on(t.streamId),
     uniqueSlotIdx: uniqueIndex("fee_structures_unique_slot_idx")
       .on(
         t.schoolId,
@@ -211,6 +264,21 @@ export const feeConcessions = pgTable(
     approvedById: uuid("approved_by_id")
       .references(() => users.id, { onDelete: "restrict" }),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
+    concessionCategory: concessionCategoryEnum("concession_category")
+      .notNull()
+      .default("GENERAL"),
+    approvalStatus: concessionApprovalStatusEnum("approval_status")
+      .notNull()
+      .default("AUTO_APPLIED"),
+    requestedById: uuid("requested_by_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }),
+    decidedById: uuid("decided_by_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNotes: text("decision_notes"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -270,10 +338,16 @@ export const feeInvoices = pgTable(
     dueDate: timestamp("due_date", { withTimezone: true }).notNull(),
     status: feeInvoiceStatusEnum("status").notNull().default("PENDING"),
     term: feeTermEnum("term").notNull(),
+    concessionDetails: jsonb("concession_details").$type<Record<string, unknown>>(),
     // SMS reminder tracking
     reminderSentD7: boolean("reminder_sent_d7").notNull().default(false),
     reminderSentD15: boolean("reminder_sent_d15").notNull().default(false),
     reminderSentD30: boolean("reminder_sent_d30").notNull().default(false),
+    lastLateFeeAppliedAt: timestamp("last_late_fee_applied_at", {
+      withTimezone: true,
+    }),
+    exitCappedAt: timestamp("exit_capped_at", { withTimezone: true }),
+    exitCappedMonth: text("exit_capped_month"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -966,4 +1040,183 @@ export const feeQueriesRelations = relations(feeQueries, ({ one }) => ({
     references: [users.id],
   }),
 }));
+
+// ─── WP9: fee_installment_plans, fee_installment_items, rte_reimbursement_claims
+
+export const feeInstallmentPlans = pgTable(
+  "fee_installment_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    academicYearId: uuid("academic_year_id")
+      .notNull()
+      .references(() => academicYears.id, { onDelete: "restrict" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "restrict" }),
+    invoiceId: uuid("invoice_id")
+      .notNull()
+      .references(() => feeInvoices.id, { onDelete: "cascade" }),
+    totalInstallments: integer("total_installments").notNull(),
+    status: installmentPlanStatusEnum("status").notNull().default("ACTIVE"),
+    createdById: uuid("created_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    approvedById: uuid("approved_by_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    activePlanUnique: uniqueIndex("fee_installment_plans_active_uidx")
+      .on(t.schoolId, t.invoiceId)
+      .where(sql`${t.status} IN ('PENDING_APPROVAL', 'ACTIVE')`),
+    schoolStudentIdx: index("fee_installment_plans_school_student_idx").on(
+      t.schoolId,
+      t.studentId,
+    ),
+  }),
+);
+
+export const feeInstallmentItems = pgTable(
+  "fee_installment_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => feeInstallmentPlans.id, { onDelete: "cascade" }),
+    sequenceNo: integer("sequence_no").notNull(),
+    dueDate: date("due_date").notNull(),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    paidAmount: numeric("paid_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    status: installmentItemStatusEnum("status").notNull().default("PENDING"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    planSeqUnique: uniqueIndex("fee_installment_items_plan_seq_uidx").on(
+      t.planId,
+      t.sequenceNo,
+    ),
+    schoolDueIdx: index("fee_installment_items_school_due_idx").on(
+      t.schoolId,
+      t.dueDate,
+      t.status,
+    ),
+  }),
+);
+
+export const rteReimbursementClaims = pgTable(
+  "rte_reimbursement_claims",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    academicYearId: uuid("academic_year_id")
+      .notNull()
+      .references(() => academicYears.id, { onDelete: "restrict" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "restrict" }),
+    tuitionExemptedAmount: numeric("tuition_exempted_amount", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0"),
+    stateReimbursementCap: numeric("state_reimbursement_cap", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0"),
+    claimStatus: rteClaimStatusEnum("claim_status").notNull().default("ACCRUED"),
+    voucherId: uuid("voucher_id").references(() => vouchers.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolYearStudentUnique: uniqueIndex(
+      "rte_reimbursement_claims_school_year_student_uidx",
+    ).on(t.schoolId, t.academicYearId, t.studentId),
+    schoolStatusIdx: index("rte_reimbursement_claims_school_status_idx").on(
+      t.schoolId,
+      t.claimStatus,
+    ),
+  }),
+);
+
+export const feeInstallmentPlansRelations = relations(
+  feeInstallmentPlans,
+  ({ one, many }) => ({
+    school: one(schools, {
+      fields: [feeInstallmentPlans.schoolId],
+      references: [schools.id],
+    }),
+    student: one(students, {
+      fields: [feeInstallmentPlans.studentId],
+      references: [students.id],
+    }),
+    invoice: one(feeInvoices, {
+      fields: [feeInstallmentPlans.invoiceId],
+      references: [feeInvoices.id],
+    }),
+    items: many(feeInstallmentItems),
+  }),
+);
+
+export const feeInstallmentItemsRelations = relations(
+  feeInstallmentItems,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [feeInstallmentItems.schoolId],
+      references: [schools.id],
+    }),
+    plan: one(feeInstallmentPlans, {
+      fields: [feeInstallmentItems.planId],
+      references: [feeInstallmentPlans.id],
+    }),
+  }),
+);
+
+export const rteReimbursementClaimsRelations = relations(
+  rteReimbursementClaims,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [rteReimbursementClaims.schoolId],
+      references: [schools.id],
+    }),
+    academicYear: one(academicYears, {
+      fields: [rteReimbursementClaims.academicYearId],
+      references: [academicYears.id],
+    }),
+    student: one(students, {
+      fields: [rteReimbursementClaims.studentId],
+      references: [students.id],
+    }),
+  }),
+);
 

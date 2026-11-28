@@ -12,10 +12,11 @@ import {
   integer,
   pgEnum,
   unique,
+  uniqueIndex,
   index,
   jsonb,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
@@ -31,6 +32,7 @@ export const roleNameEnum = pgEnum("role_name", [
   "SUPER_ADMIN",
   "SCHOOL_ADMIN",
   "PRINCIPAL",
+  "EXAM_COORDINATOR",
   "HR_MANAGER",
   "TEACHER",
   "ACCOUNTANT",
@@ -61,7 +63,7 @@ export const schools = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
     board: boardEnum("board").notNull(),
-    udiseCode: text("udise_code").notNull(),
+    udiseCode: text("udise_code"),
     address: text("address").notNull(),
     city: text("city").notNull(),
     state: text("state").notNull(),
@@ -541,3 +543,47 @@ export const domainEvents = pgTable(
     ),
   }),
 );
+
+// ─── WP12a: board_profiles ───────────────────────────────────────────────────
+
+export const boardProfiles = pgTable(
+  "board_profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    board: boardEnum("board").notNull(),
+    udiseCode: text("udise_code"),
+    affiliationNumber: text("affiliation_number"),
+    boardSchoolCode: text("board_school_code"),
+    examCenterCode: text("exam_center_code"),
+    indexNumber: text("index_number"),
+    statePortalCode: text("state_portal_code"),
+    cwsnPortalEnabled: boolean("cwsn_portal_enabled").notNull().default(false),
+    settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolBoardUnique: uniqueIndex("board_profiles_school_board_uidx").on(
+      t.schoolId,
+      t.board,
+    ),
+    oneActivePerSchool: uniqueIndex("board_profiles_one_active_per_school_uidx")
+      .on(t.schoolId)
+      .where(sql`is_active = true`),
+  }),
+);
+
+export const boardProfilesRelations = relations(boardProfiles, ({ one }) => ({
+  school: one(schools, {
+    fields: [boardProfiles.schoolId],
+    references: [schools.id],
+  }),
+}));

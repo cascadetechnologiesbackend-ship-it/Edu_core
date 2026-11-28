@@ -16,11 +16,16 @@ import {
   index,
   unique,
   uniqueIndex,
+  foreignKey,
   time,
+  date,
+  jsonb,
+  numeric,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
-import { schools, academicYears, users } from "./core";
-import { gradeLevelEnum, students } from "./students";
+import { schools, academicYears, users, boardEnum } from "./core";
+import { gradeLevelEnum, students, udiseProgressionStatusEnum } from "./students";
+import { rooms, labCategoryEnum } from "./rooms";
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
@@ -156,10 +161,13 @@ export const sections = pgTable(
       .references(() => schools.id, { onDelete: "restrict" }),
     name: text("name").notNull(), // "A", "B", "C"
     capacity: integer("capacity").notNull().default(40),
+    rteReservedSeats: integer("rte_reserved_seats").notNull().default(0),
     classTeacherId: uuid("class_teacher_id").references(() => users.id, {
       onDelete: "restrict",
     }),
+    roomId: uuid("room_id"),
     roomNumber: text("room_number"),
+    medium: text("medium"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -174,8 +182,14 @@ export const sections = pgTable(
       t.classId,
       t.name,
     ),
+    roomSchoolFk: foreignKey({
+      columns: [t.roomId, t.schoolId],
+      foreignColumns: [rooms.id, rooms.schoolId],
+      name: "sections_room_school_fk",
+    }).onDelete("restrict"),
     classIdx: index("sections_class_idx").on(t.classId),
     schoolIdx: index("sections_school_idx").on(t.schoolId),
+    roomIdx: index("sections_room_idx").on(t.roomId),
   }),
 );
 
@@ -245,6 +259,9 @@ export const subjects = pgTable(
     maxMarks: integer("max_marks").notNull().default(100),
     passingMarks: integer("passing_marks").notNull().default(33),
     boardMapping: text("board_mapping"), // NCERT chapter reference
+    requiredLabCategory: labCategoryEnum("required_lab_category")
+      .notNull()
+      .default("NONE"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -264,6 +281,20 @@ export const subjects = pgTable(
 // assignedTeacherId = class-level default teacher.
 // Section-specific overrides live in section_subject_teachers (Rule #10).
 
+export const languageRoleEnum = pgEnum("language_role", [
+  "FIRST",
+  "SECOND",
+  "THIRD",
+  "ELECTIVE",
+  "NONE",
+]);
+
+export const ibPlannerStatusEnum = pgEnum("ib_planner_status", [
+  "DRAFT",
+  "COLLABORATED",
+  "REFLECTED",
+]);
+
 export const classSubjects = pgTable(
   "class_subjects",
   {
@@ -282,6 +313,12 @@ export const classSubjects = pgTable(
     }),
     periodsPerWeek: integer("periods_per_week").notNull().default(5),
     isElective: boolean("is_elective").notNull().default(false),
+    requiredLabCategory: labCategoryEnum("required_lab_category")
+      .notNull()
+      .default("NONE"),
+    electiveBlockGroup: text("elective_block_group"),
+    languageRole: languageRoleEnum("language_role").notNull().default("NONE"),
+    medium: text("medium"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -482,8 +519,11 @@ export const timetablePeriods = pgTable(
     teacherId: uuid("teacher_id").references(() => users.id, {
       onDelete: "restrict",
     }),
+    roomId: uuid("room_id"),
     roomNumber: text("room_number"),
     isManualOverride: boolean("is_manual_override").notNull().default(false),
+    timetableVersion: integer("timetable_version").notNull().default(1),
+    electiveBlockGroup: text("elective_block_group"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -493,13 +533,22 @@ export const timetablePeriods = pgTable(
       .defaultNow(),
   },
   (t) => ({
-    sectionDayPeriodUnique: unique("timetable_periods_unique").on(
-      t.sectionId,
-      t.dayOfWeek,
-      t.periodNumber,
-    ),
+    activeSlotSubjectUnique: uniqueIndex(
+      "timetable_periods_active_slot_subject_uidx",
+    )
+      .on(t.sectionId, t.dayOfWeek, t.periodNumber, t.subjectId)
+      .where(sql`${t.isActive} = true`),
+    roomSchoolFk: foreignKey({
+      columns: [t.roomId, t.schoolId],
+      foreignColumns: [rooms.id, rooms.schoolId],
+      name: "timetable_periods_room_school_fk",
+    }).onDelete("restrict"),
     teacherDayIdx: index("timetable_periods_teacher_day_idx").on(
       t.teacherId,
+      t.dayOfWeek,
+    ),
+    roomDayIdx: index("timetable_periods_room_day_idx").on(
+      t.roomId,
       t.dayOfWeek,
     ),
     schoolYearIdx: index("timetable_periods_school_year_idx").on(
@@ -747,6 +796,7 @@ export const syllabusTopics = pgTable(
     description: text("description"),
     sortOrder: integer("sort_order").notNull().default(1), // Rule #8
     estimatedPeriods: integer("estimated_periods").default(1),
+    curriculumMappingId: uuid("curriculum_mapping_id"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -968,6 +1018,10 @@ export const sectionsRelations = relations(sections, ({ one, many }) => ({
     fields: [sections.classTeacherId],
     references: [users.id],
   }),
+  room: one(rooms, {
+    fields: [sections.roomId],
+    references: [rooms.id],
+  }),
   timetablePeriods: many(timetablePeriods),
   assignments: many(assignments),
   sectionSubjectTeachers: many(sectionSubjectTeachers),
@@ -1080,6 +1134,10 @@ export const timetablePeriodsRelations = relations(
     teacher: one(users, {
       fields: [timetablePeriods.teacherId],
       references: [users.id],
+    }),
+    room: one(rooms, {
+      fields: [timetablePeriods.roomId],
+      references: [rooms.id],
     }),
     substitutions: many(timetableSubstitutions),
   }),
@@ -1309,3 +1367,525 @@ export const assessmentsRelations = relations(assessments, ({ one }) => ({
     references: [users.id],
   }),
 }));
+
+// ─── WP7 Timetable Generation Configs & Runs ─────────────────────────────────
+
+export const timetableConfigStatusEnum = pgEnum("timetable_config_status", [
+  "DRAFT",
+  "APPLIED",
+]);
+
+export const timetableRunStatusEnum = pgEnum("timetable_run_status", [
+  "QUEUED",
+  "RUNNING",
+  "DRAFT_READY",
+  "FAILED",
+  "PUBLISHED",
+]);
+
+export type TimetableConfigStatus =
+  (typeof timetableConfigStatusEnum.enumValues)[number];
+export type TimetableRunStatus =
+  (typeof timetableRunStatusEnum.enumValues)[number];
+
+export const timetableGenerationConfigs = pgTable(
+  "timetable_generation_configs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    academicYearId: uuid("academic_year_id")
+      .notNull()
+      .references(() => academicYears.id, { onDelete: "restrict" }),
+    effectiveFrom: date("effective_from").notNull(),
+    weekdays: jsonb("weekdays")
+      .notNull()
+      .default(sql`'["MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY"]'::jsonb`),
+    constraints: jsonb("constraints").notNull().default(sql`'{}'::jsonb`),
+    status: timetableConfigStatusEnum("status").notNull().default("DRAFT"),
+    createdById: uuid("created_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolYearIdx: index("tt_gen_configs_school_year_idx").on(
+      t.schoolId,
+      t.academicYearId,
+    ),
+  }),
+);
+
+export const timetableGenerationRuns = pgTable(
+  "timetable_generation_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    configId: uuid("config_id")
+      .notNull()
+      .references(() => timetableGenerationConfigs.id, { onDelete: "cascade" }),
+    status: timetableRunStatusEnum("status").notNull().default("QUEUED"),
+    qualityScore: numeric("quality_score", { precision: 5, scale: 4 }),
+    draftSlots: jsonb("draft_slots").notNull().default(sql`'[]'::jsonb`),
+    conflicts: jsonb("conflicts").notNull().default(sql`'{}'::jsonb`),
+    timetableVersion: integer("timetable_version").notNull().default(1),
+    generatedAt: timestamp("generated_at", { withTimezone: true }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    publishedById: uuid("published_by_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolConfigIdx: index("tt_gen_runs_school_config_idx").on(
+      t.schoolId,
+      t.configId,
+    ),
+    schoolStatusIdx: index("tt_gen_runs_school_status_idx").on(
+      t.schoolId,
+      t.status,
+    ),
+  }),
+);
+
+export const timetableGenerationConfigsRelations = relations(
+  timetableGenerationConfigs,
+  ({ one, many }) => ({
+    school: one(schools, {
+      fields: [timetableGenerationConfigs.schoolId],
+      references: [schools.id],
+    }),
+    academicYear: one(academicYears, {
+      fields: [timetableGenerationConfigs.academicYearId],
+      references: [academicYears.id],
+    }),
+    createdBy: one(users, {
+      fields: [timetableGenerationConfigs.createdById],
+      references: [users.id],
+    }),
+    runs: many(timetableGenerationRuns),
+  }),
+);
+
+export const timetableGenerationRunsRelations = relations(
+  timetableGenerationRuns,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [timetableGenerationRuns.schoolId],
+      references: [schools.id],
+    }),
+    config: one(timetableGenerationConfigs, {
+      fields: [timetableGenerationRuns.configId],
+      references: [timetableGenerationConfigs.id],
+    }),
+    publishedBy: one(users, {
+      fields: [timetableGenerationRuns.publishedById],
+      references: [users.id],
+    }),
+  }),
+);
+
+// ─── WP12a: class_boards ─────────────────────────────────────────────────────
+
+export const classBoards = pgTable(
+  "class_boards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    classId: uuid("class_id")
+      .notNull()
+      .references(() => classes.id, { onDelete: "cascade" }),
+    board: boardEnum("board").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolClassUnique: uniqueIndex("class_boards_school_class_uidx").on(
+      t.schoolId,
+      t.classId,
+    ),
+  }),
+);
+
+export const classBoardsRelations = relations(classBoards, ({ one }) => ({
+  school: one(schools, {
+    fields: [classBoards.schoolId],
+    references: [schools.id],
+  }),
+  class: one(classes, {
+    fields: [classBoards.classId],
+    references: [classes.id],
+  }),
+}));
+
+// ─── WP12c: curriculum_mappings, streams, stream_subjects, ib_unit_planners ───
+
+export const curriculumMappings = pgTable(
+  "curriculum_mappings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    board: boardEnum("board").notNull(),
+    gradeLevel: integer("grade_level").notNull(),
+    subjectId: uuid("subject_id")
+      .notNull()
+      .references(() => subjects.id, { onDelete: "restrict" }),
+    externalCode: text("external_code").notNull(),
+    title: text("title").notNull(),
+    textbook: text("textbook"),
+    edition: text("edition"),
+    learningOutcomes: jsonb("learning_outcomes")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    competencyTags: jsonb("competency_tags")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolBoardGradeIdx: index("curriculum_mappings_school_board_grade_idx").on(
+      t.schoolId,
+      t.board,
+      t.gradeLevel,
+    ),
+  }),
+);
+
+export const streams = pgTable(
+  "streams",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    eligibilityRulesJson: jsonb("eligibility_rules_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolCodeUnique: uniqueIndex("streams_school_code_uidx").on(
+      t.schoolId,
+      t.code,
+    ),
+  }),
+);
+
+export const streamSubjects = pgTable(
+  "stream_subjects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    streamId: uuid("stream_id")
+      .notNull()
+      .references(() => streams.id, { onDelete: "cascade" }),
+    subjectId: uuid("subject_id")
+      .notNull()
+      .references(() => subjects.id, { onDelete: "restrict" }),
+    isCore: boolean("is_core").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    streamSubjectUnique: uniqueIndex("stream_subjects_stream_subject_uidx").on(
+      t.streamId,
+      t.subjectId,
+    ),
+  }),
+);
+
+export const ibUnitPlanners = pgTable(
+  "ib_unit_planners",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    classId: uuid("class_id")
+      .notNull()
+      .references(() => classes.id, { onDelete: "restrict" }),
+    subjectId: uuid("subject_id")
+      .notNull()
+      .references(() => subjects.id, { onDelete: "restrict" }),
+    teacherId: uuid("teacher_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    statementOfInquiry: text("statement_of_inquiry").notNull(),
+    keyConcepts: jsonb("key_concepts").$type<string[]>().notNull().default([]),
+    relatedConcepts: text("related_concepts"),
+    globalContext: text("global_context"),
+    atlSkills: jsonb("atl_skills").$type<string[]>().notNull().default([]),
+    learningOutcomes: text("learning_outcomes"),
+    resources: text("resources"),
+    status: ibPlannerStatusEnum("status").notNull().default("DRAFT"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolClassSubjectIdx: index("ib_unit_planners_school_class_subject_idx").on(
+      t.schoolId,
+      t.classId,
+      t.subjectId,
+    ),
+  }),
+);
+
+export const curriculumMappingsRelations = relations(
+  curriculumMappings,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [curriculumMappings.schoolId],
+      references: [schools.id],
+    }),
+    subject: one(subjects, {
+      fields: [curriculumMappings.subjectId],
+      references: [subjects.id],
+    }),
+  }),
+);
+
+export const streamsRelations = relations(streams, ({ one, many }) => ({
+  school: one(schools, {
+    fields: [streams.schoolId],
+    references: [schools.id],
+  }),
+  subjects: many(streamSubjects),
+}));
+
+export const streamSubjectsRelations = relations(streamSubjects, ({ one }) => ({
+  school: one(schools, {
+    fields: [streamSubjects.schoolId],
+    references: [schools.id],
+  }),
+  stream: one(streams, {
+    fields: [streamSubjects.streamId],
+    references: [streams.id],
+  }),
+  subject: one(subjects, {
+    fields: [streamSubjects.subjectId],
+    references: [subjects.id],
+  }),
+}));
+
+export const ibUnitPlannersRelations = relations(ibUnitPlanners, ({ one }) => ({
+  school: one(schools, {
+    fields: [ibUnitPlanners.schoolId],
+    references: [schools.id],
+  }),
+  class: one(classes, {
+    fields: [ibUnitPlanners.classId],
+    references: [classes.id],
+  }),
+  subject: one(subjects, {
+    fields: [ibUnitPlanners.subjectId],
+    references: [subjects.id],
+  }),
+  teacher: one(users, {
+    fields: [ibUnitPlanners.teacherId],
+    references: [users.id],
+  }),
+}));
+
+// ─── WP11: rollover_runs & rollover_student_decisions ─────────────────────────
+
+export const rolloverRunStatusEnum = pgEnum("rollover_run_status", [
+  "NOT_STARTED",
+  "READY_CHECK",
+  "DRAFT_CONFIGURED",
+  "DRY_RUN_DONE",
+  "APPROVED",
+  "EXECUTING",
+  "STEP_FAILED",
+  "COMPLETED",
+  "ROLLED_BACK",
+  "CANCELLED",
+]);
+
+export const rolloverRuns = pgTable(
+  "rollover_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    fromYearId: uuid("from_year_id")
+      .notNull()
+      .references(() => academicYears.id, { onDelete: "restrict" }),
+    toYearId: uuid("to_year_id").references(() => academicYears.id, {
+      onDelete: "set null",
+    }),
+    status: rolloverRunStatusEnum("status").notNull().default("NOT_STARTED"),
+    config: jsonb("config")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    steps: jsonb("steps")
+      .$type<Array<Record<string, unknown>>>()
+      .notNull()
+      .default([]),
+    idMapJson: jsonb("id_map_json")
+      .$type<Record<string, Record<string, string>>>()
+      .notNull()
+      .default({}),
+    dryRunDiff: jsonb("dry_run_diff").$type<Record<string, unknown> | null>(),
+    udiseProgressionExportS3Key: text("udise_progression_export_s3_key"),
+    approvedById: uuid("approved_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    executedById: uuid("executed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    activeFromYearUnique: uniqueIndex("rollover_runs_school_from_active_uidx")
+      .on(t.schoolId, t.fromYearId)
+      .where(sql`status NOT IN ('CANCELLED', 'ROLLED_BACK')`),
+  }),
+);
+
+export const rolloverStudentDecisions = pgTable(
+  "rollover_student_decisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => rolloverRuns.id, { onDelete: "cascade" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "restrict" }),
+    udiseProgressionCode: text("udise_progression_code")
+      .notNull()
+      .default("PROMOTED"),
+    udiseProgressionStatus: udiseProgressionStatusEnum(
+      "udise_progression_status",
+    )
+      .notNull()
+      .default("PROMOTED_BY_EXAM"),
+    targetClassId: uuid("target_class_id").references(() => classes.id, {
+      onDelete: "set null",
+    }),
+    targetSectionId: uuid("target_section_id").references(() => sections.id, {
+      onDelete: "set null",
+    }),
+    targetStreamId: uuid("target_stream_id").references(() => streams.id, {
+      onDelete: "set null",
+    }),
+    attendanceDaysInSession: integer("attendance_days_in_session"),
+    finalMarksPercentage: numeric("final_marks_percentage", {
+      precision: 5,
+      scale: 2,
+    }),
+    isGraduating: boolean("is_graduating").notNull().default(false),
+    previousClassId: uuid("previous_class_id"),
+    previousSectionId: uuid("previous_section_id"),
+    previousStreamId: uuid("previous_stream_id"),
+    previousRollNumber: text("previous_roll_number"),
+    previousStatus: boolean("previous_status"),
+    previousEffectiveFromDate: date("previous_effective_from_date"),
+    overrideById: uuid("override_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    overrideReason: text("override_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    runStudentUnique: uniqueIndex(
+      "rollover_student_decisions_run_student_uidx",
+    ).on(t.runId, t.studentId),
+  }),
+);
+
+export const rolloverRunsRelations = relations(rolloverRuns, ({ one, many }) => ({
+  school: one(schools, {
+    fields: [rolloverRuns.schoolId],
+    references: [schools.id],
+  }),
+  fromYear: one(academicYears, {
+    fields: [rolloverRuns.fromYearId],
+    references: [academicYears.id],
+  }),
+  decisions: many(rolloverStudentDecisions),
+}));
+
+export const rolloverStudentDecisionsRelations = relations(
+  rolloverStudentDecisions,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [rolloverStudentDecisions.schoolId],
+      references: [schools.id],
+    }),
+    run: one(rolloverRuns, {
+      fields: [rolloverStudentDecisions.runId],
+      references: [rolloverRuns.id],
+    }),
+    student: one(students, {
+      fields: [rolloverStudentDecisions.studentId],
+      references: [students.id],
+    }),
+  }),
+);
