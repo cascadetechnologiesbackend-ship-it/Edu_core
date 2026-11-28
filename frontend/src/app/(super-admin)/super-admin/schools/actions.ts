@@ -112,7 +112,7 @@ function generateSlug(name: string): string {
 export interface SchoolFormInput {
   name: string;
   board: "CBSE" | "ICSE" | "STATE_BOARD" | "IGCSE" | "IB";
-  udiseCode: string;
+  udiseCode?: string | null;
   address: string;
   city: string;
   state: string;
@@ -131,23 +131,25 @@ export interface SchoolFormInput {
 export async function createSchoolAction(data: SchoolFormInput) {
   const authCtx = await requireAuth(["SUPER_ADMIN"]);
 
-  if (!data.name || !data.board || !data.udiseCode || !data.email || !data.principalName) {
+  if (!data.name || !data.board || !data.email || !data.principalName) {
     return { success: false, error: "Missing required school fields." };
   }
 
-  // Validate UDISE
-  const cleanUdise = data.udiseCode.trim();
-  if (!/^\d{8,11}$/.test(cleanUdise)) {
-    return { success: false, error: "UDISE Code must be 8-11 digits." };
+  // Validate UDISE (11 digits when present)
+  const cleanUdise = data.udiseCode?.trim() || null;
+  if (cleanUdise && !/^\d{11}$/.test(cleanUdise)) {
+    return { success: false, error: "UDISE Code must be exactly 11 numeric digits." };
   }
 
   try {
     // Check if UDISE already exists
-    const existing = await db.query.schools.findFirst({
-      where: eq(schools.udiseCode, cleanUdise),
-    });
-    if (existing) {
-      return { success: false, error: `A school with UDISE Code ${cleanUdise} already exists (${existing.name}).` };
+    if (cleanUdise) {
+      const existing = await db.query.schools.findFirst({
+        where: eq(schools.udiseCode, cleanUdise),
+      });
+      if (existing) {
+        return { success: false, error: `A school with UDISE Code ${cleanUdise} already exists (${existing.name}).` };
+      }
     }
 
     let finalSlug = data.slug?.trim() ? generateSlug(data.slug) : generateSlug(data.name);
@@ -242,10 +244,10 @@ export async function updateSchoolAction(schoolId: string, data: Partial<SchoolF
 
     if (data.name) updatePayload.name = data.name.trim();
     if (data.board) updatePayload.board = data.board;
-    if (data.udiseCode) {
-      const cleanUdise = data.udiseCode.trim();
-      if (!/^\d{8,11}$/.test(cleanUdise)) {
-        return { success: false, error: "UDISE Code must be 8-11 digits." };
+    if (data.udiseCode !== undefined) {
+      const cleanUdise = data.udiseCode?.trim() || null;
+      if (cleanUdise && !/^\d{11}$/.test(cleanUdise)) {
+        return { success: false, error: "UDISE Code must be exactly 11 numeric digits." };
       }
       updatePayload.udiseCode = cleanUdise;
     }

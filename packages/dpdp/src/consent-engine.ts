@@ -180,6 +180,7 @@ export function buildEmptyConsentStatusMap(): ConsentStatusMap {
     cctv: false,
     published_results: false,
     alumni_data: false,
+    apaar_identity: false,
   };
 }
 

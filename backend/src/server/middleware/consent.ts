@@ -179,6 +179,7 @@ async function executeGetConsentStatus(
     cctv: statusMap.get("cctv") ?? false,
     published_results: statusMap.get("published_results") ?? false,
     alumni_data: statusMap.get("alumni_data") ?? false,
+    apaar_identity: statusMap.get("apaar_identity") ?? false,
   };
 }
 

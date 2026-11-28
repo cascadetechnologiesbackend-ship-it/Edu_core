@@ -200,6 +200,96 @@
     "needsRemediation": false
   },
   {
+    "tableName": "timetable_generation_configs",
+    "exportName": "timetableGenerationConfigs",
+    "file": "academics.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "timetable_generation_runs",
+    "exportName": "timetableGenerationRuns",
+    "file": "academics.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "class_boards",
+    "exportName": "classBoards",
+    "file": "academics.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "curriculum_mappings",
+    "exportName": "curriculumMappings",
+    "file": "academics.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "streams",
+    "exportName": "streams",
+    "file": "academics.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "stream_subjects",
+    "exportName": "streamSubjects",
+    "file": "academics.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "ib_unit_planners",
+    "exportName": "ibUnitPlanners",
+    "file": "academics.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "rollover_runs",
+    "exportName": "rolloverRuns",
+    "file": "academics.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "rollover_student_decisions",
+    "exportName": "rolloverStudentDecisions",
+    "file": "academics.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
     "tableName": "chart_of_accounts",
     "exportName": "chartOfAccounts",
     "file": "accounts.ts",
@@ -270,6 +360,56 @@
     "needsRemediation": false
   },
   {
+    "tableName": "fiscal_periods",
+    "exportName": "fiscalPeriods",
+    "file": "accounts.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "vouchers",
+    "exportName": "vouchers",
+    "file": "accounts.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "voucher_lines",
+    "exportName": "voucherLines",
+    "file": "accounts.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "bank_reconciliation_items",
+    "exportName": "bankReconciliationItems",
+    "file": "accounts.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "budgets",
+    "exportName": "budgets",
+    "file": "accounts.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
     "tableName": "admission_applications",
     "exportName": "admissionApplications",
     "file": "admissions.ts",
@@ -303,6 +443,46 @@
     "tableName": "waitlist",
     "exportName": "waitlist",
     "file": "admissions.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "entrance_assessments",
+    "exportName": "entranceAssessments",
+    "file": "admissions.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "entrance_scores",
+    "exportName": "entranceScores",
+    "file": "admissions.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "public_intake_rate_limits",
+    "exportName": "publicIntakeRateLimits",
+    "file": "admissions.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "apaar_consent_records",
+    "exportName": "apaarConsentRecords",
+    "file": "apaarConsentRecords.ts",
     "category": "TENANT_OWNED",
     "hasSchoolId": true,
     "rlsEnabled": true,
@@ -632,6 +812,16 @@
   {
     "tableName": "domain_events",
     "exportName": "domainEvents",
+    "file": "core.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "board_profiles",
+    "exportName": "boardProfiles",
     "file": "core.ts",
     "category": "TENANT_OWNED",
     "hasSchoolId": true,
@@ -970,6 +1160,46 @@
     "needsRemediation": false
   },
   {
+    "tableName": "exam_room_allocations",
+    "exportName": "examRoomAllocations",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "exam_room_invigilators",
+    "exportName": "examRoomInvigilators",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "exam_seatings",
+    "exportName": "examSeatings",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "hall_ticket_jobs",
+    "exportName": "hallTicketJobs",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
     "tableName": "medical_exemptions",
     "exportName": "medicalExemptions",
     "file": "examinations.ts",
@@ -982,6 +1212,106 @@
   {
     "tableName": "usage_events",
     "exportName": "usageEvents",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "question_bank",
+    "exportName": "questionBank",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "question_paper_blueprints",
+    "exportName": "questionPaperBlueprints",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "question_papers",
+    "exportName": "questionPapers",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "question_paper_items",
+    "exportName": "questionPaperItems",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "exam_schedule_proposals",
+    "exportName": "examScheduleProposals",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "report_card_templates",
+    "exportName": "reportCardTemplates",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "board_registrations",
+    "exportName": "boardRegistrations",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "board_result_imports",
+    "exportName": "boardResultImports",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "myp_criterion_scores",
+    "exportName": "mypCriterionScores",
+    "file": "examinations.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "cocurricular_area_scales",
+    "exportName": "cocurricularAreaScales",
     "file": "examinations.ts",
     "category": "TENANT_OWNED",
     "hasSchoolId": true,
@@ -1132,6 +1462,36 @@
   {
     "tableName": "fee_audit_logs",
     "exportName": "feeAuditLogs",
+    "file": "fees.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "fee_installment_plans",
+    "exportName": "feeInstallmentPlans",
+    "file": "fees.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "fee_installment_items",
+    "exportName": "feeInstallmentItems",
+    "file": "fees.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "rte_reimbursement_claims",
+    "exportName": "rteReimbursementClaims",
     "file": "fees.ts",
     "category": "TENANT_OWNED",
     "hasSchoolId": true,
@@ -1400,6 +1760,26 @@
     "needsRemediation": false
   },
   {
+    "tableName": "roll_number_batches",
+    "exportName": "rollNumberBatches",
+    "file": "rollNumberBatches.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "rooms",
+    "exportName": "rooms",
+    "file": "rooms.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
     "tableName": "student_fee_advances",
     "exportName": "studentFeeAdvances",
     "file": "studentFeeAdvances.ts",
@@ -1492,6 +1872,66 @@
   {
     "tableName": "profile_change_requests",
     "exportName": "profileChangeRequests",
+    "file": "students.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "student_exit_requests",
+    "exportName": "studentExitRequests",
+    "file": "students.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "scholar_register_entries",
+    "exportName": "scholarRegisterEntries",
+    "file": "students.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "transfer_certificates",
+    "exportName": "transferCertificates",
+    "file": "students.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "tc_verification_lookups",
+    "exportName": "tcVerificationLookups",
+    "file": "students.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "student_sdms_facilities",
+    "exportName": "studentSdmsFacilities",
+    "file": "students.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "dp_core_tracker",
+    "exportName": "dpCoreTracker",
     "file": "students.ts",
     "category": "TENANT_OWNED",
     "hasSchoolId": true,
@@ -1630,6 +2070,46 @@
     "needsRemediation": false
   },
   {
+    "tableName": "jit_audit_sessions",
+    "exportName": "jitAuditSessions",
+    "file": "superadmin.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "jit_access_audit_logs",
+    "exportName": "jitAccessAuditLogs",
+    "file": "superadmin.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "tenant_secrets",
+    "exportName": "tenantSecrets",
+    "file": "superadmin.ts",
+    "category": "PLATFORM_GLOBAL",
+    "hasSchoolId": false,
+    "rlsEnabled": false,
+    "forceRlsEnabled": false,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "jit_activation_nonces",
+    "exportName": "jitActivationNonces",
+    "file": "superadmin.ts",
+    "category": "PLATFORM_GLOBAL",
+    "hasSchoolId": false,
+    "rlsEnabled": false,
+    "forceRlsEnabled": false,
+    "needsRemediation": false
+  },
+  {
     "tableName": "vehicles",
     "exportName": "vehicles",
     "file": "transport.ts",
@@ -1675,8 +2155,8 @@
     "file": "transport.ts",
     "category": "PLATFORM_GLOBAL",
     "hasSchoolId": false,
-    "rlsEnabled": false,
-    "forceRlsEnabled": false,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
     "needsRemediation": false
   },
   {

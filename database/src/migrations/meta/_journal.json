@@ -491,6 +491,139 @@
       "when": 1795690000000,
       "tag": "0069_schools_provisioning_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0070_rooms_master",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1795710000000,
+      "tag": "0071_wp2_student_identities",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795720000000,
+      "tag": "0072_wp1_rooms_accessibility_udise",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795730000000,
+      "tag": "0073_wp2_pen_consent_sdms_upgrade",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795740000000,
+      "tag": "0074_wp3_admissions_preferences_cwsn",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795750000000,
+      "tag": "0075_wp4_exam_seating_gates",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1795760000000,
+      "tag": "0076_wp5_mid_year_transfer",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1795770000000,
+      "tag": "0077_wp6_student_exit_tc",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1795780000000,
+      "tag": "0078_wp7_timetable_generation",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1795790000000,
+      "tag": "0079_wp8_exam_schedule_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1795800000000,
+      "tag": "0080_wp9_fee_hardening_rte_caps",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1795810000000,
+      "tag": "0081_wp10a_vouchers_posting_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1795820000000,
+      "tag": "0082_wp10b_brs_budgets",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1795830000000,
+      "tag": "0083_wp12a_board_profiles_class_boards",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1795840000000,
+      "tag": "0084_wp12b_templates_loc_results",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1795850000000,
+      "tag": "0085_wp12c_curriculum_streams_ib_igcse",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1795860000000,
+      "tag": "0086_wp13_admissions_completeness",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1795870000000,
+      "tag": "0087_wp11_academic_year_rollover",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1795880000000,
+      "tag": "0088_rls_hardening",
+      "breakpoints": true
     }
   ]
 }

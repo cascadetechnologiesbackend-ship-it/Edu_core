@@ -9,6 +9,14 @@
  * 5. DPDP & Security Compliant Export Sanitizer (Explicit Column Allowlisting & Secret Redaction)
  */
 
+import {
+  parseCsvText as sharedParseCsvText,
+  sanitizeForSpreadsheet as sharedSanitizeForSpreadsheet,
+} from "@schoolmitra/validators";
+
+export const parseCsvText = sharedParseCsvText;
+export const sanitizeForSpreadsheet = sharedSanitizeForSpreadsheet;
+
 export type ImportDatasetKey =
   | "STUDENTS"
   | "STAFF"
@@ -70,6 +78,8 @@ export const DATASET_SCHEMAS: Record<ImportDatasetKey, DatasetSchema> = {
       { key: "parentPhone", label: "Parent Phone", required: true, type: "string", sampleValue: "+919876543210" },
       { key: "parentEmail", label: "Parent Email", required: false, type: "string", sampleValue: "rajesh.sharma@example.com" },
       { key: "category", label: "Category (Optional)", required: false, type: "enum", allowedEnums: ["GENERAL", "SC", "ST", "OBC", "EWS"], sampleValue: "GENERAL" },
+      { key: "penNumber", label: "UDISE+ PEN (Optional)", required: false, type: "string", sampleValue: "12345678901" },
+      { key: "apaarId", label: "APAAR ID (Optional)", required: false, type: "string", sampleValue: "123456789012" },
     ],
   },
   STAFF: {
@@ -430,54 +440,6 @@ export function generateCsvTemplate(datasetKey: ImportDatasetKey): string {
   return `${headers}\n${sampleRow}\n`;
 }
 
-/**
- * Parses raw CSV text into array of object rows.
- */
-export function parseCsvText(csvText: string): { headers: string[]; rows: Record<string, string>[] } {
-  const lines = csvText.trim().split(/\r?\n/).filter((line) => line.trim().length > 0);
-  if (lines.length === 0) return { headers: [], rows: [] };
-
-  const parseLine = (line: string): string[] => {
-    const result: string[] = [];
-    let current = "";
-    let insideQuote = false;
-
-    for (let i = 0; i < line.length; i++) {
-      const char = line[i];
-      if (char === '"') {
-        if (insideQuote && line[i + 1] === '"') {
-          current += '"';
-          i++; // skip next quote
-        } else {
-          insideQuote = !insideQuote;
-        }
-      } else if (char === "," && !insideQuote) {
-        result.push(current.trim());
-        current = "";
-      } else {
-        current += char;
-      }
-    }
-    result.push(current.trim());
-    return result;
-  };
-
-  const rawHeaders = parseLine(lines[0] || "");
-  const rows: Record<string, string>[] = [];
-
-  for (let i = 1; i < lines.length; i++) {
-    const rawValues = parseLine(lines[i] || "");
-    const rowObj: Record<string, string> = {};
-    for (let h = 0; h < rawHeaders.length; h++) {
-      const header = rawHeaders[h] || `col_${h}`;
-      rowObj[header] = rawValues[h] || "";
-    }
-    rows.push(rowObj);
-  }
-
-  return { headers: rawHeaders, rows };
-}
-
 export const MAX_IMPORT_ROWS = 5000;
 
 /**
@@ -659,29 +621,6 @@ export function sanitizeExportRecord(
   }
 
   return sanitized;
-}
-
-
-/**
- * Prevents CSV/XLSX formula injection by prefixing values starting with
- * '=', '+', '-', '@', '\t', or '\r' with a single quote (').
- */
-export function sanitizeForSpreadsheet(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return "";
-  const str = String(value);
-  if (!str) return "";
-  const firstChar = str.charAt(0);
-  if (
-    firstChar === "=" ||
-    firstChar === "+" ||
-    firstChar === "-" ||
-    firstChar === "@" ||
-    firstChar === "\t" ||
-    firstChar === "\r"
-  ) {
-    return `'${str}`;
-  }
-  return str;
 }
 
 export type ExportKey =

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apaarIdSchema, penNumberSchema } from "./studentIdentity";
 
 // ─── Common primitives ────────────────────────────────────────────────────────
 
@@ -67,6 +68,7 @@ export const ROLES = [
   "SUPER_ADMIN",
   "SCHOOL_ADMIN",
   "PRINCIPAL",
+  "EXAM_COORDINATOR",
   "HR_MANAGER",
   "TEACHER",
   "ACCOUNTANT",
@@ -106,10 +108,37 @@ export const totpVerifySchema = z.object({
 export const BOARDS = ["CBSE", "ICSE", "STATE_BOARD", "IGCSE", "IB"] as const;
 export type Board = (typeof BOARDS)[number];
 
+export const LAB_CATEGORIES = [
+  "NONE",
+  "PHYSICS",
+  "CHEMISTRY",
+  "BIOLOGY",
+  "COMPUTER",
+  "COMPOSITE",
+  "VOCATIONAL",
+  "LANGUAGE",
+] as const;
+export type LabCategoryValue = (typeof LAB_CATEGORIES)[number];
+
+export const SCHOOL_UDISE_CODE_REGEX = /^\d{11}$/;
+export const schoolUdiseCodeSchema = z
+  .string()
+  .trim()
+  .regex(
+    SCHOOL_UDISE_CODE_REGEX,
+    "UDISE code must be exactly 11 numeric digits",
+  );
+
+const optionalSchoolUdiseCodeSchema = z
+  .union([schoolUdiseCodeSchema, z.literal("")])
+  .transform((val) => (val === "" ? null : val))
+  .nullable()
+  .optional();
+
 export const createSchoolSchema = z.object({
   name: z.string().min(3).max(200),
   board: z.enum(BOARDS),
-  udiseCode: z.string().regex(/^\d{8,11}$/, "UDISE code must be between 8 and 11 digits"),
+  udiseCode: optionalSchoolUdiseCodeSchema,
   address: z.string().min(10).max(500),
   city: z.string().min(2).max(100),
   state: z.string().min(2).max(100),
@@ -125,7 +154,7 @@ export const updateSchoolSchema = createSchoolSchema.partial();
 export const schoolProfileUpdateSchema = z.object({
   name: z.string().min(3).max(200).optional(),
   board: z.enum(BOARDS).optional(),
-  udiseCode: z.string().regex(/^\d{8,11}$/, "UDISE code must be between 8 and 11 digits").optional(),
+  udiseCode: optionalSchoolUdiseCodeSchema,
   address: z.string().min(10).max(500).optional(),
   city: z.string().min(2).max(100).optional(),
   state: z.string().min(2).max(100).optional(),
@@ -288,6 +317,178 @@ export const createAdmissionApplicationSchema = z.object({
   optInHostel: z.boolean().default(false),
   hasSiblingInSchool: z.boolean().default(false),
   siblingStudentId: uuidSchema.optional(),
+  isTransferStudent: z.boolean().optional().default(false),
+  preferredClassId: uuidSchema.optional(),
+  preferredSectionId: uuidSchema.optional(),
+  entranceScore: z.coerce.number().min(0).max(1000).optional(),
+  interviewScore: z.coerce.number().min(0).max(1000).optional(),
+  knownPenNumber: penNumberSchema.optional(),
+  knownApaarId: apaarIdSchema.optional(),
+  initialApaarConsentChoice: z
+    .enum(["UNDECIDED", "OPTION_A_CONSENT", "OPTION_B_REFUSED"])
+    .default("UNDECIDED"),
+  udiseSocialCategory: z.string().trim().max(40).optional(),
+  isCwsn: z.boolean().default(false),
+  cwsnImpairmentCode: z.string().trim().max(32).optional(),
+});
+
+export const INITIAL_APAAR_CONSENT_CHOICES = [
+  "UNDECIDED",
+  "OPTION_A_CONSENT",
+  "OPTION_B_REFUSED",
+] as const;
+export type InitialApaarConsentChoiceValue =
+  (typeof INITIAL_APAAR_CONSENT_CHOICES)[number];
+
+export const CWSN_IMPAIRMENT_CODES = [
+  "BLINDNESS",
+  "LOW_VISION",
+  "HEARING_IMPAIRMENT",
+  "SPEECH_LANGUAGE",
+  "LOCOMOTOR",
+  "INTELLECTUAL",
+  "SPECIFIC_LEARNING",
+  "AUTISM_SPECTRUM",
+  "MULTIPLE_DISABILITIES",
+  "OTHER",
+] as const;
+
+export const checkApplicantPenDuplicateSchema = z.object({
+  penNumber: penNumberSchema.optional(),
+  applicantName: z.string().trim().min(1).max(200),
+  dateOfBirth: dateSchema,
+});
+
+export const PREVIOUS_TC_VERIFICATION_METHODS = [
+  "UNVERIFIED",
+  "SCHOOL_WEBSITE_PORTAL",
+  "QR_VERIFIED",
+  "BOARD_COUNTERSIGNED",
+  "MANUAL_OVERRIDE",
+] as const;
+export type PreviousTcVerificationMethodValue =
+  (typeof PREVIOUS_TC_VERIFICATION_METHODS)[number];
+
+export const SDMS_DROPBOX_STATUSES = [
+  "NOT_REQUIRED",
+  "PENDING_PREVIOUS_SCHOOL_RELEASE",
+  "READY_TO_IMPORT",
+  "IMPORTED",
+  "BLOCK_MIS_ESCALATED",
+] as const;
+export type SdmsDropboxStatusValue = (typeof SDMS_DROPBOX_STATUSES)[number];
+
+export const PRORATION_MODES = [
+  "NONE",
+  "MONTHLY",
+  "TERMWISE",
+  "FULL_YEAR",
+] as const;
+export type ProrationModeValue = (typeof PRORATION_MODES)[number];
+
+export function getPreviousGradeLevel(
+  grade: GradeLevel,
+): GradeLevel | null {
+  const idx = GRADE_LEVELS.indexOf(grade);
+  if (idx <= 0) return null;
+  return GRADE_LEVELS[idx - 1] ?? null;
+}
+
+const optionalPortalUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (val) => {
+      if (!val) return true;
+      try {
+        const u = new URL(val);
+        return u.protocol === "https:" || u.protocol === "http:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "Portal URL must be a valid http(s):// link" },
+  );
+
+export const createMidYearApplicationSchema = createAdmissionApplicationSchema
+  .extend({
+    isMidYear: z.literal(true).default(true),
+    joiningDate: dateSchema,
+    lastClassCompleted: gradeLevelSchema.nullable().optional(),
+    previousSchoolName: z.string().trim().min(2).max(200),
+    previousSchoolUdiseCode: schoolUdiseCodeSchema.nullable().optional(),
+    previousSchoolTcNumber: z.string().trim().min(1).max(100),
+    previousSchoolBoard: z.string().trim().min(1).max(60).optional(),
+    previousTcPortalUrl: optionalPortalUrlSchema.optional(),
+    previousTcVerificationMethod: z
+      .enum(PREVIOUS_TC_VERIFICATION_METHODS)
+      .default("UNVERIFIED"),
+    previousSchoolWorkingDays: z.coerce.number().int().min(0).max(366).default(0),
+    previousSchoolDaysPresent: z.coerce.number().int().min(0).max(366).default(0),
+    previousMarksPercentage: z.coerce.number().min(0).max(100).nullable().optional(),
+    pendingDuesAtPreviousSchool: z.coerce
+      .number()
+      .min(0)
+      .max(99999999)
+      .nullable()
+      .optional(),
+    sdmsDropboxStatus: z
+      .enum(SDMS_DROPBOX_STATUSES)
+      .default("PENDING_PREVIOUS_SCHOOL_RELEASE"),
+    consentPreferences: z.record(z.unknown()).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.previousSchoolDaysPresent > data.previousSchoolWorkingDays) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["previousSchoolDaysPresent"],
+        message: "Previous days present cannot exceed working days on TC",
+      });
+    }
+  });
+
+export type CreateMidYearApplicationInput = z.infer<
+  typeof createMidYearApplicationSchema
+>;
+
+export const verifyTransferCertificateSchema = z
+  .object({
+    applicationId: uuidSchema,
+    action: z.enum(["VERIFY", "REQUEST_CORRECTION", "UPDATE_DROPBOX"]),
+    previousTcVerificationMethod: z
+      .enum(PREVIOUS_TC_VERIFICATION_METHODS)
+      .optional(),
+    previousTcPortalUrl: optionalPortalUrlSchema.nullable().optional(),
+    sdmsDropboxStatus: z.enum(SDMS_DROPBOX_STATUSES).optional(),
+    reason: z.string().trim().max(500).optional(),
+    allowPrincipalOverride: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.action === "REQUEST_CORRECTION" && !(data.reason && data.reason.trim().length >= 5)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reason"],
+        message: "Audit reason (at least 5 characters) is required when requesting TC correction/reversal",
+      });
+    }
+  });
+
+export type VerifyTransferCertificateInput = z.infer<
+  typeof verifyTransferCertificateSchema
+>;
+
+export const addToWaitlistSchema = z.object({
+  applicationId: uuidSchema,
+});
+
+export const waitlistEntryActionSchema = z.object({
+  waitlistId: uuidSchema,
+});
+
+export const confirmParentNotificationSchema = z.object({
+  applicationId: uuidSchema,
+  forceResend: z.boolean().optional().default(false),
 });
 
 // ─── Students ─────────────────────────────────────────────────────────────────
@@ -307,6 +508,7 @@ export const createStudentSchema = z.object({
   religion: z.string().max(50).optional(),
   nationality: z.string().max(50).default("Indian"),
   aadhaarLast4: aadhaarLast4Schema.optional(),
+  penNumber: penNumberSchema.optional(),
   apaarId: z.string().max(50).optional(),
   classId: uuidSchema,
   sectionId: uuidSchema,
@@ -334,6 +536,7 @@ export const CONSENT_PURPOSE_IDS = [
   "cctv",
   "published_results",
   "alumni_data",
+  "apaar_identity",
 ] as const;
 
 export type ConsentPurposeId = (typeof CONSENT_PURPOSE_IDS)[number];
@@ -737,7 +940,10 @@ export type ParentPaymentSummary = z.infer<typeof ParentPaymentSummarySchema>;
 // ─── Re-exports ───────────────────────────────────────────────────────────────
 
 export type { z };
+export * from "./csv";
 export * from "./roleConfig";
+export * from "./routeAccess";
+export * from "./studentIdentity";
 
 // ─── Web Push Notification Schemas (Spec 3.5) ─────────────────────────────────
 
@@ -764,3 +970,52 @@ export type WebPushSubscription = z.infer<typeof webPushSubscriptionSchema>;
 export type PushNotificationPayload = z.infer<typeof pushNotificationPayloadSchema>;
 
 export * from "./admissionsStateMachine";
+export * from "./seating";
+export * from "./timetable";
+export * from "./examSchedule";
+export * from "./feeHardening";
+
+/**
+ * Normalizes a Date or date-string to pure UTC YYYY-MM-DD for inclusive effective-date checks.
+ */
+export function normalizeEffectiveDateOnly(
+  value: string | Date | null | undefined,
+): string | null {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime())
+      ? null
+      : value.toISOString().slice(0, 10);
+  }
+  const str = String(value).trim();
+  if (!str) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(str)) return str.slice(0, 10);
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime())
+    ? null
+    : parsed.toISOString().slice(0, 10);
+}
+
+/**
+ * Returns true if student is effective on targetDate (inclusive).
+ * Students with null effectiveFromDate are effective for all dates; mid-year joiners
+ * with effectiveFromDate > targetDate are excluded before their joining date.
+ */
+export function isStudentEffectiveOnDate(
+  effectiveFromDate: string | Date | null | undefined,
+  targetDate: string | Date | null | undefined,
+): boolean {
+  const effectiveIso = normalizeEffectiveDateOnly(effectiveFromDate);
+  if (!effectiveIso) return true;
+  const targetIso = normalizeEffectiveDateOnly(targetDate);
+  if (!targetIso) return true;
+  return effectiveIso <= targetIso;
+}
+
+export * from "./voucherPosting";
+export * from "./boardProfile";
+export * from "./boardRegistration";
+export * from "./wp12cCurriculum";
+export * from "./wp13Admissions";
+export * from "./wp11Rollover";

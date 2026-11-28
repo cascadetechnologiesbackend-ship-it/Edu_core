@@ -12,8 +12,9 @@ import {
   studentAttendance,
   examSchedules,
   examMarksLocks,
+  rooms,
 } from "@/db/schema";
-import { eq, and, inArray, gte, desc } from "drizzle-orm";
+import { eq, and, inArray, gte, desc, isNull, asc } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { getActiveAcademicYear } from "../../actions/auth-helper";
 import {
@@ -99,9 +100,10 @@ export default async function ClassHubPage({
     classAssessments,
     rosterStudents,
     classExams,
+    roomsList,
   } = await withTenant(schoolId, async (tx) => {
-    // 1. Fetch Class Timetable, Assignments, Lessons, Assessments
-    const [timetable, classAssignments, classLessons, classAssessments] =
+    // 1. Fetch Class Timetable, Assignments, Lessons, Assessments, and Active Rooms
+    const [timetable, classAssignments, classLessons, classAssessments, roomsList] =
       await Promise.all([
         secIds.length > 0
           ? tx.query.timetablePeriods.findMany({
@@ -154,6 +156,22 @@ export default async function ClassHubPage({
               limit: 30,
             })
           : [],
+        tx.query.rooms.findMany({
+          where: and(
+            eq(rooms.schoolId, schoolId),
+            eq(rooms.isActive, true),
+            isNull(rooms.deletedAt),
+          ),
+          columns: {
+            id: true,
+            code: true,
+            name: true,
+            roomType: true,
+            capacity: true,
+            isExamUsable: true,
+          },
+          orderBy: [asc(rooms.building), asc(rooms.floor), asc(rooms.code)],
+        }),
       ]);
 
     // 2. Query Roster Stream: Students belonging to this class
@@ -319,6 +337,7 @@ export default async function ClassHubPage({
       classAssessments,
       rosterStudents,
       classExams,
+      roomsList,
     };
   });
 
@@ -331,6 +350,7 @@ export default async function ClassHubPage({
         bellPeriods={bellPeriods as any}
         allSubjects={allSubjects as any}
         allTeachers={allTeachers as any}
+        rooms={roomsList as any}
         teachersError={teachersError}
         diagnostics={diagnostics}
         initialTimetable={timetable}

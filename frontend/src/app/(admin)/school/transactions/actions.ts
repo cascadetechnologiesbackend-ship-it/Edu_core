@@ -21,6 +21,7 @@ import {
   getStudentReceivableChartAccountId,
   getGatewayFeesExpenseChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 import { invalidateFinanceOnPayment } from "@/lib/financeCache";
 
 function toPaise(val: string | number | null | undefined): number {
@@ -217,40 +218,37 @@ export async function cancelTransaction(input: FormData | { paymentId: string; r
       );
 
       const receiptLabel = targetPayment.receiptGroupId || targetPayment.receiptNumber;
-      const txNumber = `REV-${now.getFullYear()}-${crypto
-        .randomBytes(3)
-        .toString("hex")
-        .toUpperCase()}`;
 
       if (feePaise > 0) {
-        await tx.insert(accountLedgerTransactions).values({
+        await postSystemVoucher({
           schoolId: school.id,
-          transactionNumber: `${txNumber}-NET`,
-          sourceType: "MANUAL_ADJUSTMENT",
+          voucherType: "JOURNAL",
+          voucherDate: now,
+          narration: `Mirrored Reversal of Fee Receipt #${receiptLabel}. Reason: ${reason}`,
+          partyType: "STUDENT",
+          partyId: targetPayment.studentId,
+          sourceType: "REFUND",
           sourceId: targetPayment.id,
           bankAccountId,
-          debitAccountId,
-          creditAccountId,
-          transactionType: "DEBIT",
-          amount: (netPaise / 100).toFixed(2),
-          description: `Mirrored Reversal (Net) of Fee Receipt #${receiptLabel}. Reason: ${reason}`,
-          transactionDate: now,
-          createdById: ctx.userId,
-        });
-
-        await tx.insert(accountLedgerTransactions).values({
-          schoolId: school.id,
-          transactionNumber: `${txNumber}-FEE`,
-          sourceType: "MANUAL_ADJUSTMENT",
-          sourceId: targetPayment.id,
-          bankAccountId,
-          debitAccountId,
-          creditAccountId: gatewayFeesExpenseAccountId,
-          transactionType: "DEBIT",
-          amount: (feePaise / 100).toFixed(2),
-          description: `Mirrored Reversal (Fee) of Fee Receipt #${receiptLabel}. Reason: ${reason}`,
-          transactionDate: now,
-          createdById: ctx.userId,
+          actorUserId: ctx.userId,
+          lines: [
+            {
+              accountId: debitAccountId,
+              debitAmount: ((netPaise + feePaise) / 100).toFixed(2),
+              particulars: `Reversal Receivable #${receiptLabel}`,
+            },
+            {
+              accountId: creditAccountId,
+              creditAmount: (netPaise / 100).toFixed(2),
+              particulars: `Reversal Net #${receiptLabel}`,
+            },
+            {
+              accountId: gatewayFeesExpenseAccountId,
+              creditAmount: (feePaise / 100).toFixed(2),
+              particulars: `Reversal Gateway Fee #${receiptLabel}`,
+            },
+          ],
+          tx,
         });
 
         if (bankAccountId) {
@@ -264,19 +262,30 @@ export async function cancelTransaction(input: FormData | { paymentId: string; r
         }
       } else {
         const reversedFormatted = (totalReversedPaise / 100).toFixed(2);
-        await tx.insert(accountLedgerTransactions).values({
+        await postSystemVoucher({
           schoolId: school.id,
-          transactionNumber: txNumber,
-          sourceType: "MANUAL_ADJUSTMENT",
+          voucherType: "JOURNAL",
+          voucherDate: now,
+          narration: `Reversal of Fee Receipt #${receiptLabel}. Reason: ${reason}`,
+          partyType: "STUDENT",
+          partyId: targetPayment.studentId,
+          sourceType: "REFUND",
           sourceId: targetPayment.id,
           bankAccountId,
-          debitAccountId,
-          creditAccountId,
-          transactionType: "DEBIT",
-          amount: reversedFormatted,
-          description: `Reversal of Fee Receipt #${receiptLabel}. Reason: ${reason}`,
-          transactionDate: now,
-          createdById: ctx.userId,
+          actorUserId: ctx.userId,
+          lines: [
+            {
+              accountId: debitAccountId,
+              debitAmount: reversedFormatted,
+              particulars: `Reversal Receivable #${receiptLabel}`,
+            },
+            {
+              accountId: creditAccountId,
+              creditAmount: reversedFormatted,
+              particulars: `Reversal Payout #${receiptLabel}`,
+            },
+          ],
+          tx,
         });
 
         if (bankAccountId) {

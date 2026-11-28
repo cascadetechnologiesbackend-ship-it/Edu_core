@@ -12,10 +12,14 @@ import {
   varchar,
   index,
   unique,
+  uniqueIndex,
   pgEnum,
+  date,
+  jsonb,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
-import { schools, users } from "./core";
+import { relations, sql } from "drizzle-orm";
+import { schools, users, academicYears } from "./core";
 
 // ─── chart_of_accounts ────────────────────────────────────────────────────────
 
@@ -265,6 +269,12 @@ export const accountLedgerTransactions = pgTable(
     transactionNumber: text("transaction_number").notNull(),
     sourceType: text("source_type").notNull(), // FEE_COLLECTION, INCOME_VOUCHER, EXPENSE_VOUCHER, OPENING_BALANCE, MANUAL_ADJUSTMENT
     sourceId: uuid("source_id"),
+    voucherId: uuid("voucher_id").references(() => vouchers.id, {
+      onDelete: "restrict",
+    }),
+    voucherLineId: uuid("voucher_line_id").references(() => voucherLines.id, {
+      onDelete: "restrict",
+    }),
     bankAccountId: uuid("bank_account_id").references(() => bankAccounts.id, {
       onDelete: "set null",
     }),
@@ -427,5 +437,369 @@ export const accountLedgerTransactionsRelations = relations(
       fields: [accountLedgerTransactions.bankReconciledById],
       references: [users.id],
     }),
+    voucher: one(vouchers, {
+      fields: [accountLedgerTransactions.voucherId],
+      references: [vouchers.id],
+    }),
+    voucherLine: one(voucherLines, {
+      fields: [accountLedgerTransactions.voucherLineId],
+      references: [voucherLines.id],
+    }),
   }),
 );
+
+// ─── WP10a: Fiscal Periods, Vouchers, Voucher Lines ───────────────────────────
+
+export const voucherTypeEnum = pgEnum("voucher_type", [
+  "RECEIPT",
+  "PAYMENT",
+  "CONTRA",
+  "JOURNAL",
+  "CREDIT_NOTE",
+  "DEBIT_NOTE",
+  "SALES",
+  "PURCHASE",
+]);
+
+export const voucherPartyTypeEnum = pgEnum("voucher_party_type", [
+  "STUDENT",
+  "VENDOR",
+  "STAFF",
+  "GOVERNMENT_RTE",
+  "OTHER",
+]);
+
+export const voucherStatusEnum = pgEnum("voucher_status", [
+  "DRAFT",
+  "PENDING_APPROVAL",
+  "APPROVED",
+  "REJECTED",
+  "POSTED",
+  "CANCELLED",
+]);
+
+export const voucherSourceTypeEnum = pgEnum("voucher_source_type", [
+  "MANUAL",
+  "FEE_PAYMENT",
+  "PAYROLL",
+  "REFUND",
+  "TC_SETTLEMENT",
+  "BOARD_EXAM_FEE",
+  "RTE_REIMBURSEMENT",
+  "LIBRARY_FINE",
+  "INVENTORY",
+  "LATE_FEE_ACCRUAL",
+  "ADJUSTMENT",
+]);
+
+export const fiscalPeriodStatusEnum = pgEnum("fiscal_period_status", [
+  "OPEN",
+  "LOCKED",
+]);
+
+export const fiscalPeriods = pgTable(
+  "fiscal_periods",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    financialYearStart: date("financial_year_start").notNull(),
+    financialYearEnd: date("financial_year_end").notNull(),
+    status: fiscalPeriodStatusEnum("status").notNull().default("OPEN"),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    lockedById: uuid("locked_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    lockReason: text("lock_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolRangeUnique: uniqueIndex("fiscal_periods_school_range_uidx").on(
+      t.schoolId,
+      t.financialYearStart,
+      t.financialYearEnd,
+    ),
+    schoolStatusIdx: index("fiscal_periods_school_status_idx").on(
+      t.schoolId,
+      t.status,
+    ),
+  }),
+);
+
+export const vouchers = pgTable(
+  "vouchers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    academicYearId: uuid("academic_year_id").references(() => academicYears.id, {
+      onDelete: "set null",
+    }),
+    voucherType: voucherTypeEnum("voucher_type").notNull(),
+    voucherNumber: text("voucher_number").notNull(),
+    voucherDate: date("voucher_date").notNull(),
+    narration: text("narration").notNull(),
+    partyType: voucherPartyTypeEnum("party_type"),
+    partyId: uuid("party_id"),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    tdsRate: numeric("tds_rate", { precision: 5, scale: 2 })
+      .notNull()
+      .default("0"),
+    status: voucherStatusEnum("status").notNull().default("DRAFT"),
+    sourceType: voucherSourceTypeEnum("source_type").notNull().default("MANUAL"),
+    sourceId: uuid("source_id"),
+    reversedVoucherId: uuid("reversed_voucher_id").references(
+      (): AnyPgColumn => vouchers.id,
+      { onDelete: "restrict" },
+    ),
+    attachments: jsonb("attachments").$type<unknown[]>().notNull().default([]),
+    preparedById: uuid("prepared_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    approvedById: uuid("approved_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    rejectionReason: text("rejection_reason"),
+    ledgerTransactionId: uuid("ledger_transaction_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolTypeNumberUnique: uniqueIndex("vouchers_school_type_number_uidx").on(
+      t.schoolId,
+      t.voucherType,
+      t.voucherNumber,
+    ),
+    sourceIdempotencyUnique: uniqueIndex("vouchers_source_idempotency_uidx")
+      .on(t.schoolId, t.sourceType, t.sourceId, t.voucherType)
+      .where(sql`source_id IS NOT NULL AND source_type <> 'MANUAL'`),
+    reversedVoucherUnique: uniqueIndex("vouchers_reversed_voucher_uidx")
+      .on(t.schoolId, t.reversedVoucherId)
+      .where(sql`reversed_voucher_id IS NOT NULL`),
+    schoolDateStatusIdx: index("vouchers_school_date_status_idx").on(
+      t.schoolId,
+      t.voucherDate,
+      t.status,
+    ),
+  }),
+);
+
+export const voucherLines = pgTable(
+  "voucher_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    voucherId: uuid("voucher_id")
+      .notNull()
+      .references(() => vouchers.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => chartOfAccounts.id, { onDelete: "restrict" }),
+    debitAmount: numeric("debit_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    creditAmount: numeric("credit_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    taxRate: numeric("tax_rate", { precision: 5, scale: 2 })
+      .notNull()
+      .default("0"),
+    taxAmount: numeric("tax_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    particulars: text("particulars"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    voucherIdx: index("voucher_lines_voucher_idx").on(t.voucherId),
+    schoolAccountIdx: index("voucher_lines_school_account_idx").on(
+      t.schoolId,
+      t.accountId,
+    ),
+  }),
+);
+
+export const fiscalPeriodsRelations = relations(fiscalPeriods, ({ one }) => ({
+  school: one(schools, {
+    fields: [fiscalPeriods.schoolId],
+    references: [schools.id],
+  }),
+  lockedBy: one(users, {
+    fields: [fiscalPeriods.lockedById],
+    references: [users.id],
+  }),
+}));
+
+export const vouchersRelations = relations(vouchers, ({ one, many }) => ({
+  school: one(schools, {
+    fields: [vouchers.schoolId],
+    references: [schools.id],
+  }),
+  academicYear: one(academicYears, {
+    fields: [vouchers.academicYearId],
+    references: [academicYears.id],
+  }),
+  preparedBy: one(users, {
+    fields: [vouchers.preparedById],
+    references: [users.id],
+  }),
+  approvedBy: one(users, {
+    fields: [vouchers.approvedById],
+    references: [users.id],
+  }),
+  lines: many(voucherLines),
+  ledgerTransactions: many(accountLedgerTransactions),
+}));
+
+export const voucherLinesRelations = relations(voucherLines, ({ one }) => ({
+  school: one(schools, {
+    fields: [voucherLines.schoolId],
+    references: [schools.id],
+  }),
+  voucher: one(vouchers, {
+    fields: [voucherLines.voucherId],
+    references: [vouchers.id],
+  }),
+  account: one(chartOfAccounts, {
+    fields: [voucherLines.accountId],
+    references: [chartOfAccounts.id],
+  }),
+}));
+
+// ─── WP10b: Bank Reconciliation Items & Budgets ───────────────────────────────
+
+export const bankReconciliationItems = pgTable(
+  "bank_reconciliation_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    bankAccountId: uuid("bank_account_id")
+      .notNull()
+      .references(() => bankAccounts.id, { onDelete: "cascade" }),
+    statementDate: date("statement_date").notNull(),
+    reference: text("reference"),
+    description: text("description").notNull(),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    direction: text("direction").notNull(), // 'CREDIT' | 'DEBIT'
+    statementLineHash: text("statement_line_hash").notNull(),
+    ledgerTransactionId: uuid("ledger_transaction_id").references(
+      () => accountLedgerTransactions.id,
+      { onDelete: "set null" },
+    ),
+    matchedAt: timestamp("matched_at", { withTimezone: true }),
+    matchedById: uuid("matched_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolLedgerUnique: uniqueIndex("bank_reconciliation_items_school_ledger_uidx")
+      .on(t.schoolId, t.ledgerTransactionId)
+      .where(sql`ledger_transaction_id IS NOT NULL`),
+    dedupUnique: uniqueIndex("bank_reconciliation_items_dedup_uidx").on(
+      t.schoolId,
+      t.bankAccountId,
+      t.statementLineHash,
+    ),
+    schoolBankDateIdx: index("bank_reconciliation_items_school_bank_date_idx").on(
+      t.schoolId,
+      t.bankAccountId,
+      t.statementDate,
+    ),
+  }),
+);
+
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    academicYearId: uuid("academic_year_id")
+      .notNull()
+      .references(() => academicYears.id, { onDelete: "restrict" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => chartOfAccounts.id, { onDelete: "restrict" }),
+    budgetAmount: numeric("budget_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolYearAccountUnique: uniqueIndex("budgets_school_year_account_uidx").on(
+      t.schoolId,
+      t.academicYearId,
+      t.accountId,
+    ),
+  }),
+);
+
+export const bankReconciliationItemsRelations = relations(
+  bankReconciliationItems,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [bankReconciliationItems.schoolId],
+      references: [schools.id],
+    }),
+    bankAccount: one(bankAccounts, {
+      fields: [bankReconciliationItems.bankAccountId],
+      references: [bankAccounts.id],
+    }),
+    ledgerTransaction: one(accountLedgerTransactions, {
+      fields: [bankReconciliationItems.ledgerTransactionId],
+      references: [accountLedgerTransactions.id],
+    }),
+    matchedBy: one(users, {
+      fields: [bankReconciliationItems.matchedById],
+      references: [users.id],
+    }),
+  }),
+);
+
+export const budgetsRelations = relations(budgets, ({ one }) => ({
+  school: one(schools, {
+    fields: [budgets.schoolId],
+    references: [schools.id],
+  }),
+  academicYear: one(academicYears, {
+    fields: [budgets.academicYearId],
+    references: [academicYears.id],
+  }),
+  account: one(chartOfAccounts, {
+    fields: [budgets.accountId],
+    references: [chartOfAccounts.id],
+  }),
+}));

@@ -319,6 +319,15 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
         "targetColumn": "id",
         "onDelete": "CASCADE",
         "description": "Parent class."
+      },
+      {
+        "sourceTable": "sections",
+        "targetTable": "rooms",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "room_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Assigned campus room."
       }
     ]
   },
@@ -419,6 +428,10 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
     ],
     "searchableFields": [
       "admissionNumber",
+      "studentIdentifier",
+      "penNumber",
+      "penStatus",
+      "stateStudentCode",
       "rollNumber",
       "firstNameSearchHash",
       "lastNameSearchHash"
@@ -592,12 +605,23 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
     ],
     "searchableFields": [
       "applicationNumber",
-      "status"
+      "status",
+      "knownPenNumber",
+      "knownApaarId",
+      "isMidYear",
+      "sdmsDropboxStatus",
+      "previousTcVerificationMethod",
+      "preferredClassId",
+      "preferredSectionId",
+      "isCwsn"
     ],
     "tags": [
       "admissions",
       "inquiry",
-      "applicant"
+      "applicant",
+      "cwsn",
+      "mid-year",
+      "transfer-certificate"
     ],
     "relationships": [
       {
@@ -608,6 +632,33 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
         "targetColumn": "id",
         "onDelete": "RESTRICT",
         "description": "Admitting school."
+      },
+      {
+        "sourceTable": "admission_applications",
+        "targetTable": "academic_years",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "academic_year_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target admission academic year."
+      },
+      {
+        "sourceTable": "admission_applications",
+        "targetTable": "classes",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "preferred_class_id",
+        "targetColumn": "id",
+        "onDelete": "SET_NULL",
+        "description": "Preferred class selected during intake."
+      },
+      {
+        "sourceTable": "admission_applications",
+        "targetTable": "sections",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "preferred_section_id",
+        "targetColumn": "id",
+        "onDelete": "SET_NULL",
+        "description": "Preferred section selected during intake."
       }
     ]
   },
@@ -835,6 +886,15 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
         "targetColumn": "id",
         "onDelete": "RESTRICT",
         "description": "Class appearing for the exam."
+      },
+      {
+        "sourceTable": "exam_schedules",
+        "targetTable": "rooms",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "room_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Assigned exam room."
       }
     ]
   },
@@ -2629,21 +2689,54 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
     "tableName": "waitlist",
     "drizzleExport": "waitlist",
     "domain": "ADMISSIONS",
-    "displayName": "Waitlist",
-    "description": "Data entity representing waitlist in the ADMISSIONS domain.",
+    "displayName": "Admission Waitlist",
+    "description": "Ranked waitlist entries by grade with offer timestamps, expiration tracking, and acceptance conversion.",
     "primaryKey": [
       "id"
     ],
-    "isTenantScoped": false,
+    "tenantKey": "schoolId",
+    "isTenantScoped": true,
     "piiColumns": [],
     "searchableFields": [
-      "id"
+      "gradeAppliedFor",
+      "rank",
+      "isActive",
+      "offeredAt",
+      "offerExpiresAt"
     ],
     "tags": [
       "admissions",
       "waitlist"
     ],
-    "relationships": []
+    "relationships": [
+      {
+        "sourceTable": "waitlist",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School owning the waitlist entry."
+      },
+      {
+        "sourceTable": "waitlist",
+        "targetTable": "academic_years",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "academic_year_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Academic year of the waitlisted admission intake."
+      },
+      {
+        "sourceTable": "waitlist",
+        "targetTable": "admission_applications",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "application_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Waitlisted admission application."
+      }
+    ]
   },
   "alumni": {
     "tableName": "alumni",
@@ -2969,17 +3062,29 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
     "primaryKey": [
       "id"
     ],
-    "isTenantScoped": false,
+    "tenantKey": "schoolId",
+    "isTenantScoped": true,
     "piiColumns": [],
     "searchableFields": [
-      "id"
+      "id",
+      "roomNumber"
     ],
     "tags": [
       "academics",
       "timetable",
       "periods"
     ],
-    "relationships": []
+    "relationships": [
+      {
+        "sourceTable": "timetable_periods",
+        "targetTable": "rooms",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "room_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Scheduled campus room."
+      }
+    ]
   },
   "timetable_substitutions": {
     "tableName": "timetable_substitutions",
@@ -3091,23 +3196,56 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
     "drizzleExport": "examAdmitCardHolds",
     "domain": "EXAMINATIONS",
     "displayName": "Exam Admit Card Holds",
-    "description": "Data entity representing exam admit card holds in the EXAMINATIONS domain.",
+    "description": "Per-category admit card holds (FEE_DUES, ATTENDANCE_BELOW_75, OTHER) with Principal and Board condonation tracking.",
     "primaryKey": [
       "id"
     ],
-    "isTenantScoped": false,
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
     "piiColumns": [],
     "searchableFields": [
-      "id"
+      "id",
+      "holdCategory",
+      "condonationStatus",
+      "condonationRef"
     ],
     "tags": [
       "examinations",
       "exam",
       "admit",
       "card",
-      "holds"
+      "holds",
+      "attendance"
     ],
-    "relationships": []
+    "relationships": [
+      {
+        "sourceTable": "exam_admit_card_holds",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School owning the admit card hold."
+      },
+      {
+        "sourceTable": "exam_admit_card_holds",
+        "targetTable": "exams",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "exam_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Exam the hold applies to."
+      },
+      {
+        "sourceTable": "exam_admit_card_holds",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Student placed on hold."
+      }
+    ]
   },
   "exam_mark_distributions": {
     "tableName": "exam_mark_distributions",
@@ -4953,48 +5091,6 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
       }
     ]
   },
-  "import_export_jobs": {
-    "tableName": "import_export_jobs",
-    "drizzleExport": "importExportJobs",
-    "domain": "ACADEMICS",
-    "displayName": "Import / Export Jobs",
-    "description": "Async bulk import and export job tracking with tenant isolation.",
-    "primaryKey": ["id"],
-    "tenantKey": "schoolId",
-    "isTenantScoped": true,
-    "piiColumns": [],
-    "searchableFields": ["jobType", "status"],
-    "tags": ["system", "import", "export", "jobs"],
-    "relationships": []
-  },
-  "id_card_templates": {
-    "tableName": "id_card_templates",
-    "drizzleExport": "idCardTemplates",
-    "domain": "ACADEMICS",
-    "displayName": "ID Card Templates",
-    "description": "School-scoped student and staff ID card layout templates.",
-    "primaryKey": ["id"],
-    "tenantKey": "schoolId",
-    "isTenantScoped": true,
-    "piiColumns": [],
-    "searchableFields": ["name", "targetType"],
-    "tags": ["academics", "templates", "id_card"],
-    "relationships": []
-  },
-  "admission_form_templates": {
-    "tableName": "admission_form_templates",
-    "drizzleExport": "admissionFormTemplates",
-    "domain": "ADMISSIONS",
-    "displayName": "Admission Form Templates",
-    "description": "School-scoped customizable admission form templates.",
-    "primaryKey": ["id"],
-    "tenantKey": "schoolId",
-    "isTenantScoped": true,
-    "piiColumns": [],
-    "searchableFields": ["name"],
-    "tags": ["admissions", "templates"],
-    "relationships": []
-  },
   "question_bank": {
     "tableName": "question_bank",
     "drizzleExport": "questionBank",
@@ -5049,6 +5145,1381 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
     "piiColumns": [],
     "searchableFields": ["sectionLabel"],
     "tags": ["examinations", "question-papers"],
+    "relationships": []
+  },
+  "rooms": {
+    "tableName": "rooms",
+    "drizzleExport": "rooms",
+    "domain": "INVENTORY_FACILITIES",
+    "displayName": "School Room",
+    "description": "Canonical campus rooms master (classrooms, specialized labs, halls, libraries) with capacities, CWSN accessibility, and exam usability.",
+    "primaryKey": ["id"],
+    "tenantKey": "schoolId",
+    "isTenantScoped": true,
+    "piiColumns": [],
+    "searchableFields": ["code", "name", "building", "roomType", "labCategory"],
+    "tags": ["rooms", "facilities", "classrooms", "timetable", "exams"],
+    "relationships": [
+      {
+        "sourceTable": "rooms",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School owning the room."
+      },
+      {
+        "sourceTable": "rooms",
+        "targetTable": "sections",
+        "relationType": "ONE_TO_MANY",
+        "sourceColumn": "id",
+        "targetColumn": "room_id",
+        "onDelete": "RESTRICT",
+        "description": "Sections assigned to this room."
+      },
+      {
+        "sourceTable": "rooms",
+        "targetTable": "timetable_periods",
+        "relationType": "ONE_TO_MANY",
+        "sourceColumn": "id",
+        "targetColumn": "room_id",
+        "onDelete": "RESTRICT",
+        "description": "Timetable periods scheduled in this room."
+      },
+      {
+        "sourceTable": "rooms",
+        "targetTable": "exam_schedules",
+        "relationType": "ONE_TO_MANY",
+        "sourceColumn": "id",
+        "targetColumn": "room_id",
+        "onDelete": "RESTRICT",
+        "description": "Exam schedules assigned to this room."
+      }
+    ]
+  },
+  "roll_number_batches": {
+    "tableName": "roll_number_batches",
+    "drizzleExport": "rollNumberBatches",
+    "domain": "STUDENTS_LIFECYCLE",
+    "displayName": "Roll Number Batch",
+    "description": "Board-independent alphabetical roll sequencing preview, approval, and immutable commit audit batches.",
+    "primaryKey": ["id"],
+    "tenantKey": "schoolId",
+    "isTenantScoped": true,
+    "piiColumns": [],
+    "searchableFields": ["status", "policy", "cutoffDate", "previewHash"],
+    "tags": ["students", "roll-numbers", "identity", "batches"],
+    "relationships": [
+      {
+        "sourceTable": "roll_number_batches",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School owning the roll number batch."
+      },
+      {
+        "sourceTable": "roll_number_batches",
+        "targetTable": "academic_years",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "academic_year_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Academic year scoped by the batch."
+      },
+      {
+        "sourceTable": "roll_number_batches",
+        "targetTable": "classes",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "class_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target class of the roll batch."
+      },
+      {
+        "sourceTable": "roll_number_batches",
+        "targetTable": "sections",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "section_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target section whose roll numbers are governed by the batch."
+      }
+    ]
+  },
+  "apaar_consent_records": {
+    "tableName": "apaar_consent_records",
+    "drizzleExport": "apaarConsentRecords",
+    "domain": "DPDP_PRIVACY",
+    "displayName": "APAAR Parental Consent Record",
+    "description": "Append-only MoE Annexure-1 ledger capturing verifiable parental consent, refusal, and Principal-verified withdrawal.",
+    "primaryKey": ["id"],
+    "tenantKey": "schoolId",
+    "isTenantScoped": true,
+    "piiColumns": ["consentingGuardianName", "guardianIdLast4"],
+    "searchableFields": ["consentChoice", "guardianRelationship", "signedAt"],
+    "tags": ["apaar", "dpdp", "consent", "annexure-1", "students"],
+    "relationships": [
+      {
+        "sourceTable": "apaar_consent_records",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School recording the APAAR consent choice."
+      },
+      {
+        "sourceTable": "apaar_consent_records",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Student whose APAAR consent ledger this entry belongs to."
+      },
+      {
+        "sourceTable": "apaar_consent_records",
+        "targetTable": "academic_years",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "academic_year_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Academic year in which consent was recorded."
+      },
+      {
+        "sourceTable": "apaar_consent_records",
+        "targetTable": "users",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "recorded_by_user_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Staff or parent user who recorded the consent ledger row."
+      }
+    ]
+  },
+  "exam_room_allocations": {
+    "tableName": "exam_room_allocations",
+    "drizzleExport": "examRoomAllocations",
+    "domain": "EXAMINATIONS",
+    "displayName": "Exam Room Allocations",
+    "description": "Versioned room capacity allocations per exam schedule with DRAFT/PUBLISHED publication lifecycle.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["status", "version", "isCurrent"],
+    "tags": ["examinations", "rooms", "seating"],
+    "relationships": [
+      {
+        "sourceTable": "exam_room_allocations",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School owning the allocation."
+      },
+      {
+        "sourceTable": "exam_room_allocations",
+        "targetTable": "exams",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "exam_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Parent examination."
+      },
+      {
+        "sourceTable": "exam_room_allocations",
+        "targetTable": "exam_schedules",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "schedule_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target exam paper schedule."
+      },
+      {
+        "sourceTable": "exam_room_allocations",
+        "targetTable": "rooms",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "room_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Allocated physical room from rooms master."
+      }
+    ]
+  },
+  "exam_room_invigilators": {
+    "tableName": "exam_room_invigilators",
+    "drizzleExport": "examRoomInvigilators",
+    "domain": "EXAMINATIONS",
+    "displayName": "Exam Room Invigilators",
+    "description": "Staff invigilator and CWSN scribe supervisor assignments per allocated exam room.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["role"],
+    "tags": ["examinations", "invigilators", "cwsn"],
+    "relationships": [
+      {
+        "sourceTable": "exam_room_invigilators",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School owning the invigilator assignment."
+      },
+      {
+        "sourceTable": "exam_room_invigilators",
+        "targetTable": "exam_room_allocations",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "allocation_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Exam room allocation."
+      },
+      {
+        "sourceTable": "exam_room_invigilators",
+        "targetTable": "users",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "user_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Assigned staff user."
+      }
+    ]
+  },
+  "exam_seatings": {
+    "tableName": "exam_seatings",
+    "drizzleExport": "examSeatings",
+    "domain": "EXAMINATIONS",
+    "displayName": "Exam Seatings",
+    "description": "Deterministic student-to-seat placements with CWSN ground-floor priority and hall ticket numbers.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": ["cwsnAccommodationNote"],
+    "searchableFields": ["seatNumber", "hallTicketNumber", "isCurrent"],
+    "tags": ["examinations", "seating", "hall-tickets", "cwsn"],
+    "relationships": [
+      {
+        "sourceTable": "exam_seatings",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School owning the seating record."
+      },
+      {
+        "sourceTable": "exam_seatings",
+        "targetTable": "exams",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "exam_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Parent examination."
+      },
+      {
+        "sourceTable": "exam_seatings",
+        "targetTable": "exam_schedules",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "schedule_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Exam schedule paper."
+      },
+      {
+        "sourceTable": "exam_seatings",
+        "targetTable": "rooms",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "room_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Assigned physical exam room."
+      },
+      {
+        "sourceTable": "exam_seatings",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Seated candidate student."
+      }
+    ]
+  },
+  "hall_ticket_jobs": {
+    "tableName": "hall_ticket_jobs",
+    "drizzleExport": "hallTicketJobs",
+    "domain": "EXAMINATIONS",
+    "displayName": "Hall Ticket Jobs",
+    "description": "Asynchronous chunked hall ticket PDF and ZIP generation jobs.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["status", "examId", "classId"],
+    "tags": ["examinations", "hall-tickets", "jobs"],
+    "relationships": [
+      {
+        "sourceTable": "hall_ticket_jobs",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School requesting the bulk job."
+      },
+      {
+        "sourceTable": "hall_ticket_jobs",
+        "targetTable": "exams",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "exam_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target examination."
+      },
+      {
+        "sourceTable": "hall_ticket_jobs",
+        "targetTable": "classes",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "class_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target class."
+      },
+      {
+        "sourceTable": "hall_ticket_jobs",
+        "targetTable": "users",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "requested_by_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Staff user triggering bulk hall ticket generation."
+      }
+    ]
+  },
+  "student_exit_requests": {
+    "tableName": "student_exit_requests",
+    "drizzleExport": "studentExitRequests",
+    "domain": "STUDENTS_LIFECYCLE",
+    "displayName": "Student Exit Requests",
+    "description": "Maker-checker student exit requests tracking NOCs, dues policy, and TC issuance.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["studentId", "exitType", "status"],
+    "tags": ["students", "exit", "tc", "maker-checker"],
+    "relationships": [
+      {
+        "sourceTable": "student_exit_requests",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "student_exit_requests",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Exiting student."
+      }
+    ]
+  },
+  "scholar_register_entries": {
+    "tableName": "scholar_register_entries",
+    "drizzleExport": "scholarRegisterEntries",
+    "domain": "STUDENTS_LIFECYCLE",
+    "displayName": "Scholar Register Entries",
+    "description": "23-field statutory scholar register (Govt of India format) with encrypted PII.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": ["nameEncrypted", "fatherNameEncrypted", "motherNameEncrypted"],
+    "searchableFields": ["studentId", "serialNumber", "penNumber"],
+    "tags": ["students", "scholar-register", "statutory"],
+    "relationships": [
+      {
+        "sourceTable": "scholar_register_entries",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "scholar_register_entries",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Registered student."
+      }
+    ]
+  },
+  "transfer_certificates": {
+    "tableName": "transfer_certificates",
+    "drizzleExport": "transferCertificates",
+    "domain": "STUDENTS_LIFECYCLE",
+    "displayName": "Transfer Certificates",
+    "description": "Issued 23-field Transfer Certificates with HMAC verification hash and duplicate/revocation tracking.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["tcNumber", "studentId", "verificationHash"],
+    "tags": ["students", "tc", "certificates", "verification"],
+    "relationships": [
+      {
+        "sourceTable": "transfer_certificates",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Issuing school."
+      },
+      {
+        "sourceTable": "transfer_certificates",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Student for whom TC is issued."
+      },
+      {
+        "sourceTable": "transfer_certificates",
+        "targetTable": "student_exit_requests",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "exit_request_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Originating exit request."
+      }
+    ]
+  },
+  "timetable_generation_configs": {
+    "tableName": "timetable_generation_configs",
+    "drizzleExport": "timetableGenerationConfigs",
+    "domain": "ACADEMICS",
+    "displayName": "Timetable Generation Configs",
+    "description": "School-wide automatic timetable generation configuration (weekdays, effective date, solver constraints).",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["academicYearId", "status", "effectiveFrom"],
+    "tags": ["academics", "timetable", "generator", "config"],
+    "relationships": [
+      {
+        "sourceTable": "timetable_generation_configs",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "timetable_generation_configs",
+        "targetTable": "academic_years",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "academic_year_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target academic year."
+      }
+    ]
+  },
+  "timetable_generation_runs": {
+    "tableName": "timetable_generation_runs",
+    "drizzleExport": "timetableGenerationRuns",
+    "domain": "ACADEMICS",
+    "displayName": "Timetable Generation Runs",
+    "description": "Solver runs storing draft_slots, quality_score, conflict diagnostics, and publish version.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["configId", "status", "timetableVersion"],
+    "tags": ["academics", "timetable", "generator", "runs"],
+    "relationships": [
+      {
+        "sourceTable": "timetable_generation_runs",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "timetable_generation_runs",
+        "targetTable": "timetable_generation_configs",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "config_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Parent generation configuration."
+      }
+    ]
+  },
+  "exam_schedule_proposals": {
+    "tableName": "exam_schedule_proposals",
+    "drizzleExport": "examScheduleProposals",
+    "domain": "EXAMINATIONS",
+    "displayName": "Exam Schedule Proposals",
+    "description": "Automated exam timetable proposals awaiting accept/reject and Principal approval.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["examId", "classId", "subjectId", "status"],
+    "tags": ["examinations", "schedule", "proposals", "approval"],
+    "relationships": [
+      {
+        "sourceTable": "exam_schedule_proposals",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "exam_schedule_proposals",
+        "targetTable": "exams",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "exam_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target examination."
+      }
+    ]
+  },
+  "fee_installment_plans": {
+    "tableName": "fee_installment_plans",
+    "drizzleExport": "feeInstallmentPlans",
+    "domain": "FEES_FINANCE",
+    "displayName": "Fee Installment Plans",
+    "description": "Student invoice installment schedules with Principal approval for > 3 installments.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["studentId", "invoiceId", "status"],
+    "tags": ["fees", "installments", "finance"],
+    "relationships": [
+      {
+        "sourceTable": "fee_installment_plans",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "fee_installment_plans",
+        "targetTable": "fee_invoices",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "invoice_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target fee invoice."
+      }
+    ]
+  },
+  "fee_installment_items": {
+    "tableName": "fee_installment_items",
+    "drizzleExport": "feeInstallmentItems",
+    "domain": "FEES_FINANCE",
+    "displayName": "Fee Installment Items",
+    "description": "Individual installment tranches belonging to a fee installment plan.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["planId", "dueDate", "status"],
+    "tags": ["fees", "installments", "finance"],
+    "relationships": [
+      {
+        "sourceTable": "fee_installment_items",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "fee_installment_items",
+        "targetTable": "fee_installment_plans",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "plan_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Parent installment plan."
+      }
+    ]
+  },
+  "rte_reimbursement_claims": {
+    "tableName": "rte_reimbursement_claims",
+    "drizzleExport": "rteReimbursementClaims",
+    "domain": "FEES_FINANCE",
+    "displayName": "RTE Reimbursement Claims",
+    "description": "State RTE 25% statutory fee exemption reimbursement claims per student and academic year.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["studentId", "academicYearId", "claimStatus"],
+    "tags": ["fees", "rte", "reimbursement", "statutory"],
+    "relationships": [
+      {
+        "sourceTable": "rte_reimbursement_claims",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "rte_reimbursement_claims",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "RTE exempted student."
+      }
+    ]
+  },
+  "fiscal_periods": {
+    "tableName": "fiscal_periods",
+    "drizzleExport": "fiscalPeriods",
+    "domain": "FEES_FINANCE",
+    "displayName": "Fiscal Periods",
+    "description": "School financial year periods with OPEN/LOCKED status for posting control.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["status", "financialYearStart", "financialYearEnd"],
+    "tags": ["accounting", "fiscal", "lock"],
+    "relationships": [
+      {
+        "sourceTable": "fiscal_periods",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "vouchers": {
+    "tableName": "vouchers",
+    "drizzleExport": "vouchers",
+    "domain": "FEES_FINANCE",
+    "displayName": "Accounting Vouchers",
+    "description": "Double-entry accounting vouchers with maker-checker approval and idempotent system posting.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["voucherNumber", "voucherType", "status", "sourceType"],
+    "tags": ["accounting", "vouchers", "double-entry"],
+    "relationships": [
+      {
+        "sourceTable": "vouchers",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "voucher_lines": {
+    "tableName": "voucher_lines",
+    "drizzleExport": "voucherLines",
+    "domain": "FEES_FINANCE",
+    "displayName": "Voucher Lines",
+    "description": "Individual debit or credit ledger lines belonging to an accounting voucher.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["voucherId", "accountId"],
+    "tags": ["accounting", "vouchers", "ledger-lines"],
+    "relationships": [
+      {
+        "sourceTable": "voucher_lines",
+        "targetTable": "vouchers",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "voucher_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Parent voucher."
+      },
+      {
+        "sourceTable": "voucher_lines",
+        "targetTable": "chart_of_accounts",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "account_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target chart of accounts ledger."
+      }
+    ]
+  },
+  "bank_reconciliation_items": {
+    "tableName": "bank_reconciliation_items",
+    "drizzleExport": "bankReconciliationItems",
+    "domain": "FEES_FINANCE",
+    "displayName": "Bank Reconciliation Items",
+    "description": "Imported bank statement lines matched against ledger transactions.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["bankAccountId", "statementDate", "reference", "direction"],
+    "tags": ["accounting", "brs", "bank-reconciliation"],
+    "relationships": [
+      {
+        "sourceTable": "bank_reconciliation_items",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "bank_reconciliation_items",
+        "targetTable": "bank_accounts",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "bank_account_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target bank account."
+      }
+    ]
+  },
+  "budgets": {
+    "tableName": "budgets",
+    "drizzleExport": "budgets",
+    "domain": "FEES_FINANCE",
+    "displayName": "Account Budgets",
+    "description": "Annual budget allocations per chart of accounts ledger and academic year.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["academicYearId", "accountId"],
+    "tags": ["accounting", "budgets", "variance"],
+    "relationships": [
+      {
+        "sourceTable": "budgets",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "budgets",
+        "targetTable": "chart_of_accounts",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "account_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Budgeted ledger account."
+      }
+    ]
+  },
+  "board_profiles": {
+    "tableName": "board_profiles",
+    "drizzleExport": "boardProfiles",
+    "domain": "CORE_IDENTITY",
+    "displayName": "Board Profiles",
+    "description": "Authoritative examination board affiliation, UDISE, and portal configuration per school.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["board", "udiseCode", "affiliationNumber", "boardSchoolCode"],
+    "tags": ["board", "affiliation", "udise", "wp12a"],
+    "relationships": [
+      {
+        "sourceTable": "board_profiles",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "class_boards": {
+    "tableName": "class_boards",
+    "drizzleExport": "classBoards",
+    "domain": "ACADEMICS",
+    "displayName": "Class Board Overrides",
+    "description": "Per-class examination board affiliation overrides for multi-board schools.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["classId", "board"],
+    "tags": ["board", "classes", "multi-board", "wp12a"],
+    "relationships": [
+      {
+        "sourceTable": "class_boards",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "class_boards",
+        "targetTable": "classes",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "class_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target class."
+      }
+    ]
+  },
+  "report_card_templates": {
+    "tableName": "report_card_templates",
+    "drizzleExport": "reportCardTemplates",
+    "domain": "ACADEMICS",
+    "displayName": "Report Card Templates",
+    "description": "Board and class-category report card PDF template definitions.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["board", "classCategory", "templateKey"],
+    "tags": ["exams", "report-card", "templates", "wp12b"],
+    "relationships": [
+      {
+        "sourceTable": "report_card_templates",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "board_registrations": {
+    "tableName": "board_registrations",
+    "drizzleExport": "boardRegistrations",
+    "domain": "ACADEMICS",
+    "displayName": "Board Registrations (LOC)",
+    "description": "Student List of Candidates (LOC) and board registration records with APAAR, attendance, and fee voucher linkage.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": ["apaarIdSnapshot"],
+    "searchableFields": ["boardRollNumber", "penNumberSnapshot", "status", "registrationType"],
+    "tags": ["exams", "loc", "board-registration", "wp12b"],
+    "relationships": [
+      {
+        "sourceTable": "board_registrations",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      },
+      {
+        "sourceTable": "board_registrations",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Registered candidate."
+      }
+    ]
+  },
+  "board_result_imports": {
+    "tableName": "board_result_imports",
+    "drizzleExport": "boardResultImports",
+    "domain": "ACADEMICS",
+    "displayName": "Board Result Imports",
+    "description": "Staged and committed external board examination result import batches.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["importBatchId", "fileName", "status"],
+    "tags": ["exams", "results", "import", "wp12b"],
+    "relationships": [
+      {
+        "sourceTable": "board_result_imports",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "curriculum_mappings": {
+    "tableName": "curriculum_mappings",
+    "drizzleExport": "curriculumMappings",
+    "domain": "ACADEMICS",
+    "displayName": "Curriculum Mappings",
+    "description": "Board, grade, and subject curriculum unit/chapter mappings and competency tags.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["externalCode", "title", "textbook"],
+    "tags": ["curriculum", "academics", "wp12c"],
+    "relationships": [
+      {
+        "sourceTable": "curriculum_mappings",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "streams": {
+    "tableName": "streams",
+    "drizzleExport": "streams",
+    "domain": "ACADEMICS",
+    "displayName": "Senior Secondary Streams",
+    "description": "Class 11-12 academic streams and Class 10 eligibility rules.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["code", "name"],
+    "tags": ["streams", "academics", "wp12c"],
+    "relationships": [
+      {
+        "sourceTable": "streams",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "stream_subjects": {
+    "tableName": "stream_subjects",
+    "drizzleExport": "streamSubjects",
+    "domain": "ACADEMICS",
+    "displayName": "Stream Subjects",
+    "description": "Core and elective subject mappings for each senior secondary stream.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": [],
+    "tags": ["streams", "subjects", "wp12c"],
+    "relationships": [
+      {
+        "sourceTable": "stream_subjects",
+        "targetTable": "streams",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "stream_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Parent stream."
+      }
+    ]
+  },
+  "student_sdms_facilities": {
+    "tableName": "student_sdms_facilities",
+    "drizzleExport": "studentSdmsFacilities",
+    "domain": "ACADEMICS",
+    "displayName": "Student SDMS Facilities & CWSN",
+    "description": "DPDP-restricted CWSN screening, NCC/Scouts, and vocational trade/job-role records.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": ["cwsnImpairmentCode"],
+    "searchableFields": ["vocationalTradeSector", "vocationalJobRole"],
+    "tags": ["sdms", "cwsn", "vocational", "dpdp", "wp12c"],
+    "relationships": [
+      {
+        "sourceTable": "student_sdms_facilities",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target student."
+      }
+    ]
+  },
+  "ib_unit_planners": {
+    "tableName": "ib_unit_planners",
+    "drizzleExport": "ibUnitPlanners",
+    "domain": "ACADEMICS",
+    "displayName": "IB Unit Planners",
+    "description": "IB PYP/MYP unit planners with statement of inquiry, concepts, and ATL skills.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["statementOfInquiry", "globalContext", "status"],
+    "tags": ["ib", "planner", "academics", "wp12c"],
+    "relationships": [
+      {
+        "sourceTable": "ib_unit_planners",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "dp_core_tracker": {
+    "tableName": "dp_core_tracker",
+    "drizzleExport": "dpCoreTracker",
+    "domain": "ACADEMICS",
+    "displayName": "IB DP Core Tracker",
+    "description": "IB Diploma Programme TOK, Extended Essay, and CAS progress tracker.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["component", "status"],
+    "tags": ["ib", "dp", "tok", "ee", "cas", "wp12c"],
+    "relationships": [
+      {
+        "sourceTable": "dp_core_tracker",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target student."
+      }
+    ]
+  },
+  "myp_criterion_scores": {
+    "tableName": "myp_criterion_scores",
+    "drizzleExport": "mypCriterionScores",
+    "domain": "ACADEMICS",
+    "displayName": "IB MYP Criterion Scores",
+    "description": "IB MYP Criterion A-D (0-8) extension linked to mark_entries.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["criterion"],
+    "tags": ["ib", "myp", "grading", "wp12c"],
+    "relationships": [
+      {
+        "sourceTable": "myp_criterion_scores",
+        "targetTable": "mark_entries",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "mark_entry_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Parent mark entry."
+      }
+    ]
+  },
+  "cocurricular_area_scales": {
+    "tableName": "cocurricular_area_scales",
+    "drizzleExport": "cocurricularAreaScales",
+    "domain": "ACADEMICS",
+    "displayName": "Co-Curricular Area Scales",
+    "description": "Board-specific co-curricular grading scales (CBSE 3-point, IB qualitative).",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["board"],
+    "tags": ["cocurricular", "scales", "wp12c"],
+    "relationships": [
+      {
+        "sourceTable": "cocurricular_area_scales",
+        "targetTable": "cocurricular_areas",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "area_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target co-curricular area."
+      }
+    ]
+  },
+  "entrance_assessments": {
+    "tableName": "entrance_assessments",
+    "drizzleExport": "entranceAssessments",
+    "domain": "ACADEMICS",
+    "displayName": "Entrance Assessments",
+    "description": "Admission entrance assessment definitions, configurable weights, and Principal merit approval.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["title", "gradeLevel", "status"],
+    "tags": ["admissions", "entrance", "merit", "wp13"],
+    "relationships": [
+      {
+        "sourceTable": "entrance_assessments",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "entrance_scores": {
+    "tableName": "entrance_scores",
+    "drizzleExport": "entranceScores",
+    "domain": "ACADEMICS",
+    "displayName": "Entrance Scores",
+    "description": "Per-applicant entrance and interview scores linked to entrance assessments.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": [],
+    "tags": ["admissions", "entrance", "scores", "wp13"],
+    "relationships": [
+      {
+        "sourceTable": "entrance_scores",
+        "targetTable": "entrance_assessments",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "assessment_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Parent assessment."
+      },
+      {
+        "sourceTable": "entrance_scores",
+        "targetTable": "admission_applications",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "application_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target admission application."
+      }
+    ]
+  },
+  "public_intake_rate_limits": {
+    "tableName": "public_intake_rate_limits",
+    "drizzleExport": "publicIntakeRateLimits",
+    "domain": "CORE_IDENTITY",
+    "displayName": "Public Intake Rate Limits",
+    "description": "DB fallback rate-limit log for /api/apply/[schoolSlug] when Redis is unavailable.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["clientIp"],
+    "tags": ["admissions", "public", "rate-limit", "wp13"],
+    "relationships": [
+      {
+        "sourceTable": "public_intake_rate_limits",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target school."
+      }
+    ]
+  },
+  "rollover_runs": {
+    "tableName": "rollover_runs",
+    "drizzleExport": "rolloverRuns",
+    "domain": "CORE_IDENTITY",
+    "displayName": "Academic Year Rollover Runs",
+    "description": "Checkpointed, idempotent academic year rollover orchestrator runs with dry-run diffs and ID mapping.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["status"],
+    "tags": ["rollover", "academic-year", "wp11"],
+    "relationships": [
+      {
+        "sourceTable": "rollover_runs",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Owning school."
+      }
+    ]
+  },
+  "rollover_student_decisions": {
+    "tableName": "rollover_student_decisions",
+    "drizzleExport": "rolloverStudentDecisions",
+    "domain": "ACADEMICS",
+    "displayName": "Rollover Student Progression Decisions",
+    "description": "Per-student UDISE+ progression decisions, target placements, Principal overrides, and rollback snapshots.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["udiseProgressionCode", "udiseProgressionStatus"],
+    "tags": ["rollover", "udise", "promotion", "wp11"],
+    "relationships": [
+      {
+        "sourceTable": "rollover_student_decisions",
+        "targetTable": "rollover_runs",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "run_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Parent rollover run."
+      },
+      {
+        "sourceTable": "rollover_student_decisions",
+        "targetTable": "students",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "student_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target student."
+      }
+    ]
+  },
+  "tc_verification_lookups": {
+    "tableName": "tc_verification_lookups",
+    "drizzleExport": "tcVerificationLookups",
+    "domain": "STUDENTS_LIFECYCLE",
+    "displayName": "TC Verification Lookups",
+    "description": "Public Transfer Certificate verification lookup and rate-limiting audit log.",
+    "primaryKey": ["id"],
+    "isTenantScoped": false,
+    "piiColumns": ["clientIp"],
+    "searchableFields": ["tcNumber", "lookupMethod", "result"],
+    "tags": ["students", "tc", "verification", "rate-limit", "wp6"],
+    "relationships": [
+      {
+        "sourceTable": "tc_verification_lookups",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Target school whose TC was queried."
+      }
+    ]
+  },
+  "jit_audit_sessions": {
+    "tableName": "jit_audit_sessions",
+    "drizzleExport": "jitAuditSessions",
+    "domain": "CORE_IDENTITY",
+    "displayName": "JIT Audit Sessions",
+    "description": "Just-in-Time break-glass platform support sessions scoped to a school.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["actorId", "status"],
+    "tags": ["security", "jit", "audit", "platform"],
+    "relationships": [
+      {
+        "sourceTable": "jit_audit_sessions",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "CASCADE",
+        "description": "Target tenant school for the JIT session."
+      }
+    ]
+  },
+  "jit_access_audit_logs": {
+    "tableName": "jit_access_audit_logs",
+    "drizzleExport": "jitAccessAuditLogs",
+    "domain": "CORE_IDENTITY",
+    "displayName": "JIT Access Audit Logs",
+    "description": "Immutable query and event trail recorded during JIT support sessions.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": ["clientIp", "userAgent"],
+    "searchableFields": ["actorId", "targetTable", "eventType"],
+    "tags": ["security", "jit", "audit", "platform"],
+    "relationships": [
+      {
+        "sourceTable": "jit_access_audit_logs",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Tenant school queried during JIT access."
+      }
+    ]
+  },
+  "tenant_secrets": {
+    "tableName": "tenant_secrets",
+    "drizzleExport": "tenantSecrets",
+    "domain": "CORE_IDENTITY",
+    "displayName": "Tenant Secrets",
+    "description": "Platform-managed cryptographic signing keys and secrets.",
+    "primaryKey": ["keyId"],
+    "isTenantScoped": false,
+    "piiColumns": [],
+    "searchableFields": ["algorithm"],
+    "tags": ["security", "crypto", "platform"],
+    "relationships": []
+  },
+  "jit_activation_nonces": {
+    "tableName": "jit_activation_nonces",
+    "drizzleExport": "jitActivationNonces",
+    "domain": "CORE_IDENTITY",
+    "displayName": "JIT Activation Nonces",
+    "description": "Single-use replay-prevention nonces for JIT session activation.",
+    "primaryKey": ["nonce"],
+    "isTenantScoped": false,
+    "piiColumns": [],
+    "searchableFields": ["actorId"],
+    "tags": ["security", "jit", "nonce", "platform"],
     "relationships": []
   }
 };

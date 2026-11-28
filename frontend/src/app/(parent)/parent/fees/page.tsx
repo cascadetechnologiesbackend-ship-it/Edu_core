@@ -8,6 +8,7 @@ import {
   feeInvoices,
   feePayments,
   feeQueries,
+  feeInstallmentPlans,
 } from "@/db/schema";
 import { eq, and, or, desc, asc, inArray } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
@@ -65,7 +66,7 @@ export default async function ParentFeesPage({
   const studentDisplayName = currentStudent.fullName;
 
   // 2. Fetch Invoices, Items, Payments, and Queries for this student
-  const { invoices, payments, queries, siblingDetails } = await withTenant(school.id, async (tx) => {
+  const { invoices, payments, queries, siblingDetails, installmentPlans } = await withTenant(school.id, async (tx) => {
     const invList = await tx.query.feeInvoices.findMany({
       where: and(
         eq(feeInvoices.studentId, currentStudent.id),
@@ -89,6 +90,15 @@ export default async function ParentFeesPage({
         eq(feeQueries.schoolId, school.id)
       ),
       orderBy: [desc(feeQueries.createdAt)],
+    });
+
+    const installmentPlanList = await tx.query.feeInstallmentPlans.findMany({
+      where: and(
+        eq(feeInstallmentPlans.studentId, currentStudent.id),
+        eq(feeInstallmentPlans.schoolId, school.id),
+        inArray(feeInstallmentPlans.status, ["PENDING_APPROVAL", "ACTIVE"]),
+      ),
+      with: { items: true },
     });
 
     // Sibling invoices with outstanding balances (OP12)
@@ -131,7 +141,13 @@ export default async function ParentFeesPage({
       }
     }
 
-    return { invoices: invList, payments: payList, queries: queryList, siblingDetails: siblings };
+    return {
+      invoices: invList,
+      payments: payList,
+      queries: queryList,
+      siblingDetails: siblings,
+      installmentPlans: installmentPlanList,
+    };
   });
 
   const selectedInvoice = searchParams?.invoiceId
@@ -207,6 +223,50 @@ export default async function ParentFeesPage({
               </div>
             </div>
           </div>
+
+          {(() => {
+            const activePlan = installmentPlans.find(
+              (p) => p.invoiceId === selectedInvoice.id,
+            );
+            if (!activePlan) return null;
+            const sortedItems = [...activePlan.items].sort(
+              (a, b) => a.sequenceNo - b.sequenceNo,
+            );
+            return (
+              <div className="pt-2 border-t border-indigo-900/40 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-indigo-300">
+                    Installment Schedule ({activePlan.totalInstallments} parts)
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-indigo-900/50 text-indigo-200">
+                    {activePlan.status === "PENDING_APPROVAL"
+                      ? "Pending School Approval"
+                      : "Active Plan"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {sortedItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-2 rounded bg-slate-900/60 border border-indigo-900/30 flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <div className="text-slate-200 font-medium">
+                          #{item.sequenceNo} • Due{" "}
+                          {new Date(item.dueDate).toLocaleDateString("en-IN")}
+                        </div>
+                        <div className="text-slate-400">
+                          ₹{Number(item.paidAmount).toLocaleString("en-IN")} / ₹
+                          {Number(item.amount).toLocaleString("en-IN")}
+                        </div>
+                      </div>
+                      <span className="text-indigo-300 font-medium">{item.status}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="pt-2 border-t border-indigo-900/40 flex items-center justify-end gap-2">
             <FeeQueryDialog

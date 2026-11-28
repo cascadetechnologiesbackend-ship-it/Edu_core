@@ -189,6 +189,15 @@ export function StudentDirectoryClient({
             <span>Parent Linkage</span>
           </Link>
 
+          {/* ID & Roll Issuance Console Link */}
+          <Link
+            href="/students/id-issuance"
+            prefetch={false}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition inline-flex items-center gap-1.5 min-h-[44px]"
+          >
+            <span>ID &amp; Roll Issuance</span>
+          </Link>
+
           {/* Student Access Queue Action */}
           <Link
             href="/students/access"

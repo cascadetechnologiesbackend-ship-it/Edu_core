@@ -171,4 +171,33 @@ describe("Student 360 Truth & Permission Invariants", () => {
 
     expect(screen.getByRole("tab", { name: "Fees" })).toBeDefined();
   });
+
+  it("displays permanent Student ID, Roll status, UDISE+ PEN, and APAAR consent status when present", () => {
+    const withIdentity: Student360Data = {
+      ...baseZeroData,
+      studentIdentifier: "STU-2026-0042",
+      rollNumber: "14",
+      rollNumberStatus: "FINAL",
+      penNumber: "21045678901",
+      penStatus: "VERIFIED",
+      apaarId: "987654321012",
+      apaarIdStatus: "GENERATED",
+      apaarConsentStatus: "GRANTED",
+    };
+
+    render(
+      <Student360Client
+        data={withIdentity}
+        schoolId="sch-001"
+        userRole="ADMIN"
+        availableClasses={[]}
+        availableYears={[]}
+      />,
+    );
+
+    expect(screen.getAllByText(/STU-2026-0042/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Roll #14 \(FINAL\)/)).toBeDefined();
+    expect(screen.getByText("21045678901")).toBeDefined();
+    expect(screen.getByText(/GENERATED/)).toBeDefined();
+  });
 });

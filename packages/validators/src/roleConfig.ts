@@ -7,6 +7,7 @@ export type UserRole =
   | "SUPER_ADMIN"
   | "SCHOOL_ADMIN"
   | "PRINCIPAL"
+  | "EXAM_COORDINATOR"
   | "HR_MANAGER"
   | "TEACHER"
   | "ACCOUNTANT"
@@ -54,6 +55,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       { label: "Command Center", href: "/dashboard", icon: "LayoutDashboard", group: "Core" },
       { label: "Admissions & Intake", href: "/admissions", icon: "UserPlus", group: "Core" },
       { label: "Student Information", href: "/students", icon: "Users", group: "Core" },
+      { label: "ID & Roll Issuance", href: "/students/id-issuance", icon: "UserCheck", group: "Core" },
       { label: "Academics & Classes", href: "/academics", icon: "GraduationCap", group: "Academic" },
       { label: "Exams & Evaluation", href: "/exams", icon: "Award", group: "Academic" },
       { label: "Attendance Control", href: "/attendance", icon: "CalendarCheck", group: "Academic" },
@@ -62,6 +64,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       { label: "Fee Matrix", href: "/school/fee-structures", icon: "Receipt", group: "Finance & Accounts" },
       { label: "Accounts Hub", href: "/school/accounting/dashboard", icon: "Building2", group: "Finance & Accounts" },
       { label: "HR & Staff Management", href: "/hr", icon: "UserCheck", group: "Administration" },
+      { label: "School Rooms", href: "/school/rooms", icon: "Building2", group: "Administration" },
       { label: "Transport Operations", href: "/transport", icon: "Bus", group: "Administration" },
       { label: "Library Catalog", href: "/library", icon: "BookOpen", group: "Administration" },
       { label: "DPDP Compliance", href: "/dpdp", icon: "ShieldCheck", group: "Insights" },
@@ -76,8 +79,10 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       { label: "Academic Oversight", href: "/principal/dashboard", icon: "LayoutDashboard", group: "OVERSIGHT" },
       { label: "Class & Subject Hub", href: "/academics", icon: "GraduationCap", group: "ACADEMICS" },
       { label: "Attendance Insights", href: "/attendance", icon: "CalendarCheck", group: "ACADEMICS" },
-      { label: "Exam Approvals", href: "/exams", icon: "Award", group: "ACADEMICS" },
+      { label: "Exam Approvals", href: "/principal/exam-approvals", icon: "Award", group: "ACADEMICS" },
       { label: "Admissions Review", href: "/admissions", icon: "UserPlus", group: "ADMINISTRATION" },
+      { label: "ID & Roll Approvals", href: "/principal/id-issuance", icon: "UserCheck", group: "ADMINISTRATION" },
+      { label: "School Rooms", href: "/school/rooms", icon: "Building2", group: "ADMINISTRATION" },
       { label: "Teacher Evaluations", href: "/hr", icon: "UserCheck", group: "ADMINISTRATION" },
       { label: "Dues & Reports", href: "/school/due-fees", icon: "FileText", group: "FINANCE OVERSIGHT", access: "read-only" },
       { label: "Concession Summary", href: "/school/accounting/reports/concessions", icon: "BarChart3", group: "FINANCE OVERSIGHT", access: "read-only" },
@@ -136,6 +141,18 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       { label: "Overdue Fines", href: "/library?tab=fines", icon: "AlertCircle", group: "LIBRARY" },
     ],
   },
+  EXAM_COORDINATOR: {
+    role: "EXAM_COORDINATOR",
+    displayName: "Exam Coordinator",
+    defaultDashboard: "/exams/dashboard",
+    navItems: [
+      { label: "Exam Dashboard", href: "/exams/dashboard", icon: "Award", group: "EXAMINATIONS" },
+      { label: "Exam Schedule", href: "/exams/schedule", icon: "CalendarCheck", group: "EXAMINATIONS" },
+      { label: "Admit Cards", href: "/exams/admit-cards", icon: "FileText", group: "EXAMINATIONS" },
+      { label: "Rooms Master", href: "/school/rooms", icon: "Building2", group: "ACADEMICS", access: "read-only" },
+    ],
+  },
+
   TRANSPORT_MANAGER: {
     role: "TRANSPORT_MANAGER",
     displayName: "Transport Operations",

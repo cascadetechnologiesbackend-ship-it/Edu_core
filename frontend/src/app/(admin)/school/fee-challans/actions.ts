@@ -13,6 +13,7 @@ import {
   getCashMainChartAccountId,
   getStudentReceivableChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 
 export async function generateChallan(formData: FormData) {
   try {
@@ -147,20 +148,30 @@ export async function clearChallan(formData: FormData) {
         : await getCashMainChartAccountId(school.id, tx);
       const creditAccountId = await getStudentReceivableChartAccountId(school.id, tx);
 
-      await tx.insert(accountLedgerTransactions).values({
+      await postSystemVoucher({
         schoolId: school.id,
-        transactionNumber: `TX-CHL-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
-        sourceType: "FEE_COLLECTION",
+        voucherType: "RECEIPT",
+        voucherDate: new Date(),
+        narration: `Bank Challan Clearance #${challan.challanNumber}`,
+        partyType: "STUDENT",
+        partyId: challan.studentId,
+        sourceType: "FEE_PAYMENT",
         sourceId: payment.id,
         bankAccountId: primaryBankId,
-        debitAccountId,
-        creditAccountId,
-        transactionType: "CREDIT",
-        amount: challan.amount,
-        balanceAfter: newBalance,
-        description: `Bank Challan Clearance #${challan.challanNumber}`,
-        transactionDate: new Date(),
-        createdById: ctx.userId,
+        actorUserId: ctx.userId,
+        lines: [
+          {
+            accountId: debitAccountId,
+            debitAmount: challan.amount,
+            particulars: `Challan #${challan.challanNumber}`,
+          },
+          {
+            accountId: creditAccountId,
+            creditAmount: challan.amount,
+            particulars: `Student Receivable #${challan.challanNumber}`,
+          },
+        ],
+        tx,
       });
 
       // 6. Fee Audit Log

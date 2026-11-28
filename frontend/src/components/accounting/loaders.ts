@@ -1,0 +1,287 @@
+import { redirect } from "next/navigation";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { withTenant } from "@/db";
+import {
+  academicYears,
+  auditLogs,
+  bankAccounts,
+  chartOfAccounts,
+  fiscalPeriods,
+  vouchers,
+} from "@/db/schema";
+import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { assertRouteAccess } from "@/lib/routeGuards";
+import { getDayBook } from "@schoolmitra/backend/lib/dayBookService";
+import { getAccountLedgerStatement } from "@schoolmitra/backend/lib/ledgerStatementService";
+import { getSubLedgerReport } from "@schoolmitra/backend/lib/subLedgerService";
+import { getBrsReport } from "@schoolmitra/backend/lib/bankReconciliationService";
+import { previewYearEndClosing } from "@schoolmitra/backend/lib/yearEndClosingService";
+import {
+  generateTrialBalanceReport,
+  generateIncomeExpenditureReport,
+  generateBalanceSheetReport,
+  generateGstSummaryReport,
+  generateTdsPayableReport,
+  generateCashFlowReport,
+  generateBudgetVsActualReport,
+} from "@schoolmitra/backend/lib/financialReportsEngine";
+
+const STAFF_ROLES = [
+  "SUPER_ADMIN",
+  "SCHOOL_ADMIN",
+  "PRINCIPAL",
+  "ACCOUNTANT",
+] as const;
+
+const APPROVER_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const;
+const CLOSING_ROLES = ["SUPER_ADMIN", "PRINCIPAL"] as const;
+
+export async function requireAccountingPage(
+  routePath: string,
+  allowedRoles: readonly string[] = STAFF_ROLES,
+) {
+  const ctx = await requireAuth(allowedRoles as any);
+  const access = assertRouteAccess(ctx.role, routePath, {
+    id: ctx.userId,
+    email: ctx.email,
+  });
+  if (!access.allowed) redirect(access.redirectUrl || "/login");
+  const school = await requireSchool(ctx);
+  return { ctx, school };
+}
+
+export async function loadVouchersPageData(routePath: string) {
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const data = await withTenant(school.id, async (tx) => {
+    const [vRows, coaRows] = await Promise.all([
+      tx.query.vouchers.findMany({
+        where: eq(vouchers.schoolId, school.id),
+        orderBy: [desc(vouchers.voucherDate), desc(vouchers.createdAt)],
+        limit: 100,
+      }),
+      tx.query.chartOfAccounts.findMany({
+        where: and(
+          eq(chartOfAccounts.schoolId, school.id),
+          eq(chartOfAccounts.isActive, true),
+        ),
+        columns: { id: true, code: true, name: true, type: true },
+      }),
+    ]);
+    return { vRows, coaRows };
+  });
+
+  return {
+    vouchers: data.vRows.map((v) => ({
+      id: v.id,
+      voucherNumber: v.voucherNumber,
+      voucherType: v.voucherType,
+      voucherDate: v.voucherDate,
+      narration: v.narration,
+      amount: v.amount,
+      status: v.status,
+      sourceType: v.sourceType,
+      rejectionReason: v.rejectionReason,
+    })),
+    accounts: data.coaRows,
+    canCancel: APPROVER_ROLES.includes(ctx.role as any),
+  };
+}
+
+export async function loadApprovalsPageData(routePath: string) {
+  const { school } = await requireAccountingPage(routePath, APPROVER_ROLES);
+  const data = await withTenant(school.id, async (tx) => {
+    const [pending, coaRows] = await Promise.all([
+      tx.query.vouchers.findMany({
+        where: and(
+          eq(vouchers.schoolId, school.id),
+          eq(vouchers.status, "PENDING_APPROVAL"),
+        ),
+        with: { lines: true },
+        orderBy: [desc(vouchers.createdAt)],
+      }),
+      tx.query.chartOfAccounts.findMany({
+        where: eq(chartOfAccounts.schoolId, school.id),
+        columns: { id: true, code: true, name: true },
+      }),
+    ]);
+    const accMap = new Map(coaRows.map((c) => [c.id, `${c.code} — ${c.name}`]));
+    return pending.map((v) => ({
+      id: v.id,
+      voucherNumber: v.voucherNumber,
+      voucherType: v.voucherType,
+      voucherDate: v.voucherDate,
+      narration: v.narration,
+      amount: v.amount,
+      lines: v.lines.map((l) => ({
+        id: l.id,
+        accountLabel: accMap.get(l.accountId) || l.accountId,
+        debitAmount: l.debitAmount,
+        creditAmount: l.creditAmount,
+      })),
+    }));
+  });
+  return data;
+}
+
+export async function loadDayBookPageData(
+  routePath: string,
+  startDate?: string,
+  endDate?: string,
+) {
+  const { school } = await requireAccountingPage(routePath);
+  const s = startDate || "2026-04-01";
+  const e = endDate || new Date().toISOString().slice(0, 10);
+  const res = await getDayBook(school.id, { startDate: s, endDate: e });
+  return { startDate: s, endDate: e, ...res };
+}
+
+export async function loadLedgerPageData(
+  routePath: string,
+  accountId: string,
+  startDate?: string,
+  endDate?: string,
+) {
+  const { school } = await requireAccountingPage(routePath);
+  const s = startDate || "2026-04-01";
+  const e = endDate || new Date().toISOString().slice(0, 10);
+  return getAccountLedgerStatement(school.id, accountId, s, e);
+}
+
+export async function loadSubLedgersPageData(routePath: string) {
+  const { school } = await requireAccountingPage(routePath);
+  return getSubLedgerReport(school.id);
+}
+
+export async function loadBrsPageData(routePath: string, bankAccountId?: string) {
+  const { school } = await requireAccountingPage(routePath, [
+    "SUPER_ADMIN",
+    "SCHOOL_ADMIN",
+    "ACCOUNTANT",
+  ]);
+  const banks = await withTenant(school.id, (tx) =>
+    tx.query.bankAccounts.findMany({
+      where: and(eq(bankAccounts.schoolId, school.id), eq(bankAccounts.isActive, true)),
+      columns: { id: true, bankName: true, accountName: true, accountNumber: true },
+    }),
+  );
+  const selectedBankId = bankAccountId || banks[0]?.id || "";
+  const report = selectedBankId
+    ? await getBrsReport(school.id, selectedBankId)
+    : null;
+
+  return {
+    banks,
+    selectedBankId,
+    statementBalance: report?.statementBalance || "0.00",
+    reconciledTotal: report?.reconciledTotal || "0.00",
+    unmatchedStatement: (report?.unmatchedStatementItems || []).map((s) => ({
+      id: s.id,
+      statementDate: s.statementDate,
+      reference: s.reference,
+      description: s.description,
+      amount: s.amount,
+      direction: s.direction,
+      ledgerTransactionId: s.ledgerTransactionId,
+    })),
+    unreconciledLedger: (report?.unreconciledLedgerItems || []).map((l) => ({
+      id: l.id,
+      transactionNumber: l.transactionNumber,
+      transactionDate: l.transactionDate.toISOString().slice(0, 10),
+      transactionType: l.transactionType,
+      amount: l.amount,
+      description: l.description,
+    })),
+  };
+}
+
+export async function loadReportsPageData(
+  routePath: string,
+  startDate?: string,
+  endDate?: string,
+) {
+  const { school } = await requireAccountingPage(routePath);
+  const s = startDate || "2026-04-01";
+  const e = endDate || new Date().toISOString().slice(0, 10);
+
+  const ay = await withTenant(school.id, (tx) =>
+    tx.query.academicYears.findFirst({
+      where: and(eq(academicYears.schoolId, school.id), eq(academicYears.isActive, true)),
+      columns: { id: true },
+    }),
+  );
+
+  const [tb, ie, bs, gst, tds, cf, bv] = await Promise.all([
+    generateTrialBalanceReport(school.id, { startDate: s, endDate: e }),
+    generateIncomeExpenditureReport(school.id, { startDate: s, endDate: e }),
+    generateBalanceSheetReport(school.id, { asOfDate: e }),
+    generateGstSummaryReport(school.id, { startDate: s, endDate: e }),
+    generateTdsPayableReport(school.id, { startDate: s, endDate: e }),
+    generateCashFlowReport(school.id, { startDate: s, endDate: e }),
+    ay
+      ? generateBudgetVsActualReport(school.id, ay.id)
+      : Promise.resolve({ totalBudget: "0.00", totalActual: "0.00", totalVariance: "0.00" }),
+  ]);
+
+  return {
+    startDate: s,
+    endDate: e,
+    trialBalance: tb,
+    incomeExp: ie,
+    balanceSheet: bs,
+    gst,
+    tds,
+    cashFlow: cf,
+    budgetVariance: bv,
+  };
+}
+
+export async function loadYearEndClosingPageData(routePath: string) {
+  const { ctx, school } = await requireAccountingPage(routePath, [
+    "SUPER_ADMIN",
+    "SCHOOL_ADMIN",
+    "PRINCIPAL",
+  ]);
+  const openPeriod = await withTenant(school.id, (tx) =>
+    tx.query.fiscalPeriods.findFirst({
+      where: and(
+        eq(fiscalPeriods.schoolId, school.id),
+        eq(fiscalPeriods.status, "OPEN"),
+      ),
+    }),
+  );
+  const preview = openPeriod
+    ? await previewYearEndClosing(school.id, openPeriod.id)
+    : null;
+  return {
+    preview,
+    canClose: CLOSING_ROLES.includes(ctx.role as any),
+  };
+}
+
+export async function loadVoucherAuditPageData(routePath: string) {
+  const { school } = await requireAccountingPage(routePath);
+  const logs = await withTenant(school.id, (tx) =>
+    tx.query.auditLogs.findMany({
+      where: and(
+        eq(auditLogs.schoolId, school.id),
+        inArray(auditLogs.tableName, [
+          "vouchers",
+          "fiscal_periods",
+          "bank_reconciliation_items",
+        ]),
+      ),
+      orderBy: [desc(auditLogs.createdAt)],
+      limit: 100,
+    }),
+  );
+
+  return logs.map((l) => ({
+    id: l.id,
+    createdAt: l.createdAt.toISOString(),
+    userEmail: l.userEmail,
+    userRole: l.userRole,
+    purposeId: l.purposeId,
+    recordId: l.recordId,
+    metadata: l.metadata,
+  }));
+}

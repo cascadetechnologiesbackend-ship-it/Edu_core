@@ -8,21 +8,26 @@ import {
   auditLogs,
 } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
+import crypto from "crypto";
 import { revalidatePath } from "next/cache";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { assertRouteAccess } from "@/lib/routeGuards";
 import { StudentLifecycleEngine } from "@schoolmitra/backend/lib/studentLifecycleEngine";
+import { WaitlistService } from "@schoolmitra/backend/lib/waitlistService";
 import { validateAdmissionTransition } from "@schoolmitra/validators";
 import { getClientRequestContext } from "@/lib/requestContext";
 
 function safeRevalidate(path: string) {
   try {
     revalidatePath(path);
-  } catch {}
+  } catch { }
 }
 
 export interface EnrollApplicantOptions {
   classId?: string;
   sectionId?: string;
+  joiningDate?: string;
+  allowPrincipalDropboxOverride?: boolean;
 }
 
 /**
@@ -46,6 +51,10 @@ export async function enrollApplicant(
     applicationId,
     ...(options.classId ? { classId: options.classId } : {}),
     ...(options.sectionId ? { sectionId: options.sectionId } : {}),
+    ...(options.joiningDate ? { joiningDate: options.joiningDate } : {}),
+    ...(options.allowPrincipalDropboxOverride
+      ? { allowPrincipalDropboxOverride: true }
+      : {}),
     performedByUserId: ctx.userId,
     performedByUserEmail: ctx.email,
     performedByUserRole: ctx.role,
@@ -75,7 +84,7 @@ export async function enrollApplicant(
 export async function updateApplicationStatus(
   applicationId: string,
   newStatus: string,
-  options?: { classId?: string; sectionId?: string },
+  options?: EnrollApplicantOptions,
 ) {
   try {
     const ctx = await requireAuth([
@@ -103,6 +112,10 @@ export async function updateApplicationStatus(
       return await enrollApplicant(applicationId, {
         ...(options?.classId ? { classId: options.classId } : {}),
         ...(options?.sectionId ? { sectionId: options.sectionId } : {}),
+        ...(options?.joiningDate ? { joiningDate: options.joiningDate } : {}),
+        ...(options?.allowPrincipalDropboxOverride
+          ? { allowPrincipalDropboxOverride: true }
+          : {}),
       });
     }
 
@@ -149,8 +162,24 @@ export async function updateApplicationStatus(
     safeRevalidate(`/admissions`);
     return { success: true as const };
   } catch (error: any) {
-    console.error("Failed to update status:", error);
-    return { success: false, message: error?.message || "Operation failed" };
+    if (
+      error?.code === "TC_NOT_VERIFIED" ||
+      error?.code === "SDMS_DROPBOX_PENDING" ||
+      error?.code === "INVALID_JOINING_DATE"
+    ) {
+      return {
+        success: false as const,
+        errorCode: String(error.code),
+        message: error.message || "Mid-year enrollment check failed.",
+      };
+    }
+    const traceId = crypto.randomUUID().slice(0, 8);
+    console.error(`[updateApplicationStatus] traceId=${traceId}`, error);
+    return {
+      success: false as const,
+      errorCode: "INTERNAL_ERROR",
+      message: `Unable to update admission status (ref: ${traceId})`,
+    };
   }
 }
 
@@ -287,7 +316,207 @@ export async function rejectAdmissionDocument(
     safeRevalidate(`/admissions/${doc.applicationId}`);
     return { success: true as const };
   } catch (error: any) {
-    console.error("Failed to reject admission document:", error);
-    return { success: false, message: error?.message || "Rejection failed" };
+    const traceId = crypto.randomUUID().slice(0, 8);
+    console.error(`[rejectAdmissionDocument] traceId=${traceId}`, error);
+    return { success: false, message: `Rejection failed (ref: ${traceId})` };
+  }
+}
+
+export async function confirmParentNotificationAction(applicationId: string) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "PRINCIPAL",
+    ] as const);
+    const access = assertRouteAccess(ctx.role, "/admissions", {
+      id: ctx.userId,
+      email: ctx.email,
+    });
+    if (!access.allowed) {
+      return { success: false as const, message: "Unauthorized" };
+    }
+    const school = await requireSchool(ctx);
+    const clientContext = getClientRequestContext();
+
+    const result = await StudentLifecycleEngine.confirmParentNotification(
+      school.id,
+      applicationId,
+      {
+        userId: ctx.userId,
+        email: ctx.email,
+        role: ctx.role,
+      },
+      {
+        ipAddress: clientContext.ipAddress,
+        userAgent: clientContext.userAgent,
+      },
+    );
+
+    safeRevalidate(`/admissions/${applicationId}`);
+    safeRevalidate(`/admissions/${applicationId}/verification`);
+    return {
+      success: true as const,
+      confirmedAt: result.confirmedAt,
+      notificationDelivery: result.notificationDelivery,
+    };
+  } catch (err) {
+    const traceId = crypto.randomUUID().slice(0, 8);
+    console.error(`[confirmParentNotificationAction] traceId=${traceId}`, err);
+    return {
+      success: false as const,
+      message: `Failed to confirm parent notification (ref: ${traceId})`,
+    };
+  }
+}
+
+export async function addToWaitlistAction(applicationId: string) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "PRINCIPAL",
+    ] as const);
+    const access = assertRouteAccess(ctx.role, "/admissions", {
+      id: ctx.userId,
+      email: ctx.email,
+    });
+    if (!access.allowed) {
+      return { success: false as const, message: "Unauthorized" };
+    }
+    const school = await requireSchool(ctx);
+    const clientContext = getClientRequestContext();
+
+    const result = await WaitlistService.addToWaitlist(
+      school.id,
+      applicationId,
+      {
+        userId: ctx.userId,
+        email: ctx.email,
+        role: ctx.role,
+      },
+      {
+        ipAddress: clientContext.ipAddress,
+        userAgent: clientContext.userAgent,
+      },
+    );
+
+    if (!result.success) {
+      return { success: false as const, message: result.error };
+    }
+
+    safeRevalidate(`/admissions/waitlist`);
+    safeRevalidate(`/admissions/${applicationId}`);
+    return {
+      success: true as const,
+      waitlistId: result.waitlistId,
+      rank: result.rank,
+    };
+  } catch (err) {
+    const traceId = crypto.randomUUID().slice(0, 8);
+    console.error(`[addToWaitlistAction] traceId=${traceId}`, err);
+    return {
+      success: false as const,
+      message: `Failed to add application to waitlist (ref: ${traceId})`,
+    };
+  }
+}
+
+export async function offerWaitlistSeatAction(waitlistId: string) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "PRINCIPAL",
+    ] as const);
+    const access = assertRouteAccess(ctx.role, "/admissions", {
+      id: ctx.userId,
+      email: ctx.email,
+    });
+    if (!access.allowed) {
+      return { success: false as const, message: "Unauthorized" };
+    }
+    const school = await requireSchool(ctx);
+    const clientContext = getClientRequestContext();
+
+    const result = await WaitlistService.offerWaitlistSeat(
+      school.id,
+      waitlistId,
+      {
+        userId: ctx.userId,
+        email: ctx.email,
+        role: ctx.role,
+      },
+      {
+        ipAddress: clientContext.ipAddress,
+        userAgent: clientContext.userAgent,
+      },
+    );
+
+    if (!result.success) {
+      return { success: false as const, message: result.error };
+    }
+
+    safeRevalidate(`/admissions/waitlist`);
+    safeRevalidate(`/admissions/${result.applicationId}`);
+    return {
+      success: true as const,
+      offerExpiresAt: result.offerExpiresAt,
+      seatAvailabilityWarning: result.seatAvailabilityWarning,
+    };
+  } catch (err) {
+    const traceId = crypto.randomUUID().slice(0, 8);
+    console.error(`[offerWaitlistSeatAction] traceId=${traceId}`, err);
+    return {
+      success: false as const,
+      message: `Failed to offer waitlist seat (ref: ${traceId})`,
+    };
+  }
+}
+
+export async function expireWaitlistOfferAction(waitlistId: string) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "PRINCIPAL",
+    ] as const);
+    const access = assertRouteAccess(ctx.role, "/admissions", {
+      id: ctx.userId,
+      email: ctx.email,
+    });
+    if (!access.allowed) {
+      return { success: false as const, message: "Unauthorized" };
+    }
+    const school = await requireSchool(ctx);
+    const clientContext = getClientRequestContext();
+
+    const result = await WaitlistService.expireWaitlistOffer(
+      school.id,
+      waitlistId,
+      {
+        userId: ctx.userId,
+        email: ctx.email,
+        role: ctx.role,
+      },
+      {
+        ipAddress: clientContext.ipAddress,
+        userAgent: clientContext.userAgent,
+      },
+    );
+
+    if (!result.success) {
+      return { success: false as const, message: result.error };
+    }
+
+    safeRevalidate(`/admissions/waitlist`);
+    return { success: true as const, expired: result.expired };
+  } catch (err) {
+    const traceId = crypto.randomUUID().slice(0, 8);
+    console.error(`[expireWaitlistOfferAction] traceId=${traceId}`, err);
+    return {
+      success: false as const,
+      message: `Failed to expire waitlist offer (ref: ${traceId})`,
+    };
   }
 }

@@ -9,6 +9,8 @@ export type ExamPermission =
   | "exam.enrollments.manage"
   | "exam.schedule.manage"
   | "exam.schedule.conflict.override"
+  | "exam.seating.manage"
+  | "exam.seating.view"
   | "exam.admit_card.manage"
   | "exam.admit_card.view"
   | "exam.marks.entry"
@@ -25,6 +27,8 @@ export const ALL_EXAM_PERMISSIONS: readonly ExamPermission[] = [
   "exam.enrollments.manage",
   "exam.schedule.manage",
   "exam.schedule.conflict.override",
+  "exam.seating.manage",
+  "exam.seating.view",
   "exam.admit_card.manage",
   "exam.admit_card.view",
   "exam.marks.entry",
@@ -54,6 +58,18 @@ export const ROLE_EXAM_PERMISSIONS: Record<string, readonly ExamPermission[]> = 
   HR_MANAGER: [],
   LIBRARIAN: [],
   TRANSPORT_MANAGER: [],
+  EXAM_COORDINATOR: [
+    "exam.dashboard.view",
+    "exam.setup.manage",
+    "exam.schedule.manage",
+    "exam.seating.manage",
+    "exam.seating.view",
+    "exam.admit_card.manage",
+    "exam.admit_card.view",
+    "exam.marks.lock",
+    "exam.result.view",
+    "exam.analytics.view",
+  ],
   DRIVER: [],
 };
 
@@ -190,4 +206,14 @@ export async function assertTeacherTeaches(params: {
     console.error("[assertTeacherTeaches] Error checking teacher assignment:", err);
     return false;
   }
+}
+
+/**
+ * Attendance condonation is strictly restricted to PRINCIPAL (or SUPER_ADMIN).
+ * Neither EXAM_COORDINATOR nor SCHOOL_ADMIN may approve 75% attendance condonation waivers.
+ */
+export function canCondoneExamAttendance(role?: string | null): boolean {
+  if (!role) return false;
+  const upper = role.trim().toUpperCase();
+  return upper === "PRINCIPAL" || upper === "SUPER_ADMIN";
 }

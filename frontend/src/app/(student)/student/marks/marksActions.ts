@@ -9,6 +9,8 @@ import {
   examMarksLocks,
   examAdmitCardSettings,
   examAdmitCardHolds,
+  examRoomAllocations,
+  examSeatings,
   markEntries,
   reportCards,
   resultSettings,
@@ -18,6 +20,7 @@ import {
 } from "@/db/schema";
 import { and, eq, inArray, isNull, desc, asc } from "drizzle-orm";
 import { resolveStudentScope } from "@/lib/studentEventEngine/scopeResolver";
+import { evaluateHallTicketEligibilityBatch } from "@/lib/hallTicketEligibility";
 
 export interface StudentDatesheetItem {
   id: string;
@@ -44,6 +47,9 @@ export interface StudentAdmitCardBanner {
   instructions: string | null;
   examCentre: string | null;
   reportingTime: string | null;
+  hasPublishedSeating?: boolean;
+  seatSummary?: string | null;
+  pdfDownloadUrl?: string;
 }
 
 export interface StudentSubjectMark {
@@ -263,14 +269,61 @@ export async function getStudentMarksAction(
           ),
         });
 
-        const holdByExam = new Map(admitHolds.map((h) => [h.examId, h]));
+        const holdsByExam = new Map<string, typeof admitHolds>();
+        for (const h of admitHolds) {
+          const list = holdsByExam.get(h.examId) ?? [];
+          list.push(h);
+          holdsByExam.set(h.examId, list);
+        }
         const settingsByExam = new Map(admitSettings.map((s) => [s.examId, s]));
+
+        const [publishedAllocRows, studentSeatRows] = await Promise.all([
+          tx.query.examRoomAllocations.findMany({
+            where: and(
+              eq(examRoomAllocations.schoolId, scope.schoolId),
+              inArray(examRoomAllocations.examId, relevantExamIds),
+              eq(examRoomAllocations.isCurrent, true),
+              eq(examRoomAllocations.status, "PUBLISHED"),
+            ),
+            columns: { examId: true, scheduleId: true, roomId: true },
+          }),
+          tx.query.examSeatings.findMany({
+            where: and(
+              eq(examSeatings.schoolId, scope.schoolId),
+              inArray(examSeatings.examId, relevantExamIds),
+              eq(examSeatings.studentId, scope.studentId),
+              eq(examSeatings.isCurrent, true),
+            ),
+            with: { room: true },
+          }),
+        ]);
+
+        const publishedAllocSet = new Set(
+          publishedAllocRows.map((a) => `${a.examId}:${a.scheduleId}:${a.roomId}`),
+        );
+        const publishedSeatsByExam = new Map<string, typeof studentSeatRows>();
+        for (const seat of studentSeatRows) {
+          if (!publishedAllocSet.has(`${seat.examId}:${seat.scheduleId}:${seat.roomId}`)) {
+            continue;
+          }
+          const list = publishedSeatsByExam.get(seat.examId) ?? [];
+          list.push(seat);
+          publishedSeatsByExam.set(seat.examId, list);
+        }
 
         for (const ex of relevantExams) {
           const settings = settingsByExam.get(ex.id);
-          const hold = holdByExam.get(ex.id);
+          const examHolds = holdsByExam.get(ex.id) ?? [];
 
-          if (!settings && !hold) continue;
+          if (!settings && examHolds.length === 0) continue;
+
+          const eligibilityMap = await evaluateHallTicketEligibilityBatch(
+            scope.schoolId,
+            ex.id,
+            [scope.studentId],
+            { persistHolds: false, tx: tx as any },
+          ).catch(() => null);
+          const elig = eligibilityMap?.get(scope.studentId);
 
           const threshold = Number(settings?.feeLockThresholdAmount || 0);
           const feeExceeded = outstandingDues > threshold;
@@ -280,9 +333,19 @@ export async function getStudentMarksAction(
           let holdReason: string | null = null;
           let softFeeWarning = false;
 
-          if (hold) {
+          if (examHolds.length > 0) {
             status = "HELD";
-            holdReason = hold.reason;
+            holdReason = examHolds.map((h) => h.reason).join("; ");
+          } else if (elig && !elig.eligible) {
+            if (
+              elig.blockedCategories.length === 1 &&
+              elig.blockedCategories[0] === "FEE_DUES"
+            ) {
+              status = "FEE_BLOCKED";
+            } else {
+              status = "HELD";
+              holdReason = elig.blockedReasons.join("; ");
+            }
           } else if (
             !settings?.isReleased ||
             (settings.availableFrom && now < new Date(settings.availableFrom)) ||
@@ -295,6 +358,13 @@ export async function getStudentMarksAction(
             softFeeWarning = true;
           }
 
+          const examPublishedSeats = publishedSeatsByExam.get(ex.id) ?? [];
+          const hasPublishedSeating = examPublishedSeats.length > 0;
+          const firstSeat = examPublishedSeats[0];
+          const seatSummary = firstSeat
+            ? `Room ${firstSeat.room?.code || "TBD"} • Seat ${firstSeat.seatNumber} (${firstSeat.hallTicketNumber})`
+            : null;
+
           admitCardBanners.push({
             examId: ex.id,
             examName: ex.name,
@@ -305,6 +375,9 @@ export async function getStudentMarksAction(
             instructions: settings?.instructions || null,
             examCentre: settings?.examCentre || null,
             reportingTime: settings?.reportingTime || null,
+            hasPublishedSeating,
+            seatSummary,
+            pdfDownloadUrl: `/api/admit-cards/${scope.studentId}/${ex.id}/pdf`,
           });
         }
       }

@@ -132,7 +132,7 @@ export default async function PublicResultsPage({
       school={{
         id: school.id,
         name: school.name,
-        code: school.udiseCode,
+        code: school.udiseCode ?? "",
         address: school.address,
       }}
       setups={rawSetups.map((s) => ({

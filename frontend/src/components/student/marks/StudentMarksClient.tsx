@@ -337,6 +337,11 @@ export function StudentMarksClient({ data }: { data: StudentMarksData }) {
                               <p className="text-xs text-slate-400">
                                 Exam Centre: {admit.examCentre || "Main School Campus"} • Reporting: {admit.reportingTime || "30 mins before"}
                               </p>
+                              {admit.seatSummary ? (
+                                <p className="text-[11px] text-emerald-400 font-medium pt-0.5">
+                                  Allocated Seating: {admit.seatSummary}
+                                </p>
+                              ) : null}
                               {admit.softFeeWarning && (
                                 <p className="text-[11px] text-amber-400 font-medium pt-0.5">
                                   Notice: Outstanding fee balance of ₹{admit.dueAmount}. Please settle soon.
@@ -344,13 +349,25 @@ export function StudentMarksClient({ data }: { data: StudentMarksData }) {
                               )}
                             </div>
                           </div>
-                          <Link
-                            href={`/parent/portal/admit-cards?studentId=${data.student.studentId}`}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition self-start sm:self-auto shrink-0 shadow-md shadow-emerald-600/30"
-                          >
-                            <FileCheck2 className="w-3.5 h-3.5" />
-                            View Admit Card
-                          </Link>
+                          {admit.hasPublishedSeating === false ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 text-amber-300 text-xs font-semibold shrink-0">
+                              <Hourglass className="w-3.5 h-3.5" />
+                              Seating Awaited
+                            </span>
+                          ) : (
+                            <a
+                              href={
+                                admit.pdfDownloadUrl ||
+                                `/api/admit-cards/${data.student.studentId}/${admit.examId}/pdf`
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition self-start sm:self-auto shrink-0 shadow-md shadow-emerald-600/30"
+                            >
+                              <FileCheck2 className="w-3.5 h-3.5" />
+                              Download Hall Ticket PDF
+                            </a>
+                          )}
                         </div>
                       ) : (
                         <div className="flex items-start gap-3 text-slate-400">

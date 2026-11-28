@@ -78,10 +78,9 @@ const WALKTHROUGH_CONFIG = {
 };
 
 async function cleanTenantData(schoolId: string) {
-  await db.delete(usageEvents).where(eq(usageEvents.schoolId, schoolId));
-  await db.delete(smsLogs).where(eq(smsLogs.schoolId, schoolId));
-
   await withTenant(schoolId, async (tx) => {
+    await tx.delete(usageEvents).where(eq(usageEvents.schoolId, schoolId));
+    await tx.delete(smsLogs).where(eq(smsLogs.schoolId, schoolId));
     const userList = await tx
       .select({ id: users.id })
       .from(users)
@@ -772,12 +771,22 @@ describe("Phase D1-L6: The onboarding_days Walkthrough Verification Run", { time
     // ══════════════════════════════════════════════════════════════════════════
     // Step 10: Assert North Star Duration & Journey Completion Telemetry
     // ══════════════════════════════════════════════════════════════════════════
-    // 10.1 Assert north_star_onboarding_duration event
-    const onboardingEvents = await db.query.usageEvents.findMany({
-      where: and(
-        eq(usageEvents.schoolId, cfg.schoolId),
-        eq(usageEvents.elementId, "north_star_onboarding_duration")
-      ),
+    // 10.1 Assert north_star_onboarding_duration event (under withTenant RLS)
+    const { onboardingEvents, journeyEvents } = await withTenant(cfg.schoolId, async (tx) => {
+      const ob = await tx.query.usageEvents.findMany({
+        where: and(
+          eq(usageEvents.schoolId, cfg.schoolId),
+          eq(usageEvents.elementId, "north_star_onboarding_duration")
+        ),
+      });
+      const jn = await tx.query.usageEvents.findMany({
+        where: and(
+          eq(usageEvents.schoolId, cfg.schoolId),
+          eq(usageEvents.elementId, "north_star_journey_completion"),
+          eq(usageEvents.action, "journey_finished")
+        ),
+      });
+      return { onboardingEvents: ob, journeyEvents: jn };
     });
     expect(onboardingEvents.length).toBe(1);
 
@@ -788,13 +797,6 @@ describe("Phase D1-L6: The onboarding_days Walkthrough Verification Run", { time
     expect(onboardingPayload.targetMet).toBe(true); // <= 1 working day
 
     // 10.2 Assert north_star_journey_completion finished event
-    const journeyEvents = await db.query.usageEvents.findMany({
-      where: and(
-        eq(usageEvents.schoolId, cfg.schoolId),
-        eq(usageEvents.elementId, "north_star_journey_completion"),
-        eq(usageEvents.action, "journey_finished")
-      ),
-    });
     expect(journeyEvents.length).toBeGreaterThanOrEqual(1);
 
     const journeyPayload = JSON.parse(journeyEvents[0]!.elementLabel);

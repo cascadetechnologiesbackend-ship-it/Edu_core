@@ -33,11 +33,13 @@ export function withCronAuth(
   return async (req: Request) => {
     try {
       const authHeader = req.headers.get("Authorization");
+      const rawSecret = process.env.CRON_SECRET?.trim() || "";
       const secret =
-        process.env.CRON_SECRET ||
-        (process.env.NODE_ENV !== "production"
-          ? "dev-cron-secret-fallback"
-          : null);
+        rawSecret.length > 0
+          ? rawSecret
+          : process.env.NODE_ENV !== "production"
+            ? "dev-cron-secret-fallback"
+            : null;
 
       if (!secret || !authHeader) {
         return NextResponse.json(

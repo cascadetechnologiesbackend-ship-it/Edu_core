@@ -283,6 +283,13 @@ export const principalProcedure = t.procedure
   .use(isAuthed)
   .use(withRole(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]));
 
+/** Exam Coordinator procedure — Super Admin, School Admin, Principal, Exam Coordinator */
+export const examCoordinatorProcedure = t.procedure
+  .use(timingMiddleware)
+  .use(rateLimitMiddleware)
+  .use(isAuthed)
+  .use(withRole(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "EXAM_COORDINATOR"]));
+
 /** HR procedure — HR Manager access */
 export const hrProcedure = t.procedure
   .use(timingMiddleware)

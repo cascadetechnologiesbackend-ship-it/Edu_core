@@ -30,13 +30,20 @@ import {
   studentClassHistory,
   studentFamilyMembers,
   studentDocuments,
+  studentMedicalRecords,
+  studentSubjectEnrollments,
+  apaarConsentRecords,
   admissionApplications,
   admissionDocuments,
   admissionWorkflowSteps,
+  waitlist,
   consentRecords,
   feeConcessions,
+  feeInvoices,
   classes,
   sections,
+  classSubjects,
+  subjects,
   academicYears,
   auditLogs,
   users,
@@ -47,13 +54,27 @@ import {
   notices,
   usageEvents,
   passwordResetTokens,
+  type PenStatus,
+  type ApaarConsentStatus,
 } from "@schoolmitra/database";
-import { eq, and, ne, sql, count } from "drizzle-orm";
+import { eq, and, ne, sql, count, inArray, desc, asc } from "drizzle-orm";
 import { assertValidAdmissionTransition } from "@schoolmitra/validators";
 import { generateAdmissionNumber } from "./sequenceGenerator";
 import { autoAssignFeeStructuresToStudent } from "./feeAssignmentEngine";
 import { enrollStudentInMandatorySubjects } from "./enrollmentEngine";
+import { applyRteStatutoryExemption } from "./feeAssignmentEngine";
 import { invalidateDashboardCache } from "./dashboardCache";
+import { getSchoolIdentitySettings } from "./schoolIdentitySettings";
+import { normalizeEffectiveDateOnly } from "./midYearTransferService";
+import {
+  APAAR_ID_REGEX,
+  PEN_NUMBER_REGEX,
+} from "@schoolmitra/validators";
+import {
+  isPenUniqueViolation,
+  PEN_EXISTS_MESSAGE,
+  resolveInitialPenStatus,
+} from "./penService";
 import {
   encryptData,
   decryptData,
@@ -93,6 +114,36 @@ export class SectionCapacityExceededError extends Error {
   }
 }
 
+export class TcNotVerifiedError extends Error {
+  public readonly code = "TC_NOT_VERIFIED";
+  constructor(applicationNumber: string) {
+    super(
+      `TC_NOT_VERIFIED: Transfer Certificate for mid-year application '${applicationNumber}' must be verified before enrollment.`,
+    );
+    this.name = "TcNotVerifiedError";
+  }
+}
+
+export class SdmsDropboxPendingError extends Error {
+  public readonly code = "SDMS_DROPBOX_PENDING";
+  constructor(applicationNumber: string) {
+    super(
+      `SDMS_DROPBOX_PENDING: Previous school has not released PEN in SDMS Dropbox for '${applicationNumber}'. Escalate to Block MIS or enroll via Principal override.`,
+    );
+    this.name = "SdmsDropboxPendingError";
+  }
+}
+
+export class InvalidJoiningDateError extends Error {
+  public readonly code = "INVALID_JOINING_DATE";
+  constructor(joiningDate: string, startDate: string, endDate: string) {
+    super(
+      `INVALID_JOINING_DATE: Joining date '${joiningDate}' must fall within active academic year (${startDate} to ${endDate}).`,
+    );
+    this.name = "InvalidJoiningDateError";
+  }
+}
+
 export interface StudentEnrollmentInput {
   schoolId: string;
   applicationId: string;
@@ -106,6 +157,10 @@ export interface StudentEnrollmentInput {
   userAgent?: string | undefined;
   skipCapacityCheck?: boolean | undefined;
   blockOnCapacity?: boolean | undefined;
+  deferNotifications?: boolean | undefined;
+  joiningDate?: string | Date | undefined;
+  tcVerificationCheck?: boolean | undefined;
+  allowPrincipalDropboxOverride?: boolean | undefined;
   forceSmsFailure?: boolean | undefined; // Testing hook for verifying resilient decoupled SMS failure
 }
 
@@ -115,31 +170,33 @@ export interface StudentEnrollmentResult {
   admissionNumber: string;
   personId: string;
   parentUserId: string | null;
+  penStatus?: PenStatus | undefined;
+  apaarConsentStatus?: ApaarConsentStatus | undefined;
   alreadyEnrolled?: boolean | undefined;
   concessionsApplied: string[];
   mandatorySubjectsEnrolledCount: number;
   capacityWarning?: boolean | undefined;
   parentCredentials?:
-    | {
-        email: string;
-        claimToken: string;
-        claimUrl: string;
-        temporaryPassword?: string | undefined;
-        mustChangePassword: true;
-        mobile?: string | null | undefined;
-      }
-    | undefined;
+  | {
+    email: string;
+    claimToken: string;
+    claimUrl: string;
+    temporaryPassword?: string | undefined;
+    mustChangePassword: true;
+    mobile?: string | null | undefined;
+  }
+  | undefined;
   studentUserId?: string | null | undefined;
   studentCredentials?:
-    | {
-        admissionNumber: string;
-        studentIdentifier: string;
-        claimToken: string;
-        claimUrl: string;
-        temporaryPassword?: string | undefined;
-        mustChangePassword: true;
-      }
-    | undefined;
+  | {
+    admissionNumber: string;
+    studentIdentifier: string;
+    claimToken: string;
+    claimUrl: string;
+    temporaryPassword?: string | undefined;
+    mustChangePassword: true;
+  }
+  | undefined;
   notificationDelivery?: {
     smsQueued: boolean;
     noticeCreated: boolean;
@@ -161,6 +218,9 @@ export interface ImportedStudentInput {
   parentPhone?: string | null | undefined;
   parentEmail?: string | null | undefined;
   category?: "GENERAL" | "SC" | "ST" | "OBC" | "EWS" | string | null | undefined;
+  isTransferStudent?: boolean | undefined;
+  penNumber?: string | null | undefined;
+  apaarId?: string | null | undefined;
   academicYearId?: string | undefined;
   performedByUserId?: string | undefined;
   performedByUserEmail?: string | undefined;
@@ -304,6 +364,8 @@ export class StudentLifecycleEngine {
             admissionNumber: existing.admissionNumber,
             personId: "",
             parentUserId: existing.primaryParentUserId,
+            penStatus: existing.penStatus,
+            apaarConsentStatus: existing.apaarConsentStatus,
             alreadyEnrolled: true,
             concessionsApplied: [],
             mandatorySubjectsEnrolledCount: 0,
@@ -314,16 +376,68 @@ export class StudentLifecycleEngine {
       // 2. State Machine Validation Guard
       assertValidAdmissionTransition(application.status, "ENROLLED");
 
-      // 3. Validate or Auto-Resolve Target Class & Section
+      // 3. Validate or Auto-Resolve Target Class & Section (respecting advisory intake preferences)
       let resolvedClassId = classId;
+      let resolvedSectionId = sectionId;
+
+      if (!resolvedSectionId && application.preferredSectionId) {
+        const prefSection = await tx.query.sections.findFirst({
+          where: and(
+            eq(sections.id, application.preferredSectionId),
+            eq(sections.schoolId, schoolId),
+            eq(sections.isActive, true),
+          ),
+        });
+        if (prefSection && (!resolvedClassId || resolvedClassId === prefSection.classId)) {
+          const prefSectionClass = await tx.query.classes.findFirst({
+            where: and(
+              eq(classes.id, prefSection.classId),
+              eq(classes.schoolId, schoolId),
+              eq(classes.academicYearId, application.academicYearId),
+              eq(classes.isActive, true),
+            ),
+          });
+          if (prefSectionClass) {
+            resolvedClassId = prefSectionClass.id;
+            resolvedSectionId = prefSection.id;
+          }
+        }
+      }
+
+      if (!resolvedClassId && application.preferredClassId) {
+        const prefClass = await tx.query.classes.findFirst({
+          where: and(
+            eq(classes.id, application.preferredClassId),
+            eq(classes.schoolId, schoolId),
+            eq(classes.academicYearId, application.academicYearId),
+            eq(classes.isActive, true),
+          ),
+        });
+        if (prefClass) {
+          resolvedClassId = prefClass.id;
+        }
+      }
+
       if (!resolvedClassId) {
-        const matchedClass = await tx.query.classes.findFirst({
+        const matchedYearClass = await tx.query.classes.findFirst({
           where: and(
             eq(classes.schoolId, schoolId),
+            eq(classes.academicYearId, application.academicYearId),
             eq(classes.isActive, true),
             eq(classes.gradeLevel, application.gradeAppliedFor as any),
           ),
+          orderBy: [asc(classes.sortOrder), asc(classes.displayName)],
         });
+        const matchedClass =
+          matchedYearClass ??
+          (await tx.query.classes.findFirst({
+            where: and(
+              eq(classes.schoolId, schoolId),
+              eq(classes.isActive, true),
+              eq(classes.gradeLevel, application.gradeAppliedFor as any),
+            ),
+            orderBy: [asc(classes.sortOrder), asc(classes.displayName)],
+          }));
         if (!matchedClass) {
           throw new Error(
             `No active class found for grade '${application.gradeAppliedFor}' in school '${schoolId}'`,
@@ -345,21 +459,70 @@ export class StudentLifecycleEngine {
         );
       }
 
-      let resolvedSectionId = sectionId;
       if (!resolvedSectionId) {
-        const defaultSection = await tx.query.sections.findFirst({
+        const activeSections = await tx.query.sections.findMany({
           where: and(
             eq(sections.classId, resolvedClassId),
             eq(sections.schoolId, schoolId),
             eq(sections.isActive, true),
           ),
+          orderBy: [asc(sections.name)],
         });
-        if (!defaultSection) {
+        if (activeSections.length === 0) {
           throw new Error(
             `No active section found for class '${resolvedClassId}' in school '${schoolId}'`,
           );
         }
-        resolvedSectionId = defaultSection.id;
+        if (activeSections.length === 1) {
+          resolvedSectionId = activeSections[0]!.id;
+        } else {
+          const secIds = activeSections.map((s) => s.id);
+          const counts = await tx
+            .select({
+              sectionId: students.currentSectionId,
+              rteApplicant: students.rteApplicant,
+              total: count(),
+            })
+            .from(students)
+            .where(
+              and(
+                eq(students.schoolId, schoolId),
+                inArray(students.currentSectionId, secIds),
+                eq(students.isActive, true),
+              ),
+            )
+            .groupBy(students.currentSectionId, students.rteApplicant);
+
+          const totalMap = new Map<string, number>();
+          const rteMap = new Map<string, number>();
+          for (const c of counts) {
+            if (!c.sectionId) continue;
+            totalMap.set(
+              c.sectionId,
+              (totalMap.get(c.sectionId) ?? 0) + Number(c.total),
+            );
+            if (c.rteApplicant) {
+              rteMap.set(
+                c.sectionId,
+                (rteMap.get(c.sectionId) ?? 0) + Number(c.total),
+              );
+            }
+          }
+
+          const available = activeSections.find((s) => {
+            const cap = s.capacity ?? 40;
+            const rteRes = Math.min(cap, s.rteReservedSeats ?? 0);
+            const totalUsed = totalMap.get(s.id) ?? 0;
+            const rteUsed = rteMap.get(s.id) ?? 0;
+            if (application.isRteApplicant) {
+              return rteRes > 0 ? rteUsed < rteRes : totalUsed < cap;
+            }
+            const generalCap = Math.max(0, cap - rteRes);
+            const generalUsed = Math.max(0, totalUsed - rteUsed);
+            return generalUsed < generalCap;
+          });
+          resolvedSectionId = (available ?? activeSections[0]!).id;
+        }
       }
 
       const targetSection = await tx.query.sections.findFirst({
@@ -388,26 +551,101 @@ export class StudentLifecycleEngine {
         throw new InactiveAcademicYearError(application.academicYearId, schoolId);
       }
 
-      // 5. Section Capacity Guard (Warn or block per Decision D4 / L7)
+      // 4b. WP5 Mid-Year TC Authenticity, Joining Date Range & SDMS Dropbox Gate (Junction 3 extension)
+      const isMidYearApp = Boolean((application as any).isMidYear);
+      const explicitJoiningRaw =
+        input.joiningDate ?? (application as any).joiningDate ?? null;
+      const effectiveJoiningIso = explicitJoiningRaw
+        ? normalizeEffectiveDateOnly(explicitJoiningRaw)
+        : null;
+      const yearStartIso = normalizeEffectiveDateOnly(activeYear.startDate)!;
+      const yearEndIso = normalizeEffectiveDateOnly(activeYear.endDate)!;
+      let principalDropboxOverrideApplied = false;
+
+      if (isMidYearApp || Boolean(input.joiningDate)) {
+        if (!effectiveJoiningIso) {
+          throw new InvalidJoiningDateError("", yearStartIso, yearEndIso);
+        }
+        if (effectiveJoiningIso < yearStartIso || effectiveJoiningIso > yearEndIso) {
+          throw new InvalidJoiningDateError(
+            effectiveJoiningIso,
+            yearStartIso,
+            yearEndIso,
+          );
+        }
+      }
+
+      if (isMidYearApp) {
+        const shouldEnforceTcCheck = input.tcVerificationCheck !== false;
+        if (shouldEnforceTcCheck) {
+          const settings = await getSchoolIdentitySettings(schoolId, tx);
+          const tcVerified =
+            Boolean((application as any).tcVerifiedAt) &&
+            (application as any).previousTcVerificationMethod !== "UNVERIFIED";
+          if (settings.midYearRequiresTcVerification && !tcVerified) {
+            throw new TcNotVerifiedError(application.applicationNumber);
+          }
+        }
+
+        // Note (RTE Act 2009 Sec 5): pendingDuesAtPreviousSchool is recorded for audit only
+        // and NEVER blocks valid TC acceptance or enrollment.
+        const dropboxStatus = (application as any).sdmsDropboxStatus;
+        if (dropboxStatus === "PENDING_PREVIOUS_SCHOOL_RELEASE") {
+          const canPrincipalOverride =
+            (performedByUserRole === "PRINCIPAL" ||
+              performedByUserRole === "SUPER_ADMIN") &&
+            (input.allowPrincipalDropboxOverride === true ||
+              (application as any).previousTcVerificationMethod === "MANUAL_OVERRIDE");
+          if (!canPrincipalOverride) {
+            throw new SdmsDropboxPendingError(application.applicationNumber);
+          }
+          principalDropboxOverrideApplied = true;
+        }
+      }
+
+      // 5. Section Capacity & Bidirectional RTE Quota Partitioning Guard
       let capacityWarning = false;
       if (!input.skipCapacityCheck && targetSection.capacity) {
-        const [enrolledCountRow] = await tx
-          .select({ count: count() })
-          .from(students)
-          .where(
-            and(
-              eq(students.schoolId, schoolId),
-              eq(students.currentSectionId, sectionId!),
-              eq(students.isActive, true),
-            ),
-          );
-        const currentCount = Number(enrolledCountRow?.count ?? 0);
-        if (currentCount >= targetSection.capacity) {
-          if (input.blockOnCapacity) {
+        const [enrolledRows] = await Promise.all([
+          tx
+            .select({
+              rteApplicant: students.rteApplicant,
+              total: count(),
+            })
+            .from(students)
+            .where(
+              and(
+                eq(students.schoolId, schoolId),
+                eq(students.currentSectionId, resolvedSectionId!),
+                eq(students.isActive, true),
+              ),
+            )
+            .groupBy(students.rteApplicant),
+        ]);
+        const currentCount = enrolledRows.reduce(
+          (acc, r) => acc + Number(r.total),
+          0,
+        );
+        const currentRteCount = enrolledRows
+          .filter((r) => r.rteApplicant)
+          .reduce((acc, r) => acc + Number(r.total), 0);
+        const rteReserved = Math.min(
+          targetSection.capacity,
+          targetSection.rteReservedSeats ?? 0,
+        );
+        const generalCap = Math.max(0, targetSection.capacity - rteReserved);
+        const generalUsed = Math.max(0, currentCount - currentRteCount);
+
+        const exceedsGeneral =
+          !application.isRteApplicant && generalUsed >= generalCap;
+        const exceedsTotal = currentCount >= targetSection.capacity;
+
+        if (exceedsGeneral || exceedsTotal) {
+          if (input.blockOnCapacity || (rteReserved > 0 && exceedsGeneral)) {
             throw new SectionCapacityExceededError(
-              sectionId!,
-              targetSection.capacity,
-              currentCount,
+              resolvedSectionId!,
+              exceedsGeneral ? generalCap : targetSection.capacity,
+              exceedsGeneral ? generalUsed : currentCount,
             );
           }
           capacityWarning = true;
@@ -445,6 +683,74 @@ export class StudentLifecycleEngine {
       const rawAadhaar = decryptData(application.aadhaarNumberEncrypted);
       const aadhaarLast4 = rawAadhaar ? rawAadhaar.slice(-4) : null;
 
+      // Mid-year transfer UDISE+ PEN & APAAR ID carryover validation (WP3 consolidated knownPenNumber/knownApaarId)
+      const carryoverPen =
+        (application as any).knownPenNumber?.trim() ||
+        (application as any).penNumber?.trim() ||
+        null;
+      const carryoverApaar =
+        (application as any).knownApaarId?.trim() ||
+        (application as any).apaarId?.trim() ||
+        null;
+      if (carryoverPen && !PEN_NUMBER_REGEX.test(carryoverPen)) {
+        throw new Error("Invalid carryover UDISE+ PEN format (must be 11 numeric digits).");
+      }
+      if (carryoverApaar && !APAAR_ID_REGEX.test(carryoverApaar)) {
+        throw new Error("Invalid carryover APAAR ID format (must be 12 numeric digits).");
+      }
+
+      const initialPenStatus = resolveInitialPenStatus(carryoverPen, targetClass.gradeLevel);
+      const initialConsentChoice: "UNDECIDED" | "OPTION_A_CONSENT" | "OPTION_B_REFUSED" =
+        (application as any).initialApaarConsentChoice || "UNDECIDED";
+      const initialApaarConsentStatus: ApaarConsentStatus =
+        initialConsentChoice === "OPTION_A_CONSENT"
+          ? "GRANTED"
+          : initialConsentChoice === "OPTION_B_REFUSED"
+            ? "OPTED_OUT"
+            : "NOT_COLLECTED";
+      const initialApaarConsentDate =
+        initialConsentChoice === "UNDECIDED" ? null : new Date();
+      const initialApaarIdStatus =
+        initialConsentChoice === "OPTION_B_REFUSED"
+          ? carryoverApaar
+            ? "GENERATED"
+            : "CONSENT_REFUSED"
+          : initialConsentChoice === "OPTION_A_CONSENT"
+            ? carryoverApaar
+              ? "GENERATED"
+              : "CONSENT_PENDING"
+            : carryoverApaar
+              ? "GENERATED"
+              : "NOT_REQUESTED";
+      const initialApaarNotes =
+        initialConsentChoice === "OPTION_B_REFUSED"
+          ? "MoE Annexure-1 Option B refused — non-discrimination enforced"
+          : null;
+      const isApplicantCwsn = Boolean((application as any).isCwsn);
+      const applicantCwsnCode = isApplicantCwsn
+        ? (application as any).cwsnImpairmentCode?.trim() || null
+        : null;
+      const applicantMotherTongue =
+        (application as any).motherTongue?.trim() || null;
+      const carryoverPrevSchool =
+        (application as any).previousSchoolName?.trim() ||
+        application.previousSchool?.trim() ||
+        null;
+      const admissionDateObj =
+        (isMidYearApp || Boolean(input.joiningDate)) && effectiveJoiningIso
+          ? new Date(`${effectiveJoiningIso}T00:00:00Z`)
+          : new Date();
+      const effectiveFromDateVal =
+        (isMidYearApp || Boolean(input.joiningDate)) && effectiveJoiningIso
+          ? effectiveJoiningIso
+          : null;
+      const priorWorkingDaysVal = isMidYearApp
+        ? Math.max(0, Number((application as any).previousSchoolWorkingDays ?? 0))
+        : 0;
+      const priorPresentDaysVal = isMidYearApp
+        ? Math.max(0, Number((application as any).previousSchoolDaysPresent ?? 0))
+        : 0;
+
       // 8. Provision Canonical Person Master Record
       const [person] = await tx
         .insert(persons)
@@ -467,34 +773,97 @@ export class StudentLifecycleEngine {
       }
 
       // 9. Provision Student Profile Record
-      const [newStudent] = await tx
-        .insert(students)
-        .values({
-          schoolId,
-          academicYearId: application.academicYearId,
-          admissionNumber: admissionNum,
-          firstNameEncrypted: encryptData(firstName),
-          lastNameEncrypted: encryptData(lastName),
-          firstNameSearchHash: firstNameHash,
-          lastNameSearchHash: lastNameHash,
-          dateOfBirth: application.dateOfBirth!,
-          gender: application.gender,
-          bloodGroup: application.bloodGroup,
-          category: application.category,
-          currentClassId: resolvedClassId,
-          currentSectionId: resolvedSectionId,
-          rollNumber: nextRollNumber,
-          admissionDate: new Date(),
-          admissionApplicationId: application.id,
-          rteApplicant: application.isRteApplicant,
-          optInTransport: application.optInTransport,
-          optInHostel: application.optInHostel,
-          isActive: true,
-        })
-        .returning({ id: students.id });
+      let newStudent:
+        | {
+          id: string;
+          penStatus: PenStatus;
+          apaarConsentStatus: ApaarConsentStatus;
+        }
+        | undefined;
+      try {
+        const insertedStudents = await tx
+          .insert(students)
+          .values({
+            schoolId,
+            academicYearId: application.academicYearId,
+            admissionNumber: admissionNum,
+            firstNameEncrypted: encryptData(firstName),
+            lastNameEncrypted: encryptData(lastName),
+            firstNameSearchHash: firstNameHash,
+            lastNameSearchHash: lastNameHash,
+            dateOfBirth: application.dateOfBirth!,
+            gender: application.gender,
+            bloodGroup: application.bloodGroup,
+            category: application.category,
+            motherTongue: applicantMotherTongue,
+            aadhaarLast4,
+            penNumber: carryoverPen,
+            penStatus: initialPenStatus,
+            apaarId: carryoverApaar,
+            apaarIdStatus: initialApaarIdStatus as any,
+            apaarConsentStatus: initialApaarConsentStatus,
+            apaarConsentDate: initialApaarConsentDate,
+            apaarNotes: initialApaarNotes,
+            apaarVerifiedById: carryoverApaar ? performedByUserId : null,
+            isCwsn: isApplicantCwsn,
+            currentClassId: resolvedClassId,
+            currentSectionId: resolvedSectionId,
+            rollNumber: nextRollNumber,
+            rollNumberStatus: "PROVISIONAL",
+            admissionDate: admissionDateObj,
+            effectiveFromDate: effectiveFromDateVal,
+            previousSchool: carryoverPrevSchool,
+            previousSchoolDaysPresent: priorPresentDaysVal,
+            previousSchoolWorkingDays: priorWorkingDaysVal,
+            admissionApplicationId: application.id,
+            rteApplicant: application.isRteApplicant,
+            udiseEnrolledUnder: application.isRteApplicant ? "RTE" : null,
+            optInTransport: application.optInTransport,
+            optInHostel: application.optInHostel,
+            isActive: true,
+          })
+          .returning({
+            id: students.id,
+            penStatus: students.penStatus,
+            apaarConsentStatus: students.apaarConsentStatus,
+          });
+        newStudent = insertedStudents[0];
+      } catch (insertErr) {
+        if (isPenUniqueViolation(insertErr)) {
+          throw new Error(PEN_EXISTS_MESSAGE);
+        }
+        throw insertErr;
+      }
 
       if (!newStudent) {
         throw new Error("Failed to insert student profile record");
+      }
+
+      // 9b. CWSN medical/disability record upsert when applicant declared CWSN
+      if (isApplicantCwsn) {
+        const encryptedCwsn = encryptData(
+          JSON.stringify({
+            isCwsn: true,
+            cwsnImpairmentCode: applicantCwsnCode,
+          }),
+        );
+        await tx
+          .insert(studentMedicalRecords)
+          .values({
+            studentId: newStudent.id,
+            schoolId,
+            disabilitiesEncrypted: encryptedCwsn,
+            lastUpdatedById: performedByUserId,
+          })
+          .onConflictDoUpdate({
+            target: studentMedicalRecords.studentId,
+            set: {
+              disabilitiesEncrypted: encryptedCwsn,
+              lastUpdatedById: performedByUserId,
+              updatedAt: new Date(),
+              deletedAt: null,
+            },
+          });
       }
 
       // 10. Provision Initial Student Class History Record (prevent duplicate for same student, school, academic_year)
@@ -604,11 +973,14 @@ export class StudentLifecycleEngine {
         });
       }
 
-      // 12. Document Linkage (L7: Batched Insertion)
+      // 12. Document Linkage (L7: Batched Insertion — carries over PREVIOUS_TC & PREVIOUS_REPORT_CARD to student_documents vault)
       const appDocs = await tx.query.admissionDocuments.findMany({
         where: eq(admissionDocuments.applicationId, application.id),
       });
       if (appDocs.length > 0) {
+        const storedSizes =
+          ((application.consentPreferences as Record<string, any> | null)
+            ?.documentSizes as Record<string, number> | undefined) || {};
         await tx.insert(studentDocuments).values(
           appDocs.map((doc) => ({
             studentId: newStudent.id,
@@ -617,7 +989,7 @@ export class StudentLifecycleEngine {
             s3Key: doc.s3Key,
             originalFileName: doc.originalFileName,
             mimeType: doc.mimeType,
-            fileSizeBytes: 0,
+            fileSizeBytes: Number(storedSizes[doc.documentType] ?? 0) || 0,
             uploadedById: performedByUserId,
             isVerified: doc.isVerified,
             verifiedById: doc.verifiedById,
@@ -640,6 +1012,78 @@ export class StudentLifecycleEngine {
           privacyNoticeVersion: "1.0",
           ipAddress: cleanIp,
           userAgent,
+        });
+      }
+
+      // 13b. Seed MoE Annexure-1 APAAR Consent Ledger when collected during admission
+      if (
+        initialConsentChoice === "OPTION_A_CONSENT" ||
+        initialConsentChoice === "OPTION_B_REFUSED"
+      ) {
+        const apaarFormDoc = appDocs.find(
+          (d) => d.documentType === "APAAR_CONSENT_FORM",
+        );
+        const storedAnnexure =
+          ((application.consentPreferences as Record<string, any> | null)
+            ?.apaarAnnexure1 as Record<string, any> | undefined) || {};
+        const signedAtIso =
+          typeof storedAnnexure.signedAt === "string" &&
+            /^\d{4}-\d{2}-\d{2}$/.test(storedAnnexure.signedAt)
+            ? storedAnnexure.signedAt
+            : new Date().toISOString().slice(0, 10);
+        const consentDt = new Date(`${signedAtIso}T00:00:00Z`);
+        const isApaarGranted = initialConsentChoice === "OPTION_A_CONSENT";
+        const apaarGuardianRelationship =
+          storedAnnexure.guardianRelationship ||
+          (fatherName
+            ? "FATHER"
+            : motherName
+              ? "MOTHER"
+              : "LEGAL_GUARDIAN");
+        const resolvedConsentGuardianName =
+          (typeof storedAnnexure.consentingGuardianName === "string" &&
+            storedAnnexure.consentingGuardianName.trim()) ||
+          guardianNameResolved;
+
+        await tx.insert(apaarConsentRecords).values({
+          schoolId,
+          studentId: newStudent.id,
+          academicYearId: application.academicYearId,
+          consentChoice: initialConsentChoice,
+          thirdPartyServicesOptIn: Boolean(storedAnnexure.thirdPartyServicesOptIn),
+          isSelfConsent: Boolean(storedAnnexure.isSelfConsent),
+          consentingGuardianName: resolvedConsentGuardianName,
+          guardianRelationship: apaarGuardianRelationship,
+          guardianIdType:
+            storedAnnexure.guardianIdType ||
+            (aadhaarLast4 ? "AADHAAR_MASKED" : "OTHER"),
+          guardianIdLast4:
+            storedAnnexure.guardianIdLast4 || aadhaarLast4 || null,
+          bilingualLanguageCode: storedAnnexure.bilingualLanguageCode || "hi",
+          signedAt: signedAtIso,
+          signedPlace: storedAnnexure.signedPlace || null,
+          signedDocumentS3Key: apaarFormDoc?.s3Key ?? null,
+          recordedByUserId: performedByUserId,
+        });
+
+        await tx.insert(consentRecords).values({
+          schoolId,
+          studentId: newStudent.id,
+          parentUserId: parentUserId || performedByUserId,
+          purposeId: "apaar_identity",
+          privacyNoticeVersion: "MoE-Annexure-1-v1",
+          granted: isApaarGranted,
+          method: apaarFormDoc ? "physical_scan" : "admin_attestation",
+          ipAddress: cleanIp,
+          userAgent,
+          grantedAt: consentDt,
+          ...(isApaarGranted
+            ? {}
+            : {
+              withdrawnAt: consentDt,
+              withdrawalReason: "Option B refused on MoE Annexure-1 form",
+              processingHaltedAt: consentDt,
+            }),
         });
       }
 
@@ -676,6 +1120,7 @@ export class StudentLifecycleEngine {
           discountPercentage: "100.00",
           approvedById: performedByUserId,
         });
+        await applyRteStatutoryExemption(schoolId, newStudent.id, tx);
         concessionsApplied.push("RTE_FREE");
       }
 
@@ -707,8 +1152,14 @@ export class StudentLifecycleEngine {
         concessionsApplied.push("STAFF_WARD");
       }
 
-      // 15. Auto-Assign Fee Structures & Generate Initial Invoices
-      await autoAssignFeeStructuresToStudent(newStudent.id, tx);
+      // 15. Auto-Assign Fee Structures & Generate Initial Invoices (with Mid-Year Proration when applicable)
+      if ((isMidYearApp || Boolean(input.joiningDate)) && effectiveJoiningIso) {
+        await autoAssignFeeStructuresToStudent(newStudent.id, tx, schoolId, {
+          joiningDate: effectiveJoiningIso,
+        });
+      } else {
+        await autoAssignFeeStructuresToStudent(newStudent.id, tx);
+      }
 
       // 16. Mandatory Subject Enrollments (In-Transaction; Immediate Exam Matrix Visibility)
       const { insertedCount: mandatoryCount } =
@@ -736,8 +1187,14 @@ export class StudentLifecycleEngine {
         );
       }
 
-      // 17. Update Admission Application Status & Workflow
+      // 17. Update Admission Application Status & Workflow (+ close active waitlist row if any)
       const nextStepNumber = (application.workflowSteps?.length || 0) + 1;
+      const nextDropboxStatus =
+        isMidYearApp &&
+          carryoverPen &&
+          (application as any).sdmsDropboxStatus === "READY_TO_IMPORT"
+          ? "IMPORTED"
+          : (application as any).sdmsDropboxStatus;
       await tx
         .update(admissionApplications)
         .set({
@@ -745,12 +1202,30 @@ export class StudentLifecycleEngine {
           enrolledStudentId: newStudent.id,
           enrolledAt: new Date(),
           currentWorkflowStep: nextStepNumber,
+          ...(isMidYearApp && nextDropboxStatus
+            ? { sdmsDropboxStatus: nextDropboxStatus }
+            : {}),
           updatedAt: new Date(),
         })
         .where(
           and(
             eq(admissionApplications.id, applicationId),
             eq(admissionApplications.schoolId, schoolId),
+          ),
+        );
+
+      await tx
+        .update(waitlist)
+        .set({
+          acceptedAt: new Date(),
+          isActive: false,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(waitlist.schoolId, schoolId),
+            eq(waitlist.applicationId, application.id),
+            eq(waitlist.isActive, true),
           ),
         );
 
@@ -779,13 +1254,27 @@ export class StudentLifecycleEngine {
         userAgent,
         metadata: {
           admissionNumber: admissionNum,
-          classId,
-          sectionId,
+          classId: resolvedClassId,
+          sectionId: resolvedSectionId,
           applicationId: application.id,
           personId: person.id,
+          penStatus: newStudent.penStatus,
+          apaarConsentStatus: newStudent.apaarConsentStatus,
           mandatorySubjectsEnrolledCount: mandatoryCount,
           concessionsApplied,
           capacityWarning,
+          isMidYear: isMidYearApp,
+          joiningDate: effectiveJoiningIso,
+          sdmsDropboxStatus: isMidYearApp ? nextDropboxStatus : null,
+          previousTcVerificationMethod: isMidYearApp
+            ? (application as any).previousTcVerificationMethod
+            : null,
+          pendingDuesAtPreviousSchoolAuditOnly: isMidYearApp
+            ? (application as any).pendingDuesAtPreviousSchool ?? null
+            : null,
+          principalDropboxOverrideApplied,
+          previousSchoolDaysPresent: priorPresentDaysVal,
+          previousSchoolWorkingDays: priorWorkingDaysVal,
         },
       });
 
@@ -798,8 +1287,8 @@ export class StudentLifecycleEngine {
           studentId: newStudent.id,
           personId: person.id,
           admissionNumber: admissionNum,
-          classId,
-          sectionId,
+          classId: resolvedClassId,
+          sectionId: resolvedSectionId,
           academicYearId: application.academicYearId,
           parentUserId,
           mandatorySubjectsCount: mandatoryCount,
@@ -813,6 +1302,8 @@ export class StudentLifecycleEngine {
         admissionNumber: admissionNum,
         personId: person.id,
         parentUserId,
+        penStatus: newStudent.penStatus,
+        apaarConsentStatus: newStudent.apaarConsentStatus,
         alreadyEnrolled: false,
         concessionsApplied,
         mandatorySubjectsEnrolledCount: mandatoryCount,
@@ -832,6 +1323,8 @@ export class StudentLifecycleEngine {
         admissionNumber: enrollmentTxResult.admissionNumber,
         personId: enrollmentTxResult.personId,
         parentUserId: enrollmentTxResult.parentUserId,
+        penStatus: enrollmentTxResult.penStatus,
+        apaarConsentStatus: enrollmentTxResult.apaarConsentStatus,
         studentUserId: (enrollmentTxResult as any).studentUserId || null,
         studentCredentials: (enrollmentTxResult as any).studentCredentials,
         alreadyEnrolled: true,
@@ -842,19 +1335,21 @@ export class StudentLifecycleEngine {
       };
     }
 
-    // Post-commit delivery decoupled from database transaction
-    const delivery = await StudentLifecycleEngine.deliverPostCommitNotifications({
-      schoolId,
-      studentId: enrollmentTxResult.studentId,
-      admissionNumber: enrollmentTxResult.admissionNumber,
-      classDisplayName: (enrollmentTxResult as any).classDisplayName,
-      sectionName: (enrollmentTxResult as any).sectionName,
-      parentUserId: enrollmentTxResult.parentUserId,
-      parentCredentials: enrollmentTxResult.parentCredentials,
-      performedByUserId,
-      performedByUserRole,
-      forceSmsFailure: input.forceSmsFailure,
-    });
+    // Post-commit delivery decoupled from database transaction (optionally deferred until Verification step)
+    const delivery = input.deferNotifications
+      ? undefined
+      : await StudentLifecycleEngine.deliverPostCommitNotifications({
+        schoolId,
+        studentId: enrollmentTxResult.studentId,
+        admissionNumber: enrollmentTxResult.admissionNumber,
+        classDisplayName: (enrollmentTxResult as any).classDisplayName,
+        sectionName: (enrollmentTxResult as any).sectionName,
+        parentUserId: enrollmentTxResult.parentUserId,
+        parentCredentials: enrollmentTxResult.parentCredentials,
+        performedByUserId,
+        performedByUserRole,
+        forceSmsFailure: input.forceSmsFailure,
+      });
 
     return {
       success: true,
@@ -862,6 +1357,8 @@ export class StudentLifecycleEngine {
       admissionNumber: enrollmentTxResult.admissionNumber,
       personId: enrollmentTxResult.personId,
       parentUserId: enrollmentTxResult.parentUserId,
+      penStatus: enrollmentTxResult.penStatus,
+      apaarConsentStatus: enrollmentTxResult.apaarConsentStatus,
       studentUserId: (enrollmentTxResult as any).studentUserId || null,
       studentCredentials: (enrollmentTxResult as any).studentCredentials,
       alreadyEnrolled: false,
@@ -869,7 +1366,7 @@ export class StudentLifecycleEngine {
       mandatorySubjectsEnrolledCount: enrollmentTxResult.mandatorySubjectsEnrolledCount,
       capacityWarning: enrollmentTxResult.capacityWarning,
       parentCredentials: enrollmentTxResult.parentCredentials,
-      notificationDelivery: delivery,
+      ...(delivery ? { notificationDelivery: delivery } : {}),
     };
   }
 
@@ -1010,6 +1507,688 @@ export class StudentLifecycleEngine {
       telemetryLogged,
       cacheInvalidated,
       failureReason,
+    };
+  }
+
+  /**
+   * Assembles truthful, live-DB Post-Enrollment Verification data for an admission application.
+   * Never fabricates fee, subject, identity, or notification state.
+   */
+  public static async getEnrollmentSummary(
+    schoolId: string,
+    applicationId: string,
+  ): Promise<{
+    application: {
+      id: string;
+      applicationNumber: string;
+      status: string;
+      gradeAppliedFor: string;
+      academicYearId: string;
+      academicYearLabel: string | null;
+      enrolledAt: string | null;
+      isRteApplicant: boolean;
+      isStaffWard: boolean;
+      isTransferStudent: boolean;
+      isCwsn: boolean;
+      cwsnImpairmentCode: string | null;
+      initialApaarConsentChoice: "UNDECIDED" | "OPTION_A_CONSENT" | "OPTION_B_REFUSED";
+      preferredClassId: string | null;
+      preferredSectionId: string | null;
+    };
+    student: {
+      id: string;
+      admissionNumber: string;
+      studentIdentifier: string | null;
+      fullName: string;
+      dateOfBirth: string;
+      gender: string;
+      category: string;
+      motherTongue: string | null;
+      isCwsn: boolean;
+      cwsnImpairmentCode: string | null;
+      classId: string | null;
+      className: string | null;
+      sectionId: string | null;
+      sectionName: string | null;
+      rollNumber: string | null;
+      rollNumberStatus: string;
+      penNumber: string | null;
+      penStatus: PenStatus;
+      apaarId: string | null;
+      apaarIdStatus: string;
+      apaarConsentStatus: ApaarConsentStatus;
+      aadhaarLast4: string | null;
+    } | null;
+    medicalCwsnRecord: {
+      exists: boolean;
+      summary: string | null;
+      lastUpdatedAt: string | null;
+    };
+    apaarConsentRecord: {
+      id: string;
+      consentChoice: string;
+      signedAt: string;
+      signedDocumentS3Key: string | null;
+      consentingGuardianName: string;
+      recordedAt: string;
+    } | null;
+    fees: {
+      concessions: Array<{
+        id: string;
+        concessionType: string;
+        concessionName: string;
+        discountPercentage: string | null;
+        discountAmount: string | null;
+      }>;
+      invoices: Array<{
+        id: string;
+        invoiceNumber: string;
+        term: string | null;
+        grossAmount: string;
+        discountAmount: string;
+        netAmount: string;
+        paidAmount: string;
+        balanceAmount: string;
+        dueDate: string;
+        status: string;
+      }>;
+    };
+    academics: {
+      subjects: Array<{
+        enrollmentId: string;
+        classSubjectId: string;
+        subjectId: string;
+        subjectCode: string;
+        subjectName: string;
+        isElective: boolean;
+        isElectiveTaken: boolean;
+        enrollmentStatus: string;
+      }>;
+    };
+    parentClaim: {
+      parentUserId: string | null;
+      guardianName: string | null;
+      guardianMobile: string | null;
+      guardianEmail: string | null;
+      userEmail: string | null;
+      claimStatus: "CLAIMED" | "ISSUED" | "EXPIRED" | "UNPROVISIONED";
+      claimTokenExpiresAt: string | null;
+      smsLogs: Array<{
+        id: string;
+        templateId: string | null;
+        status: string;
+        failureReason: string | null;
+        createdAt: string;
+      }>;
+      welcomeNoticeCreated: boolean;
+      parentNotifiedConfirmedAt: string | null;
+      parentNotifiedByEmail: string | null;
+    };
+  } | null> {
+    return withTenant(schoolId, async (tx) => {
+      const application = await tx.query.admissionApplications.findFirst({
+        where: and(
+          eq(admissionApplications.id, applicationId),
+          eq(admissionApplications.schoolId, schoolId),
+        ),
+      });
+      if (!application) return null;
+
+      const yearRow = await tx.query.academicYears.findFirst({
+        where: and(
+          eq(academicYears.id, application.academicYearId),
+          eq(academicYears.schoolId, schoolId),
+        ),
+        columns: { id: true, label: true },
+      });
+
+      const appSummary = {
+        id: application.id,
+        applicationNumber: application.applicationNumber,
+        status: application.status,
+        gradeAppliedFor: application.gradeAppliedFor,
+        academicYearId: application.academicYearId,
+        academicYearLabel: yearRow?.label ?? null,
+        enrolledAt: application.enrolledAt
+          ? new Date(application.enrolledAt).toISOString()
+          : null,
+        isRteApplicant: Boolean(application.isRteApplicant),
+        isStaffWard: Boolean(application.isStaffWard),
+        isTransferStudent: Boolean(application.isTransferStudent),
+        isCwsn: Boolean(application.isCwsn),
+        cwsnImpairmentCode: application.cwsnImpairmentCode ?? null,
+        initialApaarConsentChoice:
+          (application.initialApaarConsentChoice as
+            | "UNDECIDED"
+            | "OPTION_A_CONSENT"
+            | "OPTION_B_REFUSED") ?? "UNDECIDED",
+        preferredClassId: application.preferredClassId ?? null,
+        preferredSectionId: application.preferredSectionId ?? null,
+      };
+
+      const enrolledStudent = application.enrolledStudentId
+        ? await tx.query.students.findFirst({
+          where: and(
+            eq(students.id, application.enrolledStudentId),
+            eq(students.schoolId, schoolId),
+          ),
+        })
+        : null;
+
+      if (!enrolledStudent) {
+        const fallbackName =
+          decryptData(application.applicantNameEncrypted) || "Applicant";
+        const fallbackFather = decryptData(application.fatherNameEncrypted);
+        const fallbackMother = decryptData(application.motherNameEncrypted);
+        const fallbackGuardian = decryptData(application.guardianNameEncrypted);
+        const fallbackMobile = decryptData(
+          application.primaryContactMobileEncrypted,
+        );
+        const fallbackEmail = decryptData(
+          application.primaryContactEmailEncrypted,
+        );
+        return {
+          application: appSummary,
+          student: null,
+          medicalCwsnRecord: {
+            exists: false,
+            summary: null,
+            lastUpdatedAt: null,
+          },
+          apaarConsentRecord: null,
+          fees: { concessions: [], invoices: [] },
+          academics: { subjects: [] },
+          parentClaim: {
+            parentUserId: null,
+            guardianName:
+              fallbackFather || fallbackMother || fallbackGuardian || fallbackName,
+            guardianMobile: fallbackMobile,
+            guardianEmail: fallbackEmail,
+            userEmail: null,
+            claimStatus: "UNPROVISIONED",
+            claimTokenExpiresAt: null,
+            smsLogs: [],
+            welcomeNoticeCreated: false,
+            parentNotifiedConfirmedAt: null,
+            parentNotifiedByEmail: null,
+          },
+        };
+      }
+
+      const [
+        clsRow,
+        secRow,
+        medicalRow,
+        latestApaarRow,
+        concessionsRows,
+        invoiceRows,
+        subjectRows,
+        familyRows,
+        parentUserRow,
+        latestResetToken,
+        parentSmsRows,
+        parentNotices,
+        notificationAudits,
+      ] = await Promise.all([
+        enrolledStudent.currentClassId
+          ? tx.query.classes.findFirst({
+            where: and(
+              eq(classes.id, enrolledStudent.currentClassId),
+              eq(classes.schoolId, schoolId),
+            ),
+            columns: { id: true, displayName: true },
+          })
+          : Promise.resolve(null),
+        enrolledStudent.currentSectionId
+          ? tx.query.sections.findFirst({
+            where: and(
+              eq(sections.id, enrolledStudent.currentSectionId),
+              eq(sections.schoolId, schoolId),
+            ),
+            columns: { id: true, name: true },
+          })
+          : Promise.resolve(null),
+        tx.query.studentMedicalRecords.findFirst({
+          where: and(
+            eq(studentMedicalRecords.studentId, enrolledStudent.id),
+            eq(studentMedicalRecords.schoolId, schoolId),
+          ),
+        }),
+        tx.query.apaarConsentRecords.findFirst({
+          where: and(
+            eq(apaarConsentRecords.studentId, enrolledStudent.id),
+            eq(apaarConsentRecords.schoolId, schoolId),
+          ),
+          orderBy: [
+            desc(apaarConsentRecords.createdAt),
+            desc(apaarConsentRecords.id),
+          ],
+        }),
+        tx.query.feeConcessions.findMany({
+          where: and(
+            eq(feeConcessions.studentId, enrolledStudent.id),
+            eq(feeConcessions.schoolId, schoolId),
+            eq(feeConcessions.isActive, true),
+          ),
+        }),
+        tx.query.feeInvoices.findMany({
+          where: and(
+            eq(feeInvoices.studentId, enrolledStudent.id),
+            eq(feeInvoices.schoolId, schoolId),
+          ),
+          orderBy: [asc(feeInvoices.dueDate)],
+        }),
+        tx
+          .select({
+            enrollmentId: studentSubjectEnrollments.id,
+            classSubjectId: studentSubjectEnrollments.classSubjectId,
+            subjectId: classSubjects.subjectId,
+            subjectCode: subjects.code,
+            subjectName: subjects.name,
+            isElective: classSubjects.isElective,
+            isElectiveTaken: studentSubjectEnrollments.isElectiveTaken,
+            enrollmentStatus: studentSubjectEnrollments.enrollmentStatus,
+          })
+          .from(studentSubjectEnrollments)
+          .innerJoin(
+            classSubjects,
+            eq(studentSubjectEnrollments.classSubjectId, classSubjects.id),
+          )
+          .innerJoin(subjects, eq(classSubjects.subjectId, subjects.id))
+          .where(
+            and(
+              eq(studentSubjectEnrollments.studentId, enrolledStudent.id),
+              eq(studentSubjectEnrollments.schoolId, schoolId),
+            ),
+          )
+          .orderBy(asc(subjects.name)),
+        tx.query.studentFamilyMembers.findMany({
+          where: and(
+            eq(studentFamilyMembers.studentId, enrolledStudent.id),
+            eq(studentFamilyMembers.schoolId, schoolId),
+          ),
+        }),
+        enrolledStudent.primaryParentUserId
+          ? tx.query.users.findFirst({
+            where: and(
+              eq(users.id, enrolledStudent.primaryParentUserId),
+              eq(users.schoolId, schoolId),
+            ),
+            columns: {
+              id: true,
+              email: true,
+              mustChangePassword: true,
+            },
+          })
+          : Promise.resolve(null),
+        enrolledStudent.primaryParentUserId
+          ? tx.query.passwordResetTokens.findFirst({
+            where: eq(
+              passwordResetTokens.userId,
+              enrolledStudent.primaryParentUserId,
+            ),
+            orderBy: [desc(passwordResetTokens.createdAt)],
+          })
+          : Promise.resolve(null),
+        enrolledStudent.primaryParentUserId
+          ? tx.query.smsLogs.findMany({
+            where: and(
+              eq(smsLogs.schoolId, schoolId),
+              eq(smsLogs.recipientUserId, enrolledStudent.primaryParentUserId),
+            ),
+            orderBy: [desc(smsLogs.createdAt)],
+            limit: 5,
+          })
+          : Promise.resolve([]),
+        tx.query.notices.findMany({
+          where: and(
+            eq(notices.schoolId, schoolId),
+            eq(notices.audienceType, "PARENTS"),
+          ),
+          orderBy: [desc(notices.createdAt)],
+          limit: 50,
+        }),
+        tx.query.auditLogs.findMany({
+          where: and(
+            eq(auditLogs.schoolId, schoolId),
+            eq(auditLogs.tableName, "admission_applications"),
+            eq(auditLogs.recordId, application.id),
+            eq(auditLogs.purposeId, "parent_enrollment_notification"),
+          ),
+          orderBy: [desc(auditLogs.createdAt)],
+          limit: 1,
+        }),
+      ]);
+
+      const first = decryptData(enrolledStudent.firstNameEncrypted) || "";
+      const last = decryptData(enrolledStudent.lastNameEncrypted) || "";
+      const fullName = `${first} ${last}`.trim() || "Student";
+
+      const primaryFamily =
+        familyRows.find((f) => f.isPrimaryContact) || familyRows[0] || null;
+      const guardianName = primaryFamily
+        ? decryptData(primaryFamily.nameEncrypted)
+        : null;
+      const guardianMobile = primaryFamily?.mobileEncrypted
+        ? decryptData(primaryFamily.mobileEncrypted)
+        : null;
+      const guardianEmail = primaryFamily?.emailEncrypted
+        ? decryptData(primaryFamily.emailEncrypted)
+        : null;
+
+      let claimStatus: "CLAIMED" | "ISSUED" | "EXPIRED" | "UNPROVISIONED" =
+        "UNPROVISIONED";
+      if (enrolledStudent.primaryParentUserId) {
+        const now = new Date();
+        if (parentUserRow && parentUserRow.mustChangePassword === false) {
+          claimStatus = "CLAIMED";
+        } else if (latestResetToken?.usedAt) {
+          claimStatus = "CLAIMED";
+        } else if (
+          latestResetToken?.expiresAt &&
+          now > new Date(latestResetToken.expiresAt)
+        ) {
+          claimStatus = "EXPIRED";
+        } else {
+          claimStatus = "ISSUED";
+        }
+      }
+
+      const welcomeNoticeCreated = parentNotices.some(
+        (n) =>
+          (n.audienceFilter as Record<string, unknown> | null)?.studentId ===
+          enrolledStudent.id,
+      );
+
+      let medicalSummary: string | null = null;
+      let decryptedCwsnCode: string | null = null;
+      if (medicalRow?.disabilitiesEncrypted) {
+        medicalSummary = decryptData(medicalRow.disabilitiesEncrypted);
+        if (medicalSummary) {
+          try {
+            const parsedMedical = JSON.parse(medicalSummary);
+            if (typeof parsedMedical?.cwsnImpairmentCode === "string") {
+              decryptedCwsnCode = parsedMedical.cwsnImpairmentCode;
+            }
+          } catch { }
+        }
+      }
+
+      const latestConfirmAudit = notificationAudits[0] ?? null;
+
+      return {
+        application: appSummary,
+        student: {
+          id: enrolledStudent.id,
+          admissionNumber: enrolledStudent.admissionNumber,
+          studentIdentifier: enrolledStudent.studentIdentifier ?? null,
+          fullName,
+          dateOfBirth: new Date(enrolledStudent.dateOfBirth)
+            .toISOString()
+            .slice(0, 10),
+          gender: enrolledStudent.gender,
+          category: enrolledStudent.category,
+          motherTongue: enrolledStudent.motherTongue ?? null,
+          isCwsn: Boolean(enrolledStudent.isCwsn),
+          cwsnImpairmentCode: decryptedCwsnCode,
+          classId: enrolledStudent.currentClassId ?? null,
+          className: clsRow?.displayName ?? null,
+          sectionId: enrolledStudent.currentSectionId ?? null,
+          sectionName: secRow?.name ?? null,
+          rollNumber: enrolledStudent.rollNumber ?? null,
+          rollNumberStatus: enrolledStudent.rollNumberStatus,
+          penNumber: enrolledStudent.penNumber ?? null,
+          penStatus: enrolledStudent.penStatus,
+          apaarId: enrolledStudent.apaarId ?? null,
+          apaarIdStatus: enrolledStudent.apaarIdStatus,
+          apaarConsentStatus: enrolledStudent.apaarConsentStatus,
+          aadhaarLast4: enrolledStudent.aadhaarLast4 ?? null,
+        },
+        medicalCwsnRecord: {
+          exists: Boolean(medicalRow && !medicalRow.deletedAt),
+          summary: medicalSummary,
+          lastUpdatedAt: medicalRow?.updatedAt
+            ? new Date(medicalRow.updatedAt).toISOString()
+            : null,
+        },
+        apaarConsentRecord: latestApaarRow
+          ? {
+            id: latestApaarRow.id,
+            consentChoice: latestApaarRow.consentChoice,
+            signedAt: String(latestApaarRow.signedAt),
+            signedDocumentS3Key: latestApaarRow.signedDocumentS3Key ?? null,
+            consentingGuardianName: latestApaarRow.consentingGuardianName,
+            recordedAt: new Date(latestApaarRow.createdAt).toISOString(),
+          }
+          : null,
+        fees: {
+          concessions: concessionsRows.map((c) => ({
+            id: c.id,
+            concessionType: c.concessionType,
+            concessionName: c.concessionName,
+            discountPercentage: c.discountPercentage ?? null,
+            discountAmount: c.discountAmount ?? null,
+          })),
+          invoices: invoiceRows.map((inv) => ({
+            id: inv.id,
+            invoiceNumber: inv.invoiceNumber,
+            term: inv.term ?? null,
+            grossAmount: String(inv.grossAmount),
+            discountAmount: String(inv.discountAmount),
+            netAmount: String(inv.netAmount),
+            paidAmount: String(inv.paidAmount),
+            balanceAmount: String(inv.balanceAmount),
+            dueDate: new Date(inv.dueDate).toISOString().slice(0, 10),
+            status: inv.status,
+          })),
+        },
+        academics: {
+          subjects: subjectRows.map((sub) => ({
+            enrollmentId: sub.enrollmentId,
+            classSubjectId: sub.classSubjectId,
+            subjectId: sub.subjectId,
+            subjectCode: sub.subjectCode,
+            subjectName: sub.subjectName,
+            isElective: Boolean(sub.isElective),
+            isElectiveTaken: Boolean(sub.isElectiveTaken),
+            enrollmentStatus: sub.enrollmentStatus,
+          })),
+        },
+        parentClaim: {
+          parentUserId: enrolledStudent.primaryParentUserId ?? null,
+          guardianName,
+          guardianMobile,
+          guardianEmail,
+          userEmail: parentUserRow?.email ?? null,
+          claimStatus,
+          claimTokenExpiresAt: latestResetToken?.expiresAt
+            ? new Date(latestResetToken.expiresAt).toISOString()
+            : null,
+          smsLogs: parentSmsRows.map((s) => ({
+            id: s.id,
+            templateId: s.templateId ?? null,
+            status: s.status,
+            failureReason: s.failureReason ?? null,
+            createdAt: new Date(s.createdAt).toISOString(),
+          })),
+          welcomeNoticeCreated,
+          parentNotifiedConfirmedAt: latestConfirmAudit?.createdAt
+            ? new Date(latestConfirmAudit.createdAt).toISOString()
+            : null,
+          parentNotifiedByEmail: latestConfirmAudit?.userEmail ?? null,
+        },
+      };
+    });
+  }
+
+  /**
+   * Explicitly dispatches / confirms Parent Enrollment Notification from the
+   * Post-Enrollment Verification console and records forensic audit + domain event.
+   */
+  public static async confirmParentNotification(
+    schoolId: string,
+    applicationId: string,
+    actor: { userId: string; email: string; role: string },
+    auditCtx?: { ipAddress?: string | undefined; userAgent?: string | undefined },
+  ): Promise<{
+    success: true;
+    confirmedAt: string;
+    notificationDelivery: {
+      smsQueued: boolean;
+      noticeCreated: boolean;
+      telemetryLogged: boolean;
+      cacheInvalidated: boolean;
+      failureReason?: string | undefined;
+    };
+  }> {
+    const context = await withTenant(schoolId, async (tx) => {
+      const application = await tx.query.admissionApplications.findFirst({
+        where: and(
+          eq(admissionApplications.id, applicationId),
+          eq(admissionApplications.schoolId, schoolId),
+        ),
+      });
+      if (!application || !application.enrolledStudentId) {
+        throw new Error(
+          `Enrolled admission application '${applicationId}' not found for school '${schoolId}'`,
+        );
+      }
+
+      const student = await tx.query.students.findFirst({
+        where: and(
+          eq(students.id, application.enrolledStudentId),
+          eq(students.schoolId, schoolId),
+        ),
+      });
+      if (!student) {
+        throw new Error(
+          `Enrolled student '${application.enrolledStudentId}' not found`,
+        );
+      }
+
+      const [clsRow, secRow, familyRows, parentUserRow] = await Promise.all([
+        student.currentClassId
+          ? tx.query.classes.findFirst({
+            where: and(
+              eq(classes.id, student.currentClassId),
+              eq(classes.schoolId, schoolId),
+            ),
+            columns: { displayName: true },
+          })
+          : Promise.resolve(null),
+        student.currentSectionId
+          ? tx.query.sections.findFirst({
+            where: and(
+              eq(sections.id, student.currentSectionId),
+              eq(sections.schoolId, schoolId),
+            ),
+            columns: { name: true },
+          })
+          : Promise.resolve(null),
+        tx.query.studentFamilyMembers.findMany({
+          where: and(
+            eq(studentFamilyMembers.studentId, student.id),
+            eq(studentFamilyMembers.schoolId, schoolId),
+          ),
+        }),
+        student.primaryParentUserId
+          ? tx.query.users.findFirst({
+            where: and(
+              eq(users.id, student.primaryParentUserId),
+              eq(users.schoolId, schoolId),
+            ),
+            columns: { id: true, email: true, mustChangePassword: true },
+          })
+          : Promise.resolve(null),
+      ]);
+
+      const primaryFamily =
+        familyRows.find((f) => f.isPrimaryContact) || familyRows[0] || null;
+      const guardianMobile = primaryFamily?.mobileEncrypted
+        ? decryptData(primaryFamily.mobileEncrypted)
+        : decryptData(application.primaryContactMobileEncrypted);
+
+      return {
+        applicationId: application.id,
+        studentId: student.id,
+        admissionNumber: student.admissionNumber,
+        classDisplayName: clsRow?.displayName ?? application.gradeAppliedFor,
+        sectionName: secRow?.name ?? "A",
+        parentUserId: student.primaryParentUserId ?? null,
+        parentEmail: parentUserRow?.email ?? "",
+        guardianMobile: guardianMobile ?? undefined,
+      };
+    });
+
+    const delivery = await StudentLifecycleEngine.deliverPostCommitNotifications({
+      schoolId,
+      studentId: context.studentId,
+      admissionNumber: context.admissionNumber,
+      classDisplayName: context.classDisplayName,
+      sectionName: context.sectionName,
+      parentUserId: context.parentUserId,
+      parentCredentials: context.parentUserId
+        ? {
+          email: context.parentEmail,
+          claimToken: "",
+          claimUrl: "",
+          mustChangePassword: true,
+          mobile: context.guardianMobile,
+        }
+        : undefined,
+      performedByUserId: actor.userId,
+      performedByUserRole: actor.role,
+    });
+
+    const confirmedAt = new Date();
+    const cleanIp =
+      auditCtx?.ipAddress &&
+        auditCtx.ipAddress !== "127.0.0.1" &&
+        auditCtx.ipAddress !== "::1"
+        ? auditCtx.ipAddress
+        : "0.0.0.0";
+
+    await withTenant(schoolId, async (tx) => {
+      await tx.insert(auditLogs).values({
+        schoolId,
+        userId: actor.userId,
+        userEmail: actor.email || "system@schoolmitra.internal",
+        userRole: actor.role,
+        action: "WRITE",
+        tableName: "admission_applications",
+        recordId: context.applicationId,
+        purposeId: "parent_enrollment_notification",
+        ipAddress: cleanIp,
+        userAgent: auditCtx?.userAgent || "EnrollmentVerificationConsole",
+        metadata: {
+          studentId: context.studentId,
+          admissionNumber: context.admissionNumber,
+          parentUserId: context.parentUserId,
+          smsQueued: delivery.smsQueued,
+          noticeCreated: delivery.noticeCreated,
+        },
+        createdAt: confirmedAt,
+      });
+
+      await tx.insert(domainEvents).values({
+        schoolId,
+        aggregateId: context.applicationId,
+        eventType: "ParentEnrollmentNotificationConfirmedEvent",
+        payload: {
+          applicationId: context.applicationId,
+          studentId: context.studentId,
+          parentUserId: context.parentUserId,
+          smsQueued: delivery.smsQueued,
+          noticeCreated: delivery.noticeCreated,
+        },
+        status: "PENDING",
+      });
+    });
+
+    return {
+      success: true,
+      confirmedAt: confirmedAt.toISOString(),
+      notificationDelivery: delivery,
     };
   }
 
@@ -1215,26 +2394,68 @@ export class StudentLifecycleEngine {
         throw new Error("Failed to insert canonical person record for imported student");
       }
 
+      // 6b. Concurrency-safe PROVISIONAL roll assignment (max + 1) & transfer carryover validation
+      const rollLockKey = `${schoolId}:${activeYearId}:${data.classId}:${data.sectionId}`;
+      await executor.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${rollLockKey}))`);
+      const maxRollResult = await executor.execute(sql`
+        SELECT COALESCE(MAX(CAST(roll_number AS INTEGER)), 0) AS max_roll
+        FROM students
+        WHERE school_id = ${schoolId}
+          AND academic_year_id = ${activeYearId}
+          AND current_class_id = ${data.classId}
+          AND current_section_id = ${data.sectionId}
+          AND roll_number ~ '^[0-9]+$'
+      `);
+      const maxRoll = Number((maxRollResult.rows?.[0] as any)?.max_roll ?? 0);
+      const nextImportRoll = String(maxRoll + 1);
+
+      const importedPen = data.penNumber?.trim() || null;
+      const importedApaar = data.apaarId?.trim() || null;
+      if (importedPen && !PEN_NUMBER_REGEX.test(importedPen)) {
+        throw new Error("Invalid UDISE+ PEN format (must be 11 numeric digits).");
+      }
+      if (importedApaar && !APAAR_ID_REGEX.test(importedApaar)) {
+        throw new Error("Invalid APAAR ID format (must be 12 numeric digits).");
+      }
+
+      const importedPenStatus = resolveInitialPenStatus(importedPen, targetClass.gradeLevel);
+
       // 7. Provision Student Profile Record
-      const [newStudent] = await executor
-        .insert(students)
-        .values({
-          schoolId,
-          academicYearId: activeYearId,
-          admissionNumber: admNumber,
-          firstNameEncrypted: encryptData(firstName),
-          lastNameEncrypted: encryptData(effectiveLastName),
-          firstNameSearchHash: firstNameHash,
-          lastNameSearchHash: lastNameHash,
-          dateOfBirth: parsedDob,
-          gender,
-          category,
-          currentClassId: data.classId,
-          currentSectionId: data.sectionId,
-          admissionDate: new Date(),
-          isActive: true,
-        })
-        .returning({ id: students.id });
+      let newStudent: { id: string } | undefined;
+      try {
+        const insertedStudents = await executor
+          .insert(students)
+          .values({
+            schoolId,
+            academicYearId: activeYearId,
+            admissionNumber: admNumber,
+            firstNameEncrypted: encryptData(firstName),
+            lastNameEncrypted: encryptData(effectiveLastName),
+            firstNameSearchHash: firstNameHash,
+            lastNameSearchHash: lastNameHash,
+            dateOfBirth: parsedDob,
+            gender,
+            category,
+            penNumber: importedPen,
+            penStatus: importedPenStatus,
+            apaarId: importedApaar,
+            apaarIdStatus: importedApaar ? "GENERATED" : "NOT_REQUESTED",
+            apaarVerifiedById: importedApaar ? performedByUserId : null,
+            currentClassId: data.classId,
+            currentSectionId: data.sectionId,
+            rollNumber: nextImportRoll,
+            rollNumberStatus: "PROVISIONAL",
+            admissionDate: new Date(),
+            isActive: true,
+          })
+          .returning({ id: students.id });
+        newStudent = insertedStudents[0];
+      } catch (insertErr) {
+        if (isPenUniqueViolation(insertErr)) {
+          throw new Error(PEN_EXISTS_MESSAGE);
+        }
+        throw insertErr;
+      }
 
       if (!newStudent) {
         throw new Error("Failed to insert student profile record for imported student");
@@ -1247,6 +2468,7 @@ export class StudentLifecycleEngine {
         academicYearId: activeYearId,
         classId: data.classId,
         sectionId: data.sectionId,
+        rollNumber: nextImportRoll,
         promotionStatus: "ENROLLED",
         createdAt: new Date(),
         updatedAt: new Date(),

@@ -1,7 +1,10 @@
+import React from "react";
+import { renderToBuffer } from "@react-pdf/renderer";
 import { db } from "@/db";
 import {
   reportCards,
   reportCardJobs,
+  hallTicketJobs,
   markEntries,
   students,
   gradeRules,
@@ -9,7 +12,7 @@ import {
   schools,
   classes,
 } from "@/db/schema";
-import { eq, and, sql, lt, inArray } from "drizzle-orm";
+import { eq, and, sql, lt, inArray, isNull } from "drizzle-orm";
 import {
   calculateGrade,
   aggregateSubjectGrades,
@@ -22,6 +25,12 @@ import { uploadBufferToS3, getPresignedDownloadUrl } from "./storage";
 import { withTenant } from "./tenant";
 import { workerLogger } from "./logger";
 import { notifyBulkJobCompleted } from "./examNotifications";
+import {
+  evaluateHallTicketEligibilityBatch,
+  ELIGIBILITY_BATCH_CHUNK_SIZE,
+} from "./hallTicketEligibility";
+import { assembleHallTicketPdfDataBatch } from "./hallTicketPdfData";
+import { HallTicketPDF } from "./pdf/HallTicketPDF";
 
 export const REPORT_CARD_CHUNK_SIZE = 50;
 
@@ -367,6 +376,180 @@ export async function executeBulkReportCardRun(
 }
 
 /**
+ * Shared stuck-job detector & recovery helper across bulk PDF/ZIP job tables.
+ */
+async function recoverStuckBulkJobsForTable(params: {
+  table: typeof reportCardJobs | typeof hallTicketJobs;
+  schoolId?: string | undefined;
+  timeoutMinutes?: number | undefined;
+}): Promise<number> {
+  const { table, schoolId, timeoutMinutes = 15 } = params;
+  const cutoffDate = new Date(Date.now() - timeoutMinutes * 60 * 1000);
+
+  const runRecovery = async (client: any) => {
+    const filter = schoolId
+      ? and(
+          eq(table.status, "PROCESSING"),
+          eq(table.schoolId, schoolId),
+          lt(table.updatedAt, cutoffDate),
+        )
+      : and(
+          eq(table.status, "PROCESSING"),
+          lt(table.updatedAt, cutoffDate),
+        );
+
+    const stuckJobs = await client
+      .select({ id: table.id, errorLog: table.errorLog })
+      .from(table)
+      .where(filter);
+
+    for (const job of stuckJobs) {
+      const previousLog = (job.errorLog as Record<string, unknown>) || {};
+      await client
+        .update(table)
+        .set({
+          status: "FAILED",
+          errorLog: {
+            ...previousLog,
+            recoveredAt: new Date().toISOString(),
+            timeoutReason: `Worker timeout: job stuck in PROCESSING beyond ${timeoutMinutes} minutes.`,
+          },
+          updatedAt: new Date(),
+        })
+        .where(eq(table.id, job.id));
+    }
+
+    return stuckJobs.length;
+  };
+
+  if (schoolId) {
+    return await withTenant(schoolId, runRecovery);
+  }
+  return await runRecovery(db);
+}
+
+/**
+ * Shared chunked execution & ZIP upload loop for bulk student PDF generation jobs.
+ */
+async function executeChunkedStudentZipLoop<TStudent extends { id: string }>(params: {
+  candidateStudents: TStudent[];
+  chunkSize: number;
+  processChunk: (
+    chunk: TStudent[],
+    ctx: { peakRssMb: number; processedCount: number; failedCount: number },
+  ) => Promise<{
+    chunkProcessed: number;
+    chunkFailed: FailedStudentDetail[];
+    chunkZipEntries: ZipFileEntry[];
+  }>;
+  onChunkProgress: (state: {
+    processedCount: number;
+    failedCount: number;
+    peakRssMb: number;
+  }) => Promise<void>;
+  zipKey: string;
+}): Promise<{
+  processedCount: number;
+  failedCount: number;
+  failedStudents: FailedStudentDetail[];
+  zipEntriesCount: number;
+  zipSizeBytes: number;
+  peakRssMb: number;
+  uploadedZipKey: string;
+}> {
+  const { candidateStudents, chunkSize, processChunk, onChunkProgress, zipKey } = params;
+  let processedCount = 0;
+  let failedCount = 0;
+  const failedStudents: FailedStudentDetail[] = [];
+  const allZipEntries: ZipFileEntry[] = [];
+  let peakRssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+
+  for (let i = 0; i < candidateStudents.length; i += chunkSize) {
+    const chunk = candidateStudents.slice(i, i + chunkSize);
+    const { chunkProcessed, chunkFailed, chunkZipEntries } = await processChunk(chunk, {
+      peakRssMb,
+      processedCount,
+      failedCount,
+    });
+
+    processedCount += chunkProcessed;
+    if (chunkFailed.length > 0) {
+      failedCount += chunkFailed.length;
+      failedStudents.push(...chunkFailed);
+    }
+    if (chunkZipEntries.length > 0) {
+      allZipEntries.push(...chunkZipEntries);
+    }
+
+    const currentRssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+    if (currentRssMb > peakRssMb) peakRssMb = currentRssMb;
+
+    await onChunkProgress({ processedCount, failedCount, peakRssMb });
+  }
+
+  let zipSizeBytes = 0;
+  if (allZipEntries.length > 0) {
+    const zipBuffer = buildZipArchive(allZipEntries);
+    zipSizeBytes = zipBuffer.length;
+    await uploadBufferToS3(zipKey, zipBuffer, "application/zip");
+  }
+
+  return {
+    processedCount,
+    failedCount,
+    failedStudents,
+    zipEntriesCount: allZipEntries.length,
+    zipSizeBytes,
+    peakRssMb,
+    uploadedZipKey: zipKey,
+  };
+}
+
+/**
+ * Shared 1-hour presigned ZIP URL resolver for both report card and hall ticket jobs.
+ */
+async function resolvePresignedBulkZipUrl(params: {
+  table: typeof reportCardJobs | typeof hallTicketJobs;
+  jobId: string;
+  schoolId: string;
+  expiresIn: number;
+  defaultPrefix: string;
+  label: string;
+}): Promise<string> {
+  return await withTenant(params.schoolId, async (tx) => {
+    const [job] = await tx
+      .select({
+        status: params.table.status,
+        errorLog: params.table.errorLog,
+      })
+      .from(params.table)
+      .where(
+        and(
+          eq(params.table.id, params.jobId),
+          eq(params.table.schoolId, params.schoolId),
+        ),
+      )
+      .limit(1);
+
+    if (!job) {
+      throw new Error(`${params.label} job ${params.jobId} not found.`);
+    }
+    if (job.status !== "DONE") {
+      throw new Error(
+        `Job ${params.jobId} is not complete (current status: ${job.status}).`,
+      );
+    }
+
+    const errorLog = (job.errorLog as Record<string, unknown> | null) || {};
+    const zipS3Key =
+      (typeof errorLog.zipS3Key === "string" && errorLog.zipS3Key) ||
+      `${params.schoolId}/${params.defaultPrefix}/bulk_${params.jobId}.zip`;
+
+    return await getPresignedDownloadUrl(zipS3Key, params.expiresIn);
+  });
+}
+
+/**
  * Detects jobs stuck in PROCESSING state due to worker restarts or crashes,
  * and safely transitions them to FAILED so they can be requeued.
  */
@@ -374,41 +557,11 @@ export async function detectAndRecoverStuckJobs(options: {
   schoolId?: string;
   timeoutMinutes?: number;
 }): Promise<number> {
-  const { schoolId, timeoutMinutes = 15 } = options;
-  const cutoffDate = new Date(Date.now() - timeoutMinutes * 60 * 1000);
-
-  const filter = schoolId
-    ? and(
-        eq(reportCardJobs.status, "PROCESSING"),
-        eq(reportCardJobs.schoolId, schoolId),
-        lt(reportCardJobs.updatedAt, cutoffDate),
-      )
-    : and(
-        eq(reportCardJobs.status, "PROCESSING"),
-        lt(reportCardJobs.updatedAt, cutoffDate),
-      );
-
-  const stuckJobs = await db.query.reportCardJobs.findMany({
-    where: filter,
+  return await recoverStuckBulkJobsForTable({
+    table: reportCardJobs,
+    schoolId: options.schoolId,
+    timeoutMinutes: options.timeoutMinutes,
   });
-
-  for (const job of stuckJobs) {
-    const previousLog = (job.errorLog as Record<string, unknown>) || {};
-    await db
-      .update(reportCardJobs)
-      .set({
-        status: "FAILED",
-        errorLog: {
-          ...previousLog,
-          recoveredAt: new Date().toISOString(),
-          timeoutReason: `Worker timeout: job stuck in PROCESSING beyond ${timeoutMinutes} minutes.`,
-        },
-        updatedAt: new Date(),
-      })
-      .where(eq(reportCardJobs.id, job.id));
-  }
-
-  return stuckJobs.length;
 }
 
 /**
@@ -453,20 +606,321 @@ export async function getJobPresignedZipUrl(
   schoolId: string,
   expiresIn = 3600,
 ): Promise<string> {
-  const job = await db.query.reportCardJobs.findFirst({
-    where: and(eq(reportCardJobs.id, jobId), eq(reportCardJobs.schoolId, schoolId)),
+  return await resolvePresignedBulkZipUrl({
+    table: reportCardJobs,
+    jobId,
+    schoolId,
+    expiresIn,
+    defaultPrefix: "reports",
+    label: "Report card",
+  });
+}
+
+// ─── WP4: Bulk Hall Ticket Generation Engine ──────────────────────────────────
+
+export async function executeBulkHallTicketRun(
+  options: BulkRunOptions & { asOfDate?: string | undefined },
+): Promise<BulkRunResult> {
+  const startTime = Date.now();
+  const {
+    jobId,
+    schoolId,
+    examId,
+    classId,
+    studentIds,
+    chunkSize = ELIGIBILITY_BATCH_CHUNK_SIZE,
+    mockPdfContent = false,
+    asOfDate,
+  } = options;
+
+  return await withTenant(schoolId, async (scopedDb) => {
+    await scopedDb
+      .update(hallTicketJobs)
+      .set({
+        status: "PROCESSING",
+        startedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(hallTicketJobs.id, jobId), eq(hallTicketJobs.schoolId, schoolId)),
+      );
+
+    const exam = await scopedDb.query.exams.findFirst({
+      where: and(
+        eq(exams.id, examId),
+        eq(exams.schoolId, schoolId),
+        isNull(exams.deletedAt),
+      ),
+    });
+    if (!exam) {
+      await scopedDb
+        .update(hallTicketJobs)
+        .set({
+          status: "FAILED",
+          errorLog: { fatalError: `Exam ${examId} not found in school ${schoolId}` },
+          updatedAt: new Date(),
+        })
+        .where(eq(hallTicketJobs.id, jobId));
+      throw new Error(`Exam ${examId} not found in school ${schoolId}`);
+    }
+
+    const candidateStudents =
+      studentIds && studentIds.length > 0
+        ? await scopedDb.query.students.findMany({
+            where: and(
+              eq(students.schoolId, schoolId),
+              inArray(students.id, studentIds),
+              eq(students.isActive, true),
+              isNull(students.deletedAt),
+            ),
+            columns: { id: true, admissionNumber: true },
+          })
+        : await scopedDb.query.students.findMany({
+            where: and(
+              eq(students.schoolId, schoolId),
+              eq(students.currentClassId, classId),
+              eq(students.isActive, true),
+              isNull(students.deletedAt),
+            ),
+            columns: { id: true, admissionNumber: true },
+          });
+
+    const totalStudents = candidateStudents.length;
+    await scopedDb
+      .update(hallTicketJobs)
+      .set({ totalStudents, updatedAt: new Date() })
+      .where(eq(hallTicketJobs.id, jobId));
+
+    const zipS3Key = `${schoolId}/hall-tickets/bulk_${jobId}.zip`;
+
+    const loopRes = await executeChunkedStudentZipLoop({
+      candidateStudents,
+      chunkSize,
+      zipKey: zipS3Key,
+      processChunk: async (chunk) => {
+        const chunkIds = chunk.map((s) => s.id);
+        const eligibilityMap = await evaluateHallTicketEligibilityBatch(
+          schoolId,
+          examId,
+          chunkIds,
+          { persistHolds: false, asOfDate, tx: scopedDb },
+        );
+
+        const eligibleIds = chunkIds.filter(
+          (id) => eligibilityMap.get(id)?.eligible === true,
+        );
+        const pdfDataMap = await assembleHallTicketPdfDataBatch({
+          schoolId,
+          examId,
+          studentIds: eligibleIds,
+          eligibilityByStudent: eligibilityMap,
+          tx: scopedDb,
+        });
+
+        let chunkProcessed = 0;
+        const chunkFailed: FailedStudentDetail[] = [];
+        const chunkZipEntries: ZipFileEntry[] = [];
+
+        for (const stu of chunk) {
+          try {
+            const elig = eligibilityMap.get(stu.id);
+            if (!elig) {
+              chunkFailed.push({
+                studentId: stu.id,
+                admissionNumber: stu.admissionNumber,
+                reason: "STUDENT_NOT_FOUND",
+                failedAt: new Date().toISOString(),
+              });
+              continue;
+            }
+            if (!elig.eligible) {
+              chunkFailed.push({
+                studentId: stu.id,
+                admissionNumber: stu.admissionNumber,
+                reason: elig.blockedReasons.join("; ") || "ELIGIBILITY_BLOCKED",
+                failedAt: new Date().toISOString(),
+              });
+              continue;
+            }
+
+            const pdfEntry = pdfDataMap.get(stu.id);
+            if (!pdfEntry || !pdfEntry.ok) {
+              chunkFailed.push({
+                studentId: stu.id,
+                admissionNumber: stu.admissionNumber,
+                reason: pdfEntry?.message || "SEATING_NOT_PUBLISHED",
+                failedAt: new Date().toISOString(),
+              });
+              continue;
+            }
+
+            const safeAdm = (stu.admissionNumber || stu.id).replace(
+              /[^a-zA-Z0-9_-]/g,
+              "",
+            );
+            const pdfBuffer = mockPdfContent
+              ? Buffer.from(
+                  `MOCK_HALL_TICKET:${safeAdm}:${pdfEntry.data.papers.map((p) => p.seatNumber).join(",")}`,
+                  "utf8",
+                )
+              : Buffer.from(
+                  await renderToBuffer(
+                    React.createElement(HallTicketPDF, {
+                      data: pdfEntry.data,
+                    }) as unknown as React.ReactElement<any>,
+                  ),
+                );
+
+            chunkZipEntries.push({
+              name: `HallTicket_${safeAdm}_${stu.id.slice(0, 8)}.pdf`,
+              content: pdfBuffer,
+            });
+            chunkProcessed += 1;
+          } catch (err) {
+            chunkFailed.push({
+              studentId: stu.id,
+              admissionNumber: stu.admissionNumber,
+              reason: err instanceof Error ? err.message : "PDF render error",
+              failedAt: new Date().toISOString(),
+            });
+          }
+        }
+
+        return { chunkProcessed, chunkFailed, chunkZipEntries };
+      },
+      onChunkProgress: async ({ processedCount, failedCount }) => {
+        await scopedDb
+          .update(hallTicketJobs)
+          .set({ processedCount, failedCount, updatedAt: new Date() })
+          .where(eq(hallTicketJobs.id, jobId));
+      },
+    });
+
+    const durationMs = Date.now() - startTime;
+    const finalStatus: "DONE" | "FAILED" =
+      loopRes.processedCount > 0 || totalStudents === 0 ? "DONE" : "FAILED";
+
+    const storedZipKey =
+      loopRes.zipEntriesCount > 0 ? loopRes.uploadedZipKey : undefined;
+
+    await scopedDb
+      .update(hallTicketJobs)
+      .set({
+        status: finalStatus,
+        processedCount: loopRes.processedCount,
+        failedCount: loopRes.failedCount,
+        zipS3Key: storedZipKey ?? null,
+        errorLog: {
+          failedStudents: loopRes.failedStudents,
+          requestedStudentIds: studentIds ?? null,
+          zipS3Key: storedZipKey ?? null,
+          zipSizeBytes: loopRes.zipSizeBytes,
+          peakRssMb: loopRes.peakRssMb,
+          durationMs,
+        },
+        completedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(hallTicketJobs.id, jobId));
+
+    workerLogger.info(
+      `[HallTicketBulkEngine] Job ${jobId} ${finalStatus}: processed=${loopRes.processedCount}, failed=${loopRes.failedCount}, zipSize=${loopRes.zipSizeBytes}B, peakRss=${loopRes.peakRssMb}MB`,
+    );
+
+    return {
+      jobId,
+      totalStudents,
+      processedCount: loopRes.processedCount,
+      failedCount: loopRes.failedCount,
+      peakRssMb: loopRes.peakRssMb,
+      durationMs,
+      zipS3Key: storedZipKey,
+      zipSizeBytes: loopRes.zipSizeBytes,
+      status: finalStatus,
+    };
+  });
+}
+
+/**
+ * Re-runs bulk hall ticket generation after clearing holds / condonation and produces
+ * an updated COMPLETE class ZIP across all currently eligible students in the scope.
+ */
+export async function requeueFailedHallTicketRows(
+  jobId: string,
+  schoolId: string,
+  options?: { mockPdfContent?: boolean | undefined; asOfDate?: string | undefined },
+): Promise<BulkRunResult> {
+  const job = await withTenant(schoolId, async (tx) => {
+    return await tx.query.hallTicketJobs.findFirst({
+      where: and(
+        eq(hallTicketJobs.id, jobId),
+        eq(hallTicketJobs.schoolId, schoolId),
+      ),
+    });
   });
 
   if (!job) {
-    throw new Error(`Report card job ${jobId} not found.`);
+    throw new Error(`Hall ticket job ${jobId} not found in school ${schoolId}`);
   }
 
-  if (job.status !== "DONE") {
-    throw new Error(`Job ${jobId} is not complete (current status: ${job.status}).`);
+  const errorLog = (job.errorLog as Record<string, unknown> | null) || {};
+  const failedStudents = (errorLog.failedStudents as FailedStudentDetail[]) || [];
+  if (failedStudents.length === 0 && job.status === "DONE") {
+    throw new Error("No failed rows to retry for this hall ticket job.");
   }
 
-  const errorLog = (job.errorLog as any) || {};
-  const zipS3Key = errorLog.zipS3Key || `${schoolId}/reports/bulk_${jobId}.zip`;
+  const originalStudentScope = Array.isArray(errorLog.requestedStudentIds)
+    ? (errorLog.requestedStudentIds as string[])
+    : undefined;
 
-  return await getPresignedDownloadUrl(zipS3Key, expiresIn);
+  // Rebuild the updated COMPLETE ZIP for the full class (or original student scope)
+  return await executeBulkHallTicketRun({
+    jobId: job.id,
+    schoolId: job.schoolId,
+    examId: job.examId,
+    classId: job.classId,
+    studentIds: originalStudentScope,
+    mockPdfContent: options?.mockPdfContent,
+    asOfDate: options?.asOfDate,
+  });
+}
+
+export async function detectAndRecoverStuckHallTicketJobs(options: {
+  schoolId?: string;
+  timeoutMinutes?: number;
+}): Promise<number> {
+  return await recoverStuckBulkJobsForTable({
+    table: hallTicketJobs,
+    schoolId: options.schoolId,
+    timeoutMinutes: options.timeoutMinutes,
+  });
+}
+
+/**
+ * Generates a strict 1-hour (3600s) presigned S3 download URL for a completed hall ticket ZIP.
+ */
+export async function getHallTicketZipPresignedUrl(
+  jobId: string,
+  schoolId: string,
+  expiresIn = 3600,
+): Promise<string> {
+  return await withTenant(schoolId, async (tx) => {
+    const job = await tx.query.hallTicketJobs.findFirst({
+      where: and(
+        eq(hallTicketJobs.id, jobId),
+        eq(hallTicketJobs.schoolId, schoolId),
+      ),
+    });
+
+    if (!job) {
+      throw new Error(`Hall ticket job ${jobId} not found.`);
+    }
+    if (job.status !== "DONE" || !job.zipS3Key) {
+      throw new Error(
+        `Hall ticket ZIP is not ready yet (current status: ${job.status}).`,
+      );
+    }
+
+    return await getPresignedDownloadUrl(job.zipS3Key, expiresIn);
+  });
 }

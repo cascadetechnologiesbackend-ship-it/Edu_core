@@ -86,7 +86,14 @@ export default async function PrincipalDashboardPage() {
               Live academic performance, faculty strength, scholastic exam evaluation, and daily student attendance for {school.name}.
             </p>
           </div>
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            <Link
+              href="/principal/id-issuance"
+              prefetch={false}
+              className="w-full sm:w-auto min-h-[38px] sm:min-h-[44px] px-4 py-2.5 rounded-xl border border-border/60 bg-card hover:bg-muted/50 text-foreground font-semibold text-xs transition-transform active:scale-[0.98] flex items-center justify-center gap-2"
+            >
+              ID &amp; Roll Approvals
+            </Link>
             <Link
               href="/academics"
               className="w-full sm:w-auto min-h-[38px] sm:min-h-[44px] px-5 py-2.5 rounded-xl bg-semantic-interactive hover:bg-semantic-interactive/90 active:scale-[0.98] text-white font-semibold text-xs shadow-level-1 transition-all flex items-center justify-center gap-2"

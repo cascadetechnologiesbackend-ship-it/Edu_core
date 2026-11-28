@@ -190,6 +190,15 @@ export default async function ExamSchedulePage({
             Stage 2: Configure subject examination dates, session timings, passing criteria, and sub-component distributions.
           </p>
         </div>
+        {data.selectedExamId ? (
+          <Link
+            href={`/exams/${data.selectedExamId}/seating`}
+            prefetch={false}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/60 dark:bg-indigo-950/40 dark:text-indigo-300 text-xs font-semibold shrink-0"
+          >
+            Room Seating &amp; Hall Tickets &rarr;
+          </Link>
+        ) : null}
       </div>
 
       <ScheduleClient

@@ -13,10 +13,14 @@ import {
   academicYears,
   users,
   syllabusTopics,
+  auditLogs,
+  domainEvents,
 } from "@/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { logAuditEvent } from "@/lib/auditLogger";
+import { validateSectionRoom } from "@/lib/roomsService";
+import { getClientRequestContext } from "@/lib/requestContext";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import {
@@ -142,10 +146,12 @@ export async function saveSection(data: {
   name: string;
   capacity?: number | undefined;
   classTeacherId?: string | null | undefined;
+  roomId?: string | null | undefined;
   roomNumber?: string | null | undefined;
   forceTransfer?: boolean | undefined;
 }) {
   const session = await checkAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  const schoolId = session.user.schoolId!;
 
   // 1. Conflict check if assigning a class teacher without forceTransfer
   if (data.id && data.classTeacherId && !data.forceTransfer) {
@@ -155,48 +161,102 @@ export async function saveSection(data: {
     }
   }
 
-  // 2. Save section core details inside withTenant
-  const saveRes = await withTenant(session.user.schoolId!, async (tx) => {
+  // 2. Save section core details inside withTenant (BL3: enforce same-school roomId)
+  const reqCtx = getClientRequestContext();
+  const saveRes = await withTenant(schoolId, async (tx) => {
     const cls = await tx.query.classes.findFirst({
       where: and(
         eq(classes.id, data.classId),
-        eq(classes.schoolId, session.user.schoolId!),
+        eq(classes.schoolId, schoolId),
       ),
     });
     if (!cls) throw new Error("Invalid class specified");
 
     const capacityVal = data.capacity ?? 40;
-    const roomNumberVal = data.roomNumber || null;
+    let roomIdUpdate: string | null | undefined = undefined;
+    let roomNumberVal: string | null | undefined =
+      data.roomNumber !== undefined ? data.roomNumber || null : undefined;
 
+    if (data.roomId) {
+      const validRoom = await validateSectionRoom(tx, schoolId, data.roomId);
+      roomIdUpdate = validRoom.id;
+      roomNumberVal = validRoom.code;
+    } else if (data.roomId === null) {
+      roomIdUpdate = null;
+      if (data.roomNumber === undefined) {
+        roomNumberVal = null;
+      }
+    }
+
+    let resolvedSectionId: string | undefined = data.id;
     if (data.id) {
       await tx
         .update(sections)
         .set({
           name: data.name,
           capacity: capacityVal,
+          ...(roomIdUpdate !== undefined ? { roomId: roomIdUpdate } : {}),
           ...(roomNumberVal !== undefined ? { roomNumber: roomNumberVal } : {}),
           updatedAt: new Date(),
         })
         .where(
           and(
             eq(sections.id, data.id),
-            eq(sections.schoolId, session.user.schoolId!),
+            eq(sections.schoolId, schoolId),
           ),
         );
-      return { sectionId: data.id };
     } else {
       const [newSec] = await tx
         .insert(sections)
         .values({
-          schoolId: session.user.schoolId!,
+          schoolId,
           classId: data.classId,
           name: data.name,
           capacity: capacityVal,
+          ...(roomIdUpdate !== undefined ? { roomId: roomIdUpdate } : {}),
           ...(roomNumberVal ? { roomNumber: roomNumberVal } : {}),
         })
         .returning({ id: sections.id });
-      return { sectionId: newSec?.id };
+      resolvedSectionId = newSec?.id;
     }
+
+    if (resolvedSectionId) {
+      await tx.insert(auditLogs).values({
+        userId: session.user.id,
+        userEmail: session.user.email || "admin@schoolmitra.internal",
+        userRole: session.user.role,
+        schoolId,
+        action: "WRITE",
+        tableName: "sections",
+        recordId: resolvedSectionId,
+        purposeId: "academic_assignments",
+        ipAddress: reqCtx.ipAddress,
+        userAgent: reqCtx.userAgent,
+        metadata: {
+          classId: data.classId,
+          sectionName: data.name,
+          roomId: roomIdUpdate ?? null,
+          roomNumber: roomNumberVal ?? null,
+        },
+      });
+
+      await tx.insert(domainEvents).values({
+        schoolId,
+        aggregateId: resolvedSectionId,
+        eventType: data.id ? "SectionUpdatedEvent" : "SectionCreatedEvent",
+        payload: {
+          sectionId: resolvedSectionId,
+          classId: data.classId,
+          name: data.name,
+          roomId: roomIdUpdate ?? null,
+          roomNumber: roomNumberVal ?? null,
+          updatedByUserId: session.user.id,
+        },
+        status: "PENDING",
+      });
+    }
+
+    return { sectionId: resolvedSectionId };
   });
 
   const targetSectionId = saveRes.sectionId;

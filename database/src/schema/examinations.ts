@@ -11,15 +11,18 @@ import {
   index,
   unique,
   uniqueIndex,
+  foreignKey,
   jsonb,
   time,
   date,
   bigint,
 } from "drizzle-orm/pg-core";
 import { relations, sql, isNull, isNotNull } from "drizzle-orm";
-import { schools, academicYears, users } from "./core";
+import { schools, academicYears, users, boardEnum } from "./core";
 import { classes, subjects, syllabusChapters, syllabusTopics } from "./academics";
 import { students } from "./students";
+import { rooms } from "./rooms";
+import { vouchers } from "./accounts";
 
 export const examTypeEnum = pgEnum("exam_type_enum", [
   "UNIT_TEST",
@@ -66,6 +69,49 @@ export const marksLockStatusEnum = pgEnum("marks_lock_status", [
   "LOCKED",
 ]);
 
+export const examRoomAllocationStatusEnum = pgEnum(
+  "exam_room_allocation_status",
+  ["DRAFT", "PUBLISHED"],
+);
+
+export const examInvigilatorRoleEnum = pgEnum("exam_invigilator_role", [
+  "CHIEF",
+  "ASSISTANT",
+  "SCRIBE_SUPERVISOR",
+]);
+
+export const admitCardHoldCategoryEnum = pgEnum("admit_card_hold_category", [
+  "FEE_DUES",
+  "ATTENDANCE_BELOW_75",
+  "OTHER",
+]);
+
+export const attendanceCondonationStatusEnum = pgEnum(
+  "attendance_condonation_status",
+  ["NONE", "SCHOOL_INTERNAL_APPROVED", "BOARD_CONDONATION_REF_LOGGED"],
+);
+
+export const examSeriesTypeEnum = pgEnum("exam_series_type", [
+  "REGULAR_MAIN",
+  "CLASS_X_SECOND_BOARD",
+  "SUPPLEMENTARY_COMPARTMENT",
+  "UNIT_TEST",
+]);
+
+export const examApprovalStatusEnum = pgEnum("exam_approval_status", [
+  "DRAFT",
+  "SUBMITTED_FOR_APPROVAL",
+  "APPROVED",
+  "PUBLISHED",
+  "REJECTED",
+]);
+
+export const examProposalStatusEnum = pgEnum("exam_proposal_status", [
+  "PROPOSED",
+  "ACCEPTED",
+  "REJECTED",
+]);
+
 export const examTypes = pgTable("exam_types", {
   id: uuid("id").primaryKey().defaultRandom(),
   schoolId: uuid("school_id")
@@ -101,6 +147,26 @@ export const exams = pgTable(
     name: text("name").notNull(),
     startDate: timestamp("start_date", { withTimezone: true }).notNull(),
     endDate: timestamp("end_date", { withTimezone: true }).notNull(),
+    isBoardExam: boolean("is_board_exam").notNull().default(false),
+    examSeriesType: examSeriesTypeEnum("exam_series_type")
+      .notNull()
+      .default("REGULAR_MAIN"),
+    approvalStatus: examApprovalStatusEnum("approval_status")
+      .notNull()
+      .default("DRAFT"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    submittedById: uuid("submitted_by_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    approvedById: uuid("approved_by_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    scheduledApprovalAt: timestamp("scheduled_approval_at", {
+      withTimezone: true,
+    }),
+    rejectionReason: text("rejection_reason"),
+    approvalSnapshot: jsonb("approval_snapshot"),
     isLocked: boolean("is_locked").notNull().default(false), // Principal/Admin lock
     lockedById: uuid("locked_by_id").references(() => users.id, {
       onDelete: "restrict",
@@ -363,6 +429,18 @@ export const examAdmitCardSettings = pgTable(
     })
       .notNull()
       .default("0"),
+    attendanceLockMode: feeLockModeEnum("attendance_lock_mode")
+      .notNull()
+      .default("OFF"),
+    minAttendancePct: numeric("min_attendance_pct", {
+      precision: 5,
+      scale: 2,
+    })
+      .notNull()
+      .default("75.00"),
+    excludeHeldFromSeating: boolean("exclude_held_from_seating")
+      .notNull()
+      .default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -413,6 +491,22 @@ export const examAdmitCardHolds = pgTable(
     studentId: uuid("student_id")
       .notNull()
       .references(() => students.id, { onDelete: "restrict" }),
+    holdCategory: admitCardHoldCategoryEnum("hold_category")
+      .notNull()
+      .default("FEE_DUES"),
+    attendancePercentage: numeric("attendance_percentage", {
+      precision: 5,
+      scale: 2,
+    }),
+    condonationStatus: attendanceCondonationStatusEnum("condonation_status")
+      .notNull()
+      .default("NONE"),
+    condonationRef: text("condonation_ref"),
+    condonationApprovedById: uuid("condonation_approved_by_id").references(
+      () => users.id,
+      { onDelete: "restrict" },
+    ),
+    condonationReason: text("condonation_reason"),
     reason: text("reason").notNull(),
     placedById: uuid("placed_by_id")
       .notNull()
@@ -432,10 +526,9 @@ export const examAdmitCardHolds = pgTable(
       .defaultNow(),
   },
   (t) => ({
-    examStudentUnique: unique("exam_admit_card_holds_unique").on(
-      t.examId,
-      t.studentId,
-    ),
+    examStudentCategoryUnique: unique(
+      "exam_admit_card_holds_exam_student_category_unique",
+    ).on(t.examId, t.studentId, t.holdCategory),
     schoolIdx: index("exam_admit_card_holds_school_idx").on(t.schoolId),
   }),
 );
@@ -521,6 +614,9 @@ export const reportCardSetups = pgTable(
       .notNull()
       .references(() => academicYears.id, { onDelete: "restrict" }),
     name: text("name").notNull(),
+    templateId: uuid("template_id").references(() => reportCardTemplates.id, {
+      onDelete: "set null",
+    }),
     examWeightages: jsonb("exam_weightages").notNull().default([]), // Array<{ examId: string, weightPercent: number }>
     layout: jsonb("layout").notNull().default({}),
     isActive: boolean("is_active").notNull().default(true),
@@ -840,6 +936,7 @@ export const examSchedules = pgTable(
     examDate: date("exam_date").notNull(),
     startTime: time("start_time").notNull(),
     durationMinutes: integer("duration_minutes").notNull().default(180),
+    roomId: uuid("room_id"),
     roomNumber: text("room_number"),
     invigilatorId: uuid("invigilator_id").references(() => users.id, {
       onDelete: "restrict",
@@ -869,8 +966,14 @@ export const examSchedules = pgTable(
       t.subjectId,
       t.classId,
     ),
+    roomSchoolFk: foreignKey({
+      columns: [t.roomId, t.schoolId],
+      foreignColumns: [rooms.id, rooms.schoolId],
+      name: "exam_schedules_room_school_fk",
+    }).onDelete("restrict"),
     examIdx: index("exam_schedules_exam_idx").on(t.examId),
     classIdx: index("exam_schedules_class_idx").on(t.classId),
+    roomIdx: index("exam_schedules_room_idx").on(t.roomId),
     datesheetPubIdx: index("exam_schedules_datesheet_pub_idx").on(
       t.schoolId,
       t.datesheetPublishedAt,
@@ -954,6 +1057,189 @@ export const reportCardJobs = pgTable(
       t.classId,
     ),
     setupIdx: index("report_card_jobs_setup_idx").on(t.setupId),
+  }),
+);
+
+// ─── exam_room_allocations (WP4) ──────────────────────────────────────────────
+export const examRoomAllocations = pgTable(
+  "exam_room_allocations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    examId: uuid("exam_id")
+      .notNull()
+      .references(() => exams.id, { onDelete: "cascade" }),
+    scheduleId: uuid("schedule_id")
+      .notNull()
+      .references(() => examSchedules.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "restrict" }),
+    capacityOverride: integer("capacity_override"),
+    seatsAllocated: integer("seats_allocated").notNull().default(0),
+    status: examRoomAllocationStatusEnum("status").notNull().default("DRAFT"),
+    version: integer("version").notNull().default(1),
+    isCurrent: boolean("is_current").notNull().default(true),
+    allocatedById: uuid("allocated_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    allocatedAt: timestamp("allocated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    roomSchoolFk: foreignKey({
+      columns: [t.roomId, t.schoolId],
+      foreignColumns: [rooms.id, rooms.schoolId],
+      name: "exam_room_allocations_room_school_fk",
+    }).onDelete("restrict"),
+    scheduleRoomVersionUnique: unique(
+      "exam_room_allocations_schedule_room_ver_unique",
+    ).on(t.scheduleId, t.roomId, t.version),
+    scheduleIdx: index("exam_room_allocations_schedule_idx").on(t.scheduleId),
+    examCurrentIdx: index("exam_room_allocations_exam_current_idx").on(
+      t.examId,
+      t.isCurrent,
+    ),
+    schoolIdx: index("exam_room_allocations_school_idx").on(t.schoolId),
+  }),
+);
+
+// ─── exam_room_invigilators (WP4) ─────────────────────────────────────────────
+export const examRoomInvigilators = pgTable(
+  "exam_room_invigilators",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    allocationId: uuid("allocation_id")
+      .notNull()
+      .references(() => examRoomAllocations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    role: examInvigilatorRoleEnum("role").notNull().default("ASSISTANT"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    allocationUserUnique: unique("exam_room_invigilators_alloc_user_unique").on(
+      t.allocationId,
+      t.userId,
+    ),
+    schoolAllocIdx: index("exam_room_invigilators_school_alloc_idx").on(
+      t.schoolId,
+      t.allocationId,
+    ),
+  }),
+);
+
+// ─── exam_seatings (WP4) ──────────────────────────────────────────────────────
+export const examSeatings = pgTable(
+  "exam_seatings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    examId: uuid("exam_id")
+      .notNull()
+      .references(() => exams.id, { onDelete: "cascade" }),
+    scheduleId: uuid("schedule_id")
+      .notNull()
+      .references(() => examSchedules.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "restrict" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "restrict" }),
+    seatNumber: text("seat_number").notNull(),
+    hallTicketNumber: text("hall_ticket_number").notNull(),
+    requiresGroundFloor: boolean("requires_ground_floor")
+      .notNull()
+      .default(false),
+    compensatoryMinutes: integer("compensatory_minutes").notNull().default(0),
+    cwsnAccommodationNote: text("cwsn_accommodation_note"),
+    version: integer("version").notNull().default(1),
+    isCurrent: boolean("is_current").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    roomSchoolFk: foreignKey({
+      columns: [t.roomId, t.schoolId],
+      foreignColumns: [rooms.id, rooms.schoolId],
+      name: "exam_seatings_room_school_fk",
+    }).onDelete("restrict"),
+    scheduleStudentVersionUnique: unique(
+      "exam_seatings_schedule_student_version_unique",
+    ).on(t.scheduleId, t.studentId, t.version),
+    scheduleRoomIdx: index("exam_seatings_schedule_room_idx").on(
+      t.scheduleId,
+      t.roomId,
+    ),
+    schoolExamStudentCurrentIdx: index(
+      "exam_seatings_school_exam_student_current_idx",
+    ).on(t.schoolId, t.examId, t.studentId, t.isCurrent),
+  }),
+);
+
+// ─── hall_ticket_jobs (WP4) ───────────────────────────────────────────────────
+export const hallTicketJobs = pgTable(
+  "hall_ticket_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    examId: uuid("exam_id")
+      .notNull()
+      .references(() => exams.id, { onDelete: "restrict" }),
+    classId: uuid("class_id")
+      .notNull()
+      .references(() => classes.id, { onDelete: "restrict" }),
+    status: reportCardJobStatusEnum("status").notNull().default("QUEUED"),
+    requestedById: uuid("requested_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    totalStudents: integer("total_students").notNull().default(0),
+    processedCount: integer("processed_count").notNull().default(0),
+    failedCount: integer("failed_count").notNull().default(0),
+    errorLog: jsonb("error_log"),
+    zipS3Key: text("zip_s3_key"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolExamClassIdx: index("hall_ticket_jobs_school_exam_class_idx").on(
+      t.schoolId,
+      t.examId,
+      t.classId,
+    ),
   }),
 );
 
@@ -1373,6 +1659,10 @@ export const examSchedulesRelations = relations(examSchedules, ({ one }) => ({
     fields: [examSchedules.invigilatorId],
     references: [users.id],
   }),
+  room: one(rooms, {
+    fields: [examSchedules.roomId],
+    references: [rooms.id],
+  }),
   datesheetPublishedBy: one(users, {
     fields: [examSchedules.datesheetPublishedById],
     references: [users.id],
@@ -1471,6 +1761,101 @@ export type PublicResultLookup = typeof publicResultLookups.$inferSelect;
 export type NewPublicResultLookup = typeof publicResultLookups.$inferInsert;
 export type ExamSchedule = typeof examSchedules.$inferSelect;
 export type NewExamSchedule = typeof examSchedules.$inferInsert;
+export type ExamRoomAllocation = typeof examRoomAllocations.$inferSelect;
+export type NewExamRoomAllocation = typeof examRoomAllocations.$inferInsert;
+export type ExamRoomInvigilator = typeof examRoomInvigilators.$inferSelect;
+export type NewExamRoomInvigilator = typeof examRoomInvigilators.$inferInsert;
+export type ExamSeating = typeof examSeatings.$inferSelect;
+export type NewExamSeating = typeof examSeatings.$inferInsert;
+export type HallTicketJob = typeof hallTicketJobs.$inferSelect;
+export type NewHallTicketJob = typeof hallTicketJobs.$inferInsert;
+
+export const examRoomAllocationsRelations = relations(
+  examRoomAllocations,
+  ({ one, many }) => ({
+    school: one(schools, {
+      fields: [examRoomAllocations.schoolId],
+      references: [schools.id],
+    }),
+    exam: one(exams, {
+      fields: [examRoomAllocations.examId],
+      references: [exams.id],
+    }),
+    schedule: one(examSchedules, {
+      fields: [examRoomAllocations.scheduleId],
+      references: [examSchedules.id],
+    }),
+    room: one(rooms, {
+      fields: [examRoomAllocations.roomId],
+      references: [rooms.id],
+    }),
+    allocatedBy: one(users, {
+      fields: [examRoomAllocations.allocatedById],
+      references: [users.id],
+    }),
+    invigilators: many(examRoomInvigilators),
+  }),
+);
+
+export const examRoomInvigilatorsRelations = relations(
+  examRoomInvigilators,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [examRoomInvigilators.schoolId],
+      references: [schools.id],
+    }),
+    allocation: one(examRoomAllocations, {
+      fields: [examRoomInvigilators.allocationId],
+      references: [examRoomAllocations.id],
+    }),
+    user: one(users, {
+      fields: [examRoomInvigilators.userId],
+      references: [users.id],
+    }),
+  }),
+);
+
+export const examSeatingsRelations = relations(examSeatings, ({ one }) => ({
+  school: one(schools, {
+    fields: [examSeatings.schoolId],
+    references: [schools.id],
+  }),
+  exam: one(exams, {
+    fields: [examSeatings.examId],
+    references: [exams.id],
+  }),
+  schedule: one(examSchedules, {
+    fields: [examSeatings.scheduleId],
+    references: [examSchedules.id],
+  }),
+  room: one(rooms, {
+    fields: [examSeatings.roomId],
+    references: [rooms.id],
+  }),
+  student: one(students, {
+    fields: [examSeatings.studentId],
+    references: [students.id],
+  }),
+}));
+
+export const hallTicketJobsRelations = relations(hallTicketJobs, ({ one }) => ({
+  school: one(schools, {
+    fields: [hallTicketJobs.schoolId],
+    references: [schools.id],
+  }),
+  exam: one(exams, {
+    fields: [hallTicketJobs.examId],
+    references: [exams.id],
+  }),
+  class: one(classes, {
+    fields: [hallTicketJobs.classId],
+    references: [classes.id],
+  }),
+  requestedBy: one(users, {
+    fields: [hallTicketJobs.requestedById],
+    references: [users.id],
+  }),
+}));
 export type GradeRuleRecord = typeof gradeRules.$inferSelect;
 export type NewGradeRuleRecord = typeof gradeRules.$inferInsert;
 export type UsageEvent = typeof usageEvents.$inferSelect;
@@ -1753,4 +2138,418 @@ export type QuestionPaper = typeof questionPapers.$inferSelect;
 export type NewQuestionPaper = typeof questionPapers.$inferInsert;
 export type QuestionPaperItem = typeof questionPaperItems.$inferSelect;
 export type NewQuestionPaperItem = typeof questionPaperItems.$inferInsert;
+
+export type ExamRoomAllocationStatus =
+  (typeof examRoomAllocationStatusEnum.enumValues)[number];
+export type ExamInvigilatorRole =
+  (typeof examInvigilatorRoleEnum.enumValues)[number];
+export type AdmitCardHoldCategory =
+  (typeof admitCardHoldCategoryEnum.enumValues)[number];
+export type AttendanceCondonationStatus =
+  (typeof attendanceCondonationStatusEnum.enumValues)[number];
+export type ExamSeriesType = (typeof examSeriesTypeEnum.enumValues)[number];
+export type ExamApprovalStatus =
+  (typeof examApprovalStatusEnum.enumValues)[number];
+export type ExamProposalStatus =
+  (typeof examProposalStatusEnum.enumValues)[number];
+
+// ─── exam_schedule_proposals (WP8) ───────────────────────────────────────────
+
+export const examScheduleProposals = pgTable(
+  "exam_schedule_proposals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    examId: uuid("exam_id")
+      .notNull()
+      .references(() => exams.id, { onDelete: "cascade" }),
+    classId: uuid("class_id")
+      .notNull()
+      .references(() => classes.id, { onDelete: "restrict" }),
+    subjectId: uuid("subject_id")
+      .notNull()
+      .references(() => subjects.id, { onDelete: "restrict" }),
+    proposedDate: date("proposed_date").notNull(),
+    proposedStartTime: time("proposed_start_time").notNull(),
+    durationMinutes: integer("duration_minutes").notNull().default(180),
+    status: examProposalStatusEnum("status").notNull().default("PROPOSED"),
+    generatedById: uuid("generated_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    proposalUnique: uniqueIndex("exam_schedule_proposals_unique").on(
+      t.examId,
+      t.classId,
+      t.subjectId,
+    ),
+    schoolExamIdx: index("exam_schedule_proposals_school_exam_idx").on(
+      t.schoolId,
+      t.examId,
+    ),
+  }),
+);
+
+export const examScheduleProposalsRelations = relations(
+  examScheduleProposals,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [examScheduleProposals.schoolId],
+      references: [schools.id],
+    }),
+    exam: one(exams, {
+      fields: [examScheduleProposals.examId],
+      references: [exams.id],
+    }),
+    class: one(classes, {
+      fields: [examScheduleProposals.classId],
+      references: [classes.id],
+    }),
+    subject: one(subjects, {
+      fields: [examScheduleProposals.subjectId],
+      references: [subjects.id],
+    }),
+    generatedBy: one(users, {
+      fields: [examScheduleProposals.generatedById],
+      references: [users.id],
+    }),
+  }),
+);
+
+// ─── WP12b: Report Card Templates, Board Registrations & Result Imports ───────
+
+export const reportCardTemplateKeyEnum = pgEnum("report_card_template_key", [
+  "CBSE_9PT_COSCHOLASTIC",
+  "ICSE_PERCENTAGE_PROJECT",
+  "STATE_MARKS_DIVISION",
+  "IGCSE_GRADES_COURSEWORK",
+  "IB_CRITERION_DP",
+  "PARAKH_HPC",
+  "CUSTOM",
+]);
+
+export const boardRegistrationTypeEnum = pgEnum("board_registration_type", [
+  "CLASS_9_11_REG",
+  "CLASS_10_LOC",
+  "CLASS_12_LOC",
+  "CLASS_X_SECOND_BOARD",
+  "CLASS_XII_SUPPLEMENTARY",
+  "CHECKPOINT",
+  "DP",
+]);
+
+export const boardRegistrationStatusEnum = pgEnum("board_registration_status", [
+  "NOT_REGISTERED",
+  "DATA_PREPARED",
+  "SUBMITTED",
+  "CONFIRMED",
+  "WITHDRAWN",
+]);
+
+export const apaarReportingStatusEnum = pgEnum("apaar_reporting_status", [
+  "PROVIDED",
+  "REFUSED",
+  "NOGEN",
+  "OPTIONAL_OMITTED",
+]);
+
+export const boardResultImportStatusEnum = pgEnum("board_result_import_status", [
+  "PARSED",
+  "MAPPED",
+  "COMMITTED",
+  "FAILED",
+]);
+
+export const reportCardTemplates = pgTable(
+  "report_card_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    board: boardEnum("board").notNull(),
+    classCategory: text("class_category").notNull(),
+    templateKey: reportCardTemplateKeyEnum("template_key").notNull(),
+    layoutJson: jsonb("layout_json").$type<Record<string, unknown>>().notNull().default({}),
+    isDefault: boolean("is_default").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    defaultUnique: uniqueIndex("report_card_templates_default_uidx")
+      .on(t.schoolId, t.board, t.classCategory)
+      .where(sql`is_default = true`),
+    schoolIdx: index("report_card_templates_school_idx").on(t.schoolId),
+  }),
+);
+
+export const boardRegistrations = pgTable(
+  "board_registrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    academicYearId: uuid("academic_year_id")
+      .notNull()
+      .references(() => academicYears.id, { onDelete: "restrict" }),
+    classId: uuid("class_id")
+      .notNull()
+      .references(() => classes.id, { onDelete: "restrict" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "restrict" }),
+    board: boardEnum("board").notNull(),
+    registrationType: boardRegistrationTypeEnum("registration_type").notNull(),
+    status: boardRegistrationStatusEnum("status")
+      .notNull()
+      .default("NOT_REGISTERED"),
+    boardRollNumber: text("board_roll_number"),
+    penNumberSnapshot: text("pen_number_snapshot"),
+    apaarReportingStatus: apaarReportingStatusEnum("apaar_reporting_status")
+      .notNull()
+      .default("OPTIONAL_OMITTED"),
+    apaarIdSnapshot: text("apaar_id_snapshot"),
+    attendancePercentage: numeric("attendance_percentage", {
+      precision: 5,
+      scale: 2,
+    })
+      .notNull()
+      .default("0"),
+    attendanceGatePassed: boolean("attendance_gate_passed")
+      .notNull()
+      .default(false),
+    condonationRef: text("condonation_ref"),
+    cwsnExemptionRequired: boolean("cwsn_exemption_required")
+      .notNull()
+      .default(false),
+    cwsnPortalSubmissionRef: text("cwsn_portal_submission_ref"),
+    aadhaarNameParityVerified: boolean("aadhaar_name_parity_verified")
+      .notNull()
+      .default(false),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    exportS3Key: text("export_s3_key"),
+    feeVoucherId: uuid("fee_voucher_id").references(() => vouchers.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    studentTypeYearUnique: uniqueIndex(
+      "board_registrations_student_type_year_uidx",
+    ).on(t.studentId, t.registrationType, t.academicYearId),
+    rollUnique: uniqueIndex("board_registrations_roll_uidx")
+      .on(t.schoolId, t.academicYearId, t.board, t.registrationType, t.boardRollNumber)
+      .where(sql`board_roll_number IS NOT NULL`),
+    schoolYearClassIdx: index("board_registrations_school_year_class_idx").on(
+      t.schoolId,
+      t.academicYearId,
+      t.classId,
+    ),
+  }),
+);
+
+export const boardResultImports = pgTable(
+  "board_result_imports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    academicYearId: uuid("academic_year_id")
+      .notNull()
+      .references(() => academicYears.id, { onDelete: "restrict" }),
+    classId: uuid("class_id")
+      .notNull()
+      .references(() => classes.id, { onDelete: "restrict" }),
+    importBatchId: text("import_batch_id").notNull(),
+    fileName: text("file_name").notNull(),
+    status: boardResultImportStatusEnum("status").notNull().default("PARSED"),
+    mapping: jsonb("mapping").$type<Record<string, string>>().notNull().default({}),
+    parsedPayload: jsonb("parsed_payload")
+      .$type<Array<Record<string, unknown>>>()
+      .notNull()
+      .default([]),
+    errorLog: jsonb("error_log").$type<unknown[]>().notNull().default([]),
+    committedById: uuid("committed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    committedAt: timestamp("committed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolYearIdx: index("board_result_imports_school_year_idx").on(
+      t.schoolId,
+      t.academicYearId,
+    ),
+  }),
+);
+
+export const reportCardTemplatesRelations = relations(
+  reportCardTemplates,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [reportCardTemplates.schoolId],
+      references: [schools.id],
+    }),
+  }),
+);
+
+export const boardRegistrationsRelations = relations(
+  boardRegistrations,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [boardRegistrations.schoolId],
+      references: [schools.id],
+    }),
+    academicYear: one(academicYears, {
+      fields: [boardRegistrations.academicYearId],
+      references: [academicYears.id],
+    }),
+    class: one(classes, {
+      fields: [boardRegistrations.classId],
+      references: [classes.id],
+    }),
+    student: one(students, {
+      fields: [boardRegistrations.studentId],
+      references: [students.id],
+    }),
+    feeVoucher: one(vouchers, {
+      fields: [boardRegistrations.feeVoucherId],
+      references: [vouchers.id],
+    }),
+  }),
+);
+
+export const boardResultImportsRelations = relations(
+  boardResultImports,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [boardResultImports.schoolId],
+      references: [schools.id],
+    }),
+    academicYear: one(academicYears, {
+      fields: [boardResultImports.academicYearId],
+      references: [academicYears.id],
+    }),
+    class: one(classes, {
+      fields: [boardResultImports.classId],
+      references: [classes.id],
+    }),
+  }),
+);
+
+// ─── WP12c: myp_criterion_scores & cocurricular_area_scales ──────────────────
+
+export const mypCriterionCodeEnum = pgEnum("myp_criterion_code", [
+  "A",
+  "B",
+  "C",
+  "D",
+]);
+
+export const mypCriterionScores = pgTable(
+  "myp_criterion_scores",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    markEntryId: uuid("mark_entry_id")
+      .notNull()
+      .references(() => markEntries.id, { onDelete: "cascade" }),
+    criterion: mypCriterionCodeEnum("criterion").notNull(),
+    level: integer("level").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    entryCriterionUnique: uniqueIndex(
+      "myp_criterion_scores_entry_criterion_uidx",
+    ).on(t.markEntryId, t.criterion),
+  }),
+);
+
+export const cocurricularAreaScales = pgTable(
+  "cocurricular_area_scales",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    areaId: uuid("area_id")
+      .notNull()
+      .references(() => cocurricularAreas.id, { onDelete: "cascade" }),
+    board: boardEnum("board").notNull(),
+    scaleJson: jsonb("scale_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolAreaBoardUnique: uniqueIndex(
+      "cocurricular_area_scales_school_area_board_uidx",
+    ).on(t.schoolId, t.areaId, t.board),
+  }),
+);
+
+export const mypCriterionScoresRelations = relations(
+  mypCriterionScores,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [mypCriterionScores.schoolId],
+      references: [schools.id],
+    }),
+    markEntry: one(markEntries, {
+      fields: [mypCriterionScores.markEntryId],
+      references: [markEntries.id],
+    }),
+  }),
+);
+
+export const cocurricularAreaScalesRelations = relations(
+  cocurricularAreaScales,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [cocurricularAreaScales.schoolId],
+      references: [schools.id],
+    }),
+    area: one(cocurricularAreas, {
+      fields: [cocurricularAreaScales.areaId],
+      references: [cocurricularAreas.id],
+    }),
+  }),
+);
 

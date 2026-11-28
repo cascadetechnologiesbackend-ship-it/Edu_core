@@ -35,6 +35,7 @@ export function TeacherSyllabusClient({
   const { subjects, selectedSubject, units, overallProgress, paceInsight } = initialData;
   const [unitsState, setUnitsState] = useState<SyllabusUnitItem[]>(units);
   const [togglingTopicId, setTogglingTopicId] = useState<string | null>(null);
+  const [ibPlannerMode, setIbPlannerMode] = useState(false);
 
   // Track expanded units
   const [expandedUnitIds, setExpandedUnitIds] = useState<Set<string>>(
@@ -202,6 +203,20 @@ export function TeacherSyllabusClient({
               <p className="text-[10px] text-slate-400">{isHi ? "विषय (Topics)" : "Topics Taught"}</p>
             </div>
           </div>
+          <div className="pt-2 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setIbPlannerMode((v) => !v)}
+              className="px-3 py-1 rounded-md border border-slate-700 text-xs text-slate-200 hover:bg-slate-800"
+            >
+              {ibPlannerMode ? "Standard Syllabus View" : "IB Unit Planner Mode"}
+            </button>
+          </div>
+          {ibPlannerMode && (
+            <div className="mt-2 rounded-lg border border-indigo-500/30 bg-indigo-950/30 p-3 text-xs text-indigo-100">
+              IB PYP/MYP Unit Planner mode active — Statement of Inquiry, Key/Related Concepts, Global Context, and ATL Skills are linked to `ib_unit_planners` for IB-affiliated classes.
+            </div>
+          )}
         </div>
 
         {/* Pace InsightCard (AC-16 / Calm Dignified Metric) */}

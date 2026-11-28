@@ -12,6 +12,7 @@ import {
   getCashMainChartAccountId,
   getExpenseHeadChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 import { invalidateFinanceTags } from "@/lib/financeCache";
 
 export async function createExpenseVoucher(formData: FormData) {
@@ -98,20 +99,29 @@ export async function createExpenseVoucher(formData: FormData) {
         ? await getBankAccountChartAccountId(school.id, bankAccountId, tx)
         : await getCashMainChartAccountId(school.id, tx);
 
-      await tx.insert(accountLedgerTransactions).values({
+      await postSystemVoucher({
         schoolId: school.id,
-        transactionNumber: `TX-${voucherNumber}`,
-        sourceType: "EXPENSE_VOUCHER",
+        voucherType: "PAYMENT",
+        voucherDate: entryDate,
+        narration: `Disbursement voucher ${voucherNumber} paid to ${vendorName || "Vendor"} via ${paymentMode}`,
+        partyType: vendorName ? "VENDOR" : "OTHER",
+        sourceType: "ADJUSTMENT",
         sourceId: voucher.id,
         bankAccountId: bankAccountId || null,
-        debitAccountId,
-        creditAccountId,
-        transactionType: "DEBIT",
-        amount: amount.toFixed(2),
-        balanceAfter: newBalance,
-        description: `Disbursement voucher ${voucherNumber} paid to ${vendorName || "Vendor"} via ${paymentMode}`,
-        transactionDate: entryDate,
-        createdById: ctx.userId,
+        actorUserId: ctx.userId,
+        lines: [
+          {
+            accountId: debitAccountId,
+            debitAmount: amount.toFixed(2),
+            particulars: `Expense Debit ${voucherNumber}`,
+          },
+          {
+            accountId: creditAccountId,
+            creditAmount: amount.toFixed(2),
+            particulars: `Disbursement ${voucherNumber}`,
+          },
+        ],
+        tx,
       });
 
       await logFeeAuditEvent(tx, {
@@ -198,20 +208,29 @@ export async function approveExpenseVoucher(voucherId: string) {
       ? await getBankAccountChartAccountId(school.id, voucher.bankAccountId, tx)
       : await getCashMainChartAccountId(school.id, tx);
 
-    await tx.insert(accountLedgerTransactions).values({
+    await postSystemVoucher({
       schoolId: school.id,
-      transactionNumber: `TX-${voucher.voucherNumber}`,
-      sourceType: "EXPENSE_VOUCHER",
+      voucherType: "PAYMENT",
+      voucherDate: new Date(),
+      narration: `Disbursement voucher ${voucher.voucherNumber} approved and debited`,
+      partyType: voucher.vendorName ? "VENDOR" : "OTHER",
+      sourceType: "ADJUSTMENT",
       sourceId: voucher.id,
       bankAccountId: voucher.bankAccountId || null,
-      debitAccountId,
-      creditAccountId,
-      transactionType: "DEBIT",
-      amount: amount.toFixed(2),
-      balanceAfter: newBalance,
-      description: `Disbursement voucher ${voucher.voucherNumber} approved and debited`,
-      transactionDate: new Date(),
-      createdById: ctx.userId,
+      actorUserId: ctx.userId,
+      lines: [
+        {
+          accountId: debitAccountId,
+          debitAmount: amount.toFixed(2),
+          particulars: `Expense Debit ${voucher.voucherNumber}`,
+        },
+        {
+          accountId: creditAccountId,
+          creditAmount: amount.toFixed(2),
+          particulars: `Disbursement ${voucher.voucherNumber}`,
+        },
+      ],
+      tx,
     });
 
     await logFeeAuditEvent(tx, {

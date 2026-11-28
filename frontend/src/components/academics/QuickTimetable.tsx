@@ -31,6 +31,7 @@ import {
   clearSectionTimetable,
   generateSectionTimetablePreview,
   commitSectionTimetable,
+  type TimetableBatchConflict,
 } from "@/app/(admin)/academics/actions/timetable.actions";
 import type {
   ScheduleSlot,
@@ -49,6 +50,15 @@ export const DAYS_OF_WEEK = [
 
 export type DayOfWeek = (typeof DAYS_OF_WEEK)[number];
 
+export interface RoomOption {
+  id: string;
+  code: string;
+  name: string;
+  roomType: string;
+  capacity: number;
+  isExamUsable?: boolean | undefined;
+}
+
 export interface TimetableRecord {
   id: string;
   sectionId: string;
@@ -59,8 +69,14 @@ export interface TimetableRecord {
   periodType: string;
   subjectId: string | null;
   teacherId: string | null;
+  roomId?: string | null | undefined;
   roomNumber: string | null;
   isManualOverride?: boolean | undefined;
+  room?: {
+    id: string;
+    code: string;
+    name?: string | undefined;
+  } | null | undefined;
   subject?: {
     id: string;
     name: string;
@@ -85,6 +101,7 @@ export interface QuickTimetableProps {
     teacher?: { id: string; email: string } | null | undefined;
   }>;
   teachers: Array<{ id: string; email: string; name?: string | undefined }>;
+  rooms?: RoomOption[] | undefined;
   bellPeriods?: Array<{
     id: string;
     periodNumber: number;
@@ -99,23 +116,13 @@ export interface QuickTimetableProps {
   onTimetableChanged?: (() => void) | undefined;
 }
 
-const DEFAULT_PERIODS = [
-  { periodNumber: 1, name: "Period 1", startTime: "08:00", endTime: "08:45", periodType: "REGULAR" },
-  { periodNumber: 2, name: "Period 2", startTime: "08:45", endTime: "09:30", periodType: "REGULAR" },
-  { periodNumber: 3, name: "Period 3", startTime: "09:30", endTime: "10:15", periodType: "REGULAR" },
-  { periodNumber: 4, name: "Period 4", startTime: "10:30", endTime: "11:15", periodType: "REGULAR" },
-  { periodNumber: 5, name: "Period 5", startTime: "11:15", endTime: "12:00", periodType: "REGULAR" },
-  { periodNumber: 6, name: "Period 6", startTime: "12:00", endTime: "12:45", periodType: "REGULAR" },
-  { periodNumber: 7, name: "Period 7", startTime: "13:30", endTime: "14:15", periodType: "REGULAR" },
-  { periodNumber: 8, name: "Period 8", startTime: "14:15", endTime: "15:00", periodType: "REGULAR" },
-];
-
 export function QuickTimetable({
   classId,
   sectionId,
   sections,
   classSubjects,
   teachers,
+  rooms = [],
   bellPeriods,
   timetable,
   isAdmin,
@@ -125,12 +132,12 @@ export function QuickTimetable({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  // Active periods list
+  // Active periods list strictly from bell_schedule (zero hardcoded 08:00-15:00 fallback)
   const effectivePeriods = useMemo(() => {
     if (bellPeriods && bellPeriods.length > 0) {
       return [...bellPeriods].sort((a, b) => a.periodNumber - b.periodNumber);
     }
-    return DEFAULT_PERIODS;
+    return [];
   }, [bellPeriods]);
 
   // Target section for "Copy to section" tool
@@ -182,12 +189,17 @@ export function QuickTimetable({
   const [formData, setFormData] = useState({
     subjectId: "",
     teacherId: "",
+    roomId: "",
     roomNumber: "",
     periodType: "REGULAR",
   });
 
-  // Post-mutation feedback strip state
+  // Post-mutation feedback & atomic batch conflict banner state
   const [lastActionOutcome, setLastActionOutcome] = useState<string | null>(null);
+  const [batchConflict, setBatchConflict] = useState<{
+    message: string;
+    conflicts?: TimetableBatchConflict[] | undefined;
+  } | null>(null);
 
   const currentSection = sections.find((s) => s.id === sectionId);
 
@@ -209,10 +221,19 @@ export function QuickTimetable({
       existingEntry: existing,
     });
 
+    const matchedRoom =
+      rooms.find((r) => r.id === existing?.roomId) ||
+      rooms.find(
+        (r) =>
+          existing?.roomNumber &&
+          r.code.toUpperCase() === existing.roomNumber.trim().toUpperCase(),
+      );
+
     setFormData({
       subjectId: existing?.subjectId || "",
       teacherId: existing?.teacherId || "",
-      roomNumber: existing?.roomNumber || "",
+      roomId: matchedRoom?.id || existing?.roomId || "",
+      roomNumber: matchedRoom?.code || existing?.roomNumber || "",
       periodType: existing?.periodType || period.periodType || "REGULAR",
     });
 
@@ -245,10 +266,11 @@ export function QuickTimetable({
   const handleSavePeriod = () => {
     if (!activeSlot || !sectionId) return;
     setClashError(null);
+    setBatchConflict(null);
 
     startTransition(async () => {
       try {
-        await saveTimetablePeriod({
+        const res = await saveTimetablePeriod({
           sectionId,
           dayOfWeek: activeSlot.day,
           periodNumber: activeSlot.periodNumber,
@@ -257,9 +279,17 @@ export function QuickTimetable({
           periodType: formData.periodType as any,
           subjectId: formData.subjectId || null,
           teacherId: formData.teacherId || null,
+          roomId: formData.roomId || null,
           roomNumber: formData.roomNumber || null,
           isManualOverride: true,
         });
+
+        // Unified conflict surface: map both structured ROOM_CONFLICT returns
+        // and thrown teacher/auth conflict errors into setClashError.
+        if (res && !res.success) {
+          setClashError(res.error || "Scheduling conflict detected.");
+          return;
+        }
 
         toast.success(
           `Period ${activeSlot.periodNumber} (${activeSlot.day.slice(0, 3)}) saved`,
@@ -303,22 +333,26 @@ export function QuickTimetable({
     });
   };
 
-  // Copy Monday to all days
+  // Copy Monday to all days (atomic all-or-nothing)
   const handleCopyMonday = () => {
     if (!sectionId) return;
+    setBatchConflict(null);
 
     startTransition(async () => {
       try {
         const res = await copyMondayToAllDays(sectionId);
-        if (res.conflictCount > 0) {
-          toast.warning(
-            `Copied ${res.copiedCount} periods across Tue-Sat. ${res.conflictCount} periods skipped due to teacher clashes.`,
-          );
-        } else {
-          toast.success(
-            `Successfully copied Monday schedule to all days (${res.copiedCount} periods updated).`,
-          );
+        if (!res.success) {
+          setBatchConflict({
+            message: res.error,
+            conflicts: res.conflicts,
+          });
+          toast.error(res.error);
+          return;
         }
+
+        toast.success(
+          `Successfully copied Monday schedule to all days (${res.copiedCount} periods updated).`,
+        );
         setLastActionOutcome(`Copied Monday schedule across all days`);
 
         if (onTimetableChanged) {
@@ -332,9 +366,10 @@ export function QuickTimetable({
     });
   };
 
-  // Copy to another section
+  // Copy to another section (atomic all-or-nothing)
   const handleCopySection = () => {
     if (!sectionId || !targetSectionId) return;
+    setBatchConflict(null);
 
     startTransition(async () => {
       try {
@@ -342,15 +377,18 @@ export function QuickTimetable({
         const targetName =
           sections.find((s) => s.id === targetSectionId)?.name || "target section";
 
-        if (res.conflictCount > 0) {
-          toast.warning(
-            `Copied ${res.copiedCount} periods to Section ${targetName}. ${res.conflictCount} periods skipped due to teacher clashes.`,
-          );
-        } else {
-          toast.success(
-            `Successfully copied timetable to Section ${targetName} (${res.copiedCount} periods).`,
-          );
+        if (!res.success) {
+          setBatchConflict({
+            message: res.error,
+            conflicts: res.conflicts,
+          });
+          toast.error(res.error);
+          return;
         }
+
+        toast.success(
+          `Successfully copied timetable to Section ${targetName} (${res.copiedCount} periods).`,
+        );
         setLastActionOutcome(`Copied timetable to Section ${targetName}`);
 
         if (onTimetableChanged) {
@@ -415,6 +453,7 @@ export function QuickTimetable({
   const handleConfirmGenerate = () => {
     if (!sectionId || !previewData?.slots) return;
     setIsCommitting(true);
+    setBatchConflict(null);
 
     startTransition(async () => {
       try {
@@ -437,7 +476,13 @@ export function QuickTimetable({
             router.refresh();
           }
         } else {
-          toast.error("Failed to commit generated timetable.");
+          const msg = result.error || "Failed to commit generated timetable.";
+          setPreviewError(msg);
+          setBatchConflict({
+            message: msg,
+            conflicts: result.conflicts,
+          });
+          toast.error(msg);
         }
       } catch (err: any) {
         toast.error(err?.message || "Error committing timetable.");
@@ -546,6 +591,43 @@ export function QuickTimetable({
           </div>
         )}
       </div>
+
+      {/* ─── BATCH CONFLICT BANNER (All-or-nothing copy/commit guard) ─────── */}
+      {batchConflict && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3.5 text-xs text-rose-700 dark:text-rose-300 space-y-2"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Timetable Conflict / समय-सारणी टकराव</p>
+                <p>{batchConflict.message}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBatchConflict(null)}
+              className="text-rose-600 hover:underline font-semibold shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+          {batchConflict.conflicts && batchConflict.conflicts.length > 0 && (
+            <ul className="list-disc pl-5 space-y-1 text-[11px]">
+              {batchConflict.conflicts.slice(0, 6).map((c, idx) => (
+                <li key={`${c.dayOfWeek}-${c.periodNumber}-${idx}`}>
+                  <strong>
+                    {c.dayOfWeek} P{c.periodNumber}
+                  </strong>{" "}
+                  ({c.conflictType}): {c.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* ─── NEXT BEST ACTION FEEDBACK STRIP ──────────────────────────────── */}
       {lastActionOutcome && (
@@ -658,9 +740,9 @@ export function QuickTimetable({
                           <span className="text-[10px] text-gray-500 dark:text-gray-400 block truncate mt-0.5">
                             {entry.teacher?.email || "No teacher"}
                           </span>
-                          {entry.roomNumber && (
+                          {(entry.room?.code || entry.roomNumber) && (
                             <span className="text-[10px] text-gray-400 block font-mono mt-0.5">
-                              Rm {entry.roomNumber}
+                              Rm {entry.room?.code || entry.roomNumber}
                             </span>
                           )}
                         </div>
@@ -780,9 +862,9 @@ export function QuickTimetable({
                         {entry.teacher?.email || "No teacher assigned"}
                       </span>
                     </div>
-                    {entry.roomNumber && (
+                    {(entry.room?.code || entry.roomNumber) && (
                       <span className="text-[10px] font-mono text-gray-400 bg-gray-100 bg-muted/60 px-2 py-1 rounded-lg shrink-0">
-                        Rm {entry.roomNumber}
+                        Rm {entry.room?.code || entry.roomNumber}
                       </span>
                     )}
                   </div>
@@ -855,7 +937,10 @@ export function QuickTimetable({
 
           {/* Conflict Alert Banner */}
           {clashError && (
-            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2 animate-fade-in">
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2 animate-fade-in"
+            >
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <div className="flex-1">
                 <span className="font-bold block">Scheduling Conflict</span>
@@ -957,18 +1042,38 @@ export function QuickTimetable({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">
-                    Room Number
+                  <label
+                    htmlFor="timetable-slot-room-select"
+                    className="block text-[11px] font-bold uppercase text-gray-400 mb-1"
+                  >
+                    Room / कमरा
                   </label>
-                  <input
-                    type="text"
-                    value={formData.roomNumber}
-                    onChange={(e) =>
-                      setFormData({ ...formData, roomNumber: e.target.value })
-                    }
-                    placeholder="e.g. Rm 101, Lab 2"
+                  <select
+                    id="timetable-slot-room-select"
+                    value={formData.roomId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const matched = rooms.find((r) => r.id === nextId);
+                      setFormData({
+                        ...formData,
+                        roomId: nextId,
+                        roomNumber: matched ? matched.code : "",
+                      });
+                    }}
                     className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-white bg-muted/60 px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
-                  />
+                  >
+                    <option value="">Unassigned / आवंटित नहीं</option>
+                    {!formData.roomId && formData.roomNumber && (
+                      <option value="" disabled>
+                        Legacy: {formData.roomNumber}
+                      </option>
+                    )}
+                    {rooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.code} — {r.name} ({r.roomType}, Cap: {r.capacity})
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>

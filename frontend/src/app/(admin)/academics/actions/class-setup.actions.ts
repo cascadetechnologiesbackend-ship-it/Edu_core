@@ -35,6 +35,7 @@ import {
 import { clearTeacherScopeCache } from "@/lib/teacherEventEngine/scopeResolver";
 import { getCanonicalTeachingStaff } from "../../hr/teachingStaff";
 import { getClientRequestContext } from "@/lib/requestContext";
+import { validateSectionRoom } from "@/lib/roomsService";
 
 async function enrichWithTeachingStaff(schoolId: string, cls: any) {
   if (!cls) return cls;
@@ -99,6 +100,7 @@ export async function createClassSetup(data: {
     name: string;
     capacity: number;
     classTeacherId?: string | null;
+    roomId?: string | null;
     roomNumber?: string | null;
   }[];
   subjectIds: string[];
@@ -137,20 +139,32 @@ export async function createClassSetup(data: {
 
       if (!newClass) throw new Error("Failed to create classroom");
 
-      // 2. Create sections
+      // 2. Create sections (BL3: validate roomId belongs to the same school)
       if (data.sections && data.sections.length > 0) {
-        const createdSections = await tx
-          .insert(sections)
-          .values(
-            data.sections.map((s) => ({
+        const resolvedSections = await Promise.all(
+          data.sections.map(async (s) => {
+            let resolvedRoomId: string | null = null;
+            let resolvedRoomNumber: string | null = s.roomNumber ? s.roomNumber.trim() : null;
+            if (s.roomId) {
+              const validRoom = await validateSectionRoom(tx, session.user.schoolId, s.roomId);
+              resolvedRoomId = validRoom.id;
+              resolvedRoomNumber = validRoom.code;
+            }
+            return {
               schoolId: session.user.schoolId,
               classId: newClass.id,
               name: s.name.trim(),
               capacity: s.capacity ?? 40,
               classTeacherId: s.classTeacherId ? s.classTeacherId : null,
-              roomNumber: s.roomNumber ? s.roomNumber.trim() : null,
-            })),
-          )
+              roomId: resolvedRoomId,
+              roomNumber: resolvedRoomNumber,
+            };
+          }),
+        );
+
+        const createdSections = await tx
+          .insert(sections)
+          .values(resolvedSections)
           .returning({ id: sections.id, classTeacherId: sections.classTeacherId });
 
         const todayStr = new Date().toISOString().split("T")[0]!;

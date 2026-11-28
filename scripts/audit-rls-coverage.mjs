@@ -57,14 +57,14 @@ const failClosedPolicyTables = new Set();
 for (const file of migrationFiles) {
   const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
   
-  // Check static ALTER TABLE "tbl" ENABLE ROW LEVEL SECURITY
-  const enableRegex = /ALTER TABLE\s+["']?(\w+)["']?\s+ENABLE ROW LEVEL SECURITY/gi;
+  // Check static ALTER TABLE [schema.]"tbl" ENABLE/FORCE ROW LEVEL SECURITY
+  const enableRegex = /ALTER TABLE\s+(?:["']?\w+["']?\.)?["']?(\w+)["']?\s+ENABLE ROW LEVEL SECURITY/gi;
   let m;
   while ((m = enableRegex.exec(sql)) !== null) {
     rlsAppliedTables.add(m[1].toLowerCase());
   }
 
-  const forceRegex = /ALTER TABLE\s+["']?(\w+)["']?\s+FORCE ROW LEVEL SECURITY/gi;
+  const forceRegex = /ALTER TABLE\s+(?:["']?\w+["']?\.)?["']?(\w+)["']?\s+FORCE ROW LEVEL SECURITY/gi;
   while ((m = forceRegex.exec(sql)) !== null) {
     forceRlsTables.add(m[1].toLowerCase());
   }

@@ -14,7 +14,17 @@ type Section = {
   name: string;
   capacity: number;
   classTeacherId: string | null;
+  roomId?: string | null | undefined;
   roomNumber: string | null;
+};
+
+type RoomOption = {
+  id: string;
+  code: string;
+  name: string;
+  roomType: string;
+  capacity: number;
+  isExamUsable?: boolean | undefined;
 };
 
 type Classroom = {
@@ -36,10 +46,12 @@ type Teacher = {
 export default function ClassroomsTab({
   classrooms,
   teachers,
+  rooms = [],
   isAdmin,
 }: {
   classrooms: Classroom[];
   teachers: Teacher[];
+  rooms?: RoomOption[] | undefined;
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -48,6 +60,7 @@ export default function ClassroomsTab({
   const [showSectionForm, setShowSectionForm] = useState(false);
   const [selectedClassId, setSelectedClassId] = useState("");
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
+  const [sectionError, setSectionError] = useState<string | null>(null);
 
   const [classData, setClassData] = useState({
     gradeLevel: "CLASS_1",
@@ -58,6 +71,7 @@ export default function ClassroomsTab({
     name: "A",
     capacity: 30,
     classTeacherId: "",
+    roomId: "",
     roomNumber: "",
   });
 
@@ -72,18 +86,24 @@ export default function ClassroomsTab({
 
   const handleSectionSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setSectionError(null);
     startTransition(async () => {
-      await saveSection({
-        ...(editingSectionId ? { id: editingSectionId } : {}),
-        classId: selectedClassId,
-        name: sectionData.name,
-        capacity: sectionData.capacity,
-        classTeacherId: sectionData.classTeacherId || null,
-        roomNumber: sectionData.roomNumber || null,
-      });
-      setShowSectionForm(false);
-      setEditingSectionId(null);
-      router.refresh();
+      try {
+        await saveSection({
+          ...(editingSectionId ? { id: editingSectionId } : {}),
+          classId: selectedClassId,
+          name: sectionData.name,
+          capacity: sectionData.capacity,
+          classTeacherId: sectionData.classTeacherId || null,
+          roomId: sectionData.roomId || null,
+          roomNumber: sectionData.roomNumber || null,
+        });
+        setShowSectionForm(false);
+        setEditingSectionId(null);
+        router.refresh();
+      } catch (err: any) {
+        setSectionError(err?.message || "Failed to save section.");
+      }
     });
   };
 
@@ -311,18 +331,47 @@ export default function ClassroomsTab({
               </select>
             )}
           </div>
+          {sectionError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 dark:border-red-900/40 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+            >
+              {sectionError}
+            </div>
+          )}
           <div>
-            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">
-              Room Number
+            <label
+              htmlFor="classroom-section-room-select"
+              className="block text-xs font-semibold text-gray-500 uppercase mb-1"
+            >
+              Room / कमरा
             </label>
-            <input
-              type="text"
-              value={sectionData.roomNumber}
-              onChange={(e) =>
-                setSectionData({ ...sectionData, roomNumber: e.target.value })
-              }
-              className="w-full rounded-md border border-gray-300 dark:border-border/40 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
-            />
+            <select
+              id="classroom-section-room-select"
+              value={sectionData.roomId}
+              onChange={(e) => {
+                const nextRoomId = e.target.value;
+                const matched = rooms.find((r) => r.id === nextRoomId);
+                setSectionData({
+                  ...sectionData,
+                  roomId: nextRoomId,
+                  roomNumber: matched ? matched.code : "",
+                });
+              }}
+              className="w-full rounded-md border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+            >
+              <option value="">Unassigned / आवंटित नहीं</option>
+              {!sectionData.roomId && sectionData.roomNumber && (
+                <option value="" disabled>
+                  Legacy: {sectionData.roomNumber}
+                </option>
+              )}
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.code} — {r.name} ({r.roomType}, Cap: {r.capacity})
+                </option>
+              ))}
+            </select>
           </div>
         </form>
       </AppModal>
@@ -348,10 +397,12 @@ export default function ClassroomsTab({
                   onClick={() => {
                     setSelectedClassId(cls.id);
                     setEditingSectionId(null);
+                    setSectionError(null);
                     setSectionData({
                       name: String.fromCharCode(65 + cls.sections.length),
                       capacity: 30,
                       classTeacherId: "",
+                      roomId: "",
                       roomNumber: "",
                     });
                     setShowSectionForm(true);
@@ -378,6 +429,13 @@ export default function ClassroomsTab({
                     const assignedTeacher = teachers.find(
                       (t) => t.id === sec.classTeacherId
                     );
+                    const matchedRoom =
+                      rooms.find((r) => r.id === sec.roomId) ||
+                      rooms.find(
+                        (r) =>
+                          sec.roomNumber &&
+                          r.code.toUpperCase() === sec.roomNumber.trim().toUpperCase()
+                      );
                     const teacherDisplay = assignedTeacher
                       ? (assignedTeacher.displayName || assignedTeacher.name || assignedTeacher.email)
                       : "Unassigned";
@@ -392,9 +450,11 @@ export default function ClassroomsTab({
                             <p className="font-bold text-gray-900 dark:text-white">
                               Section {sec.name}
                             </p>
-                            {sec.roomNumber && (
+                            {(matchedRoom || sec.roomNumber) && (
                               <span className="text-[11px] font-medium bg-gray-200/60 bg-muted/60 text-gray-600 dark:text-gray-300 px-2 py-0.5 rounded-md">
-                                Room {sec.roomNumber}
+                                {matchedRoom
+                                  ? `Room ${matchedRoom.code} (Cap: ${matchedRoom.capacity})`
+                                  : `Room ${sec.roomNumber}`}
                               </span>
                             )}
                           </div>
@@ -425,11 +485,13 @@ export default function ClassroomsTab({
                               onClick={() => {
                                 setSelectedClassId(cls.id);
                                 setEditingSectionId(sec.id);
+                                setSectionError(null);
                                 setSectionData({
                                   name: sec.name,
                                   capacity: sec.capacity,
                                   classTeacherId: sec.classTeacherId || "",
-                                  roomNumber: sec.roomNumber || "",
+                                  roomId: matchedRoom?.id || sec.roomId || "",
+                                  roomNumber: matchedRoom?.code || sec.roomNumber || "",
                                 });
                                 setShowSectionForm(true);
                               }}

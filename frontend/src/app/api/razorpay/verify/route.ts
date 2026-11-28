@@ -17,6 +17,7 @@ import {
   getCashMainChartAccountId,
   getStudentReceivableChartAccountId,
 } from "@/lib/chartOfAccountsEngine";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 
 export async function POST(req: Request) {
   try {
@@ -240,21 +241,30 @@ export async function POST(req: Request) {
         : await getCashMainChartAccountId(lockedInvoice.schoolId, tx);
       const studentReceivableAccountId = await getStudentReceivableChartAccountId(lockedInvoice.schoolId, tx);
 
-      const txNumber = `TX-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-
-      await tx.insert(accountLedgerTransactions).values({
+      await postSystemVoucher({
         schoolId: lockedInvoice.schoolId,
-        transactionNumber: txNumber,
-        sourceType: "FEE_COLLECTION",
+        voucherType: "RECEIPT",
+        voucherDate: new Date(),
+        narration: `Online Gateway Settlement (Razorpay) - Payment ID: ${razorpay_payment_id}`,
+        partyType: "STUDENT",
+        partyId: lockedInvoice.studentId,
+        sourceType: "FEE_PAYMENT",
         sourceId: createdPaymentId || log.id,
         bankAccountId: primaryBankId,
-        debitAccountId: bankChartAccountId,
-        creditAccountId: studentReceivableAccountId,
-        transactionType: "CREDIT",
-        amount: amountPaid.toFixed(2),
-        description: `Online Gateway Settlement (Razorpay) - Payment ID: ${razorpay_payment_id}`,
-        transactionDate: new Date(),
-        createdById: session.user.id || null,
+        actorUserId: session.user.id || null,
+        lines: [
+          {
+            accountId: bankChartAccountId,
+            debitAmount: amountPaid.toFixed(2),
+            particulars: `Razorpay Payment ${razorpay_payment_id}`,
+          },
+          {
+            accountId: studentReceivableAccountId,
+            creditAmount: amountPaid.toFixed(2),
+            particulars: `Student Receivable Settlement`,
+          },
+        ],
+        tx,
       });
 
       if (primaryBankId) {

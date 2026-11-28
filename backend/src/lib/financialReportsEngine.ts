@@ -9,9 +9,13 @@ import {
   feeConcessions,
   feeInvoices,
   feeStructures,
+  vouchers,
+  voucherLines,
+  budgets,
 } from "@/db/schema";
 import { eq, and, gte, lte, sql } from "drizzle-orm";
 import { ensureSchoolChartOfAccounts } from "./chartOfAccountsEngine";
+import { toPaise, fromPaise } from "./feeAssignmentEngine";
 
 export interface DateFilterOptions {
   startDate?: Date | string | null;
@@ -621,4 +625,296 @@ export async function generateConcessionSummaryReport(
       return await runReport(trx);
     });
   }
+}
+
+// ─── WP10b Additions: GST, TDS, Cash Flow, Budget vs Actual (BigInt Paise) ────
+
+export async function generateGstSummaryReport(
+  schoolId: string,
+  options?: DateFilterOptions,
+) {
+  return withTenant(schoolId, async (tx) => {
+    const startIso = options?.startDate
+      ? new Date(options.startDate).toISOString().slice(0, 10)
+      : "2000-01-01";
+    const endIso = options?.endDate
+      ? new Date(options.endDate).toISOString().slice(0, 10)
+      : "2099-12-31";
+
+    const vRows = await tx.query.vouchers.findMany({
+      where: and(
+        eq(vouchers.schoolId, schoolId),
+        eq(vouchers.status, "POSTED"),
+        gte(vouchers.voucherDate, startIso),
+        lte(vouchers.voucherDate, endIso),
+      ),
+      with: { lines: true },
+    });
+
+    const rateBuckets = new Map<
+      string,
+      { taxRate: string; taxablePaise: bigint; taxPaise: bigint; voucherCount: number }
+    >();
+
+    for (const v of vRows) {
+      for (const l of v.lines) {
+        const taxRate = Number(l.taxRate || 0);
+        const taxPaise = toPaise(l.taxAmount || "0");
+        if (taxRate <= 0 && taxPaise <= 0n) continue;
+        const rateKey = taxRate.toFixed(2);
+        const basePaise =
+          toPaise(l.debitAmount || "0") + toPaise(l.creditAmount || "0") - taxPaise;
+
+        let b = rateBuckets.get(rateKey);
+        if (!b) {
+          b = { taxRate: rateKey, taxablePaise: 0n, taxPaise: 0n, voucherCount: 0 };
+          rateBuckets.set(rateKey, b);
+        }
+        b.taxablePaise += basePaise > 0n ? basePaise : 0n;
+        b.taxPaise += taxPaise;
+        b.voucherCount++;
+      }
+    }
+
+    let totalTaxablePaise = 0n;
+    let totalTaxPaise = 0n;
+    const rows = Array.from(rateBuckets.values()).map((b) => {
+      totalTaxablePaise += b.taxablePaise;
+      totalTaxPaise += b.taxPaise;
+      const halfTax = b.taxPaise / 2n;
+      return {
+        taxRate: b.taxRate,
+        voucherCount: b.voucherCount,
+        taxableAmount: fromPaise(b.taxablePaise),
+        cgstAmount: fromPaise(halfTax),
+        sgstAmount: fromPaise(b.taxPaise - halfTax),
+        totalTaxAmount: fromPaise(b.taxPaise),
+      };
+    });
+
+    return {
+      rows,
+      totalTaxable: fromPaise(totalTaxablePaise),
+      totalTax: fromPaise(totalTaxPaise),
+    };
+  });
+}
+
+export async function generateTdsPayableReport(
+  schoolId: string,
+  options?: DateFilterOptions,
+) {
+  return withTenant(schoolId, async (tx) => {
+    const startIso = options?.startDate
+      ? new Date(options.startDate).toISOString().slice(0, 10)
+      : "2000-01-01";
+    const endIso = options?.endDate
+      ? new Date(options.endDate).toISOString().slice(0, 10)
+      : "2099-12-31";
+
+    const vRows = await tx.query.vouchers.findMany({
+      where: and(
+        eq(vouchers.schoolId, schoolId),
+        eq(vouchers.status, "POSTED"),
+        gte(vouchers.voucherDate, startIso),
+        lte(vouchers.voucherDate, endIso),
+      ),
+    });
+
+    let totalGrossPaise = 0n;
+    let totalTdsPaise = 0n;
+    const rows = [];
+
+    for (const v of vRows) {
+      if (v.voucherType !== "PAYMENT" && v.voucherType !== "PURCHASE") continue;
+      const rateNum = Number(v.tdsRate || 0);
+      if (rateNum <= 0) continue;
+      const grossPaise = toPaise(v.amount);
+      const rateBps = BigInt(Math.round(rateNum * 100)); // 1% = 100 bps
+      const tdsPaise = (grossPaise * rateBps) / 10000n;
+      totalGrossPaise += grossPaise;
+      totalTdsPaise += tdsPaise;
+      rows.push({
+        voucherId: v.id,
+        voucherNumber: v.voucherNumber,
+        voucherDate: v.voucherDate,
+        partyId: v.partyId,
+        grossAmount: fromPaise(grossPaise),
+        tdsRate: rateNum.toFixed(2),
+        tdsPayable: fromPaise(tdsPaise),
+        netPayable: fromPaise(grossPaise - tdsPaise),
+      });
+    }
+
+    return {
+      rows,
+      totalGross: fromPaise(totalGrossPaise),
+      totalTdsPayable: fromPaise(totalTdsPaise),
+    };
+  });
+}
+
+export async function generateCashFlowReport(
+  schoolId: string,
+  options?: DateFilterOptions,
+) {
+  return withTenant(schoolId, async (tx) => {
+    const startDt = options?.startDate
+      ? new Date(`${new Date(options.startDate).toISOString().slice(0, 10)}T00:00:00.000Z`)
+      : new Date("2000-01-01T00:00:00.000Z");
+    const endDt = options?.endDate
+      ? new Date(`${new Date(options.endDate).toISOString().slice(0, 10)}T23:59:59.999Z`)
+      : new Date("2099-12-31T23:59:59.999Z");
+
+    const [assetAccounts, ledgerRows] = await Promise.all([
+      tx.query.chartOfAccounts.findMany({
+        where: and(
+          eq(chartOfAccounts.schoolId, schoolId),
+          eq(chartOfAccounts.type, "ASSET"),
+          eq(chartOfAccounts.isActive, true),
+        ),
+      }),
+      tx.query.accountLedgerTransactions.findMany({
+        where: and(
+          eq(accountLedgerTransactions.schoolId, schoolId),
+          gte(accountLedgerTransactions.transactionDate, startDt),
+          lte(accountLedgerTransactions.transactionDate, endDt),
+        ),
+      }),
+    ]);
+
+    const cashBankIds = new Set(
+      assetAccounts
+        .filter((a) => {
+          const c = a.code.toUpperCase();
+          const n = a.name.toUpperCase();
+          return c.startsWith("10") || n.includes("CASH") || n.includes("BANK");
+        })
+        .map((a) => a.id),
+    );
+
+    const monthlyMap = new Map<
+      string,
+      { month: string; inflowPaise: bigint; outflowPaise: bigint }
+    >();
+
+    for (const row of ledgerRows) {
+      const month = row.transactionDate.toISOString().slice(0, 7);
+      const amtPaise = toPaise(row.amount || "0");
+      let entry = monthlyMap.get(month);
+      if (!entry) {
+        entry = { month, inflowPaise: 0n, outflowPaise: 0n };
+        monthlyMap.set(month, entry);
+      }
+      if (row.debitAccountId && cashBankIds.has(row.debitAccountId)) {
+        entry.inflowPaise += amtPaise;
+      }
+      if (row.creditAccountId && cashBankIds.has(row.creditAccountId)) {
+        entry.outflowPaise += amtPaise;
+      }
+    }
+
+    let totalInflowPaise = 0n;
+    let totalOutflowPaise = 0n;
+    const rows = Array.from(monthlyMap.values())
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map((m) => {
+        totalInflowPaise += m.inflowPaise;
+        totalOutflowPaise += m.outflowPaise;
+        return {
+          month: m.month,
+          inflow: fromPaise(m.inflowPaise),
+          outflow: fromPaise(m.outflowPaise),
+          netCashFlow: fromPaise(m.inflowPaise - m.outflowPaise),
+        };
+      });
+
+    return {
+      rows,
+      totalInflow: fromPaise(totalInflowPaise),
+      totalOutflow: fromPaise(totalOutflowPaise),
+      netCashFlow: fromPaise(totalInflowPaise - totalOutflowPaise),
+    };
+  });
+}
+
+export async function generateBudgetVsActualReport(
+  schoolId: string,
+  academicYearId: string,
+) {
+  return withTenant(schoolId, async (tx) => {
+    const [ay, budgetRows, accounts, ledgerRows] = await Promise.all([
+      tx.query.academicYears.findFirst({
+        where: and(
+          eq(academicYears.id, academicYearId),
+          eq(academicYears.schoolId, schoolId),
+        ),
+      }),
+      tx.query.budgets.findMany({
+        where: and(
+          eq(budgets.schoolId, schoolId),
+          eq(budgets.academicYearId, academicYearId),
+        ),
+      }),
+      tx.query.chartOfAccounts.findMany({
+        where: eq(chartOfAccounts.schoolId, schoolId),
+      }),
+      tx.query.accountLedgerTransactions.findMany({
+        where: eq(accountLedgerTransactions.schoolId, schoolId),
+      }),
+    ]);
+
+    const accMap = new Map(accounts.map((a) => [a.id, a]));
+    const startDt = ay?.startDate ? new Date(ay.startDate) : new Date("2000-01-01");
+    const endDt = ay?.endDate ? new Date(ay.endDate) : new Date("2099-12-31");
+
+    const actualMap = new Map<string, bigint>();
+    for (const row of ledgerRows) {
+      if (row.transactionDate < startDt || row.transactionDate > endDt) continue;
+      const amt = toPaise(row.amount || "0");
+      if (row.debitAccountId) {
+        const acc = accMap.get(row.debitAccountId);
+        const sign = acc?.type === "EXPENSE" || acc?.type === "ASSET" ? 1n : -1n;
+        actualMap.set(
+          row.debitAccountId,
+          (actualMap.get(row.debitAccountId) || 0n) + amt * sign,
+        );
+      }
+      if (row.creditAccountId) {
+        const acc = accMap.get(row.creditAccountId);
+        const sign = acc?.type === "REVENUE" || acc?.type === "LIABILITY" || acc?.type === "EQUITY" ? 1n : -1n;
+        actualMap.set(
+          row.creditAccountId,
+          (actualMap.get(row.creditAccountId) || 0n) + amt * sign,
+        );
+      }
+    }
+
+    let totalBudgetPaise = 0n;
+    let totalActualPaise = 0n;
+    const rows = budgetRows.map((b) => {
+      const acc = accMap.get(b.accountId);
+      const budPaise = toPaise(b.budgetAmount);
+      const actPaise = actualMap.get(b.accountId) || 0n;
+      totalBudgetPaise += budPaise;
+      totalActualPaise += actPaise;
+      return {
+        accountId: b.accountId,
+        code: acc?.code || "—",
+        name: acc?.name || "Account",
+        type: acc?.type || "EXPENSE",
+        budgetAmount: fromPaise(budPaise),
+        actualAmount: fromPaise(actPaise),
+        variance: fromPaise(budPaise - actPaise),
+      };
+    });
+
+    return {
+      academicYearId,
+      rows,
+      totalBudget: fromPaise(totalBudgetPaise),
+      totalActual: fromPaise(totalActualPaise),
+      totalVariance: fromPaise(totalBudgetPaise - totalActualPaise),
+    };
+  });
 }

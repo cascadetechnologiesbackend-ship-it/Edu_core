@@ -90,11 +90,16 @@ describe("Phase D1-L1: North-Star Onboarding Telemetry & The Onboarding Clock", 
   });
 
   beforeEach(async () => {
-    // Clean telemetry events for both dedicated onboarding schools before each test
-    await db.delete(usageEvents).where(eq(usageEvents.schoolId, schoolA.id));
-    await db.delete(usageEvents).where(eq(usageEvents.schoolId, schoolB.id));
-    // Reset schoolA.createdAt to right now so elapsed working days calculation starts fresh
+    // Clean telemetry events for both dedicated onboarding schools before each test (under FORCE RLS)
+    await withTenant(schoolA.id, async (tx) => {
+      await tx.delete(usageEvents).where(eq(usageEvents.schoolId, schoolA.id));
+    });
+    await withTenant(schoolB.id, async (tx) => {
+      await tx.delete(usageEvents).where(eq(usageEvents.schoolId, schoolB.id));
+    });
+    // Reset createdAt for both test schools so elapsed working days calculation starts fresh
     await db.update(schools).set({ createdAt: new Date() }).where(eq(schools.id, schoolA.id));
+    await db.update(schools).set({ createdAt: new Date() }).where(eq(schools.id, schoolB.id));
   });
 
   describe("1. Strict Tenant Isolation (AC-D1-2)", () => {

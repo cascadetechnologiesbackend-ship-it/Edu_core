@@ -190,6 +190,20 @@ export const CONSENT_PURPOSES: readonly ConsentPurpose[] = [
     dataCategories: ["name", "contact_details", "graduation_year"],
     retentionDays: 1095,
   },
+  {
+    id: "apaar_identity",
+    label: "APAAR / ABC Government Academic ID Issuance",
+    labelHindi: "APAAR / ABC सरकारी शैक्षणिक पहचान पत्र जारी करना",
+    description:
+      "With explicit parental consent, we verify demographic details and UDISE+ PEN to generate or link your child's 12-digit APAAR ID.",
+    descriptionHindi:
+      "अभिभावक की स्पष्ट सहमति से, हम आपके बच्चे का 12-अंकीय APAAR पहचान पत्र बनाने या जोड़ने के लिए जनसांख्यिकीय विवरण और UDISE+ PEN सत्यापित करते हैं।",
+    mandatory: false,
+    legalBasis:
+      "MoE APAAR Guidelines + DPDP Act 2023 Section 9 — Explicit verifiable parental consent",
+    dataCategories: ["name", "date_of_birth", "gender", "pen_number", "aadhaar_last4", "apaar_id"],
+    retentionDays: 3650,
+  },
 ] as const satisfies readonly ConsentPurpose[];
 
 // ─── Lookup helpers ───────────────────────────────────────────────────────────

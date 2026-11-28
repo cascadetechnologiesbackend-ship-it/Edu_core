@@ -17,6 +17,14 @@ vi.mock("@/workers/financeAutomation", () => ({
   archiveReceiptPdfToS3: vi.fn().mockResolvedValue({ success: true, s3Key: "test.pdf" }),
 }));
 
+let activeLedgerRef: any[] | null = null;
+vi.mock("@schoolmitra/backend/lib/voucherPostingService", () => ({
+  postSystemVoucher: vi.fn(async (params: any) => {
+    if (activeLedgerRef) activeLedgerRef.push(params);
+    return { voucherId: "v-mock-concur", voucherNumber: "RCPT-CONCUR-1" };
+  }),
+}));
+
 describe("Money Path Concurrency & Idempotency Tests (S2-B)", () => {
   const secretKey = "u43q6hmds0h51Ri7qkkI8Bru";
   const webhookSecret = "test-webhook-secret-key-concurrency";
@@ -90,6 +98,7 @@ describe("Money Path Concurrency & Idempotency Tests (S2-B)", () => {
         isActive: true,
       },
     };
+    activeLedgerRef = state.ledger;
   });
 
   afterEach(() => {

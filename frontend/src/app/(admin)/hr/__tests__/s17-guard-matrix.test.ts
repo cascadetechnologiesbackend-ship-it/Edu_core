@@ -351,7 +351,7 @@ describe("S17 Guard Matrix & Tenant Isolation Suite", () => {
 
       expect(res.success).toBe(false);
       expect(res.conflict?.type).toBe("teacher_already_assigned");
-      expect(res.conflict?.message).toContain("Teacher is already class teacher of Grade 9 B");
+      expect(res.conflict?.message).toContain("Teacher is already assigned as Class Teacher of Grade 9 Section B");
     });
 
     it("allows assignment when forceTransfer is true, closing prior assignment", async () => {

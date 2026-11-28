@@ -7,6 +7,9 @@ export interface StudentIdCardData {
   studentId: string;
   name: string;
   admissionNo: string;
+  studentIdentifier?: string | null;
+  penNumber?: string | null;
+  apaarId?: string | null;
   rollNumber?: string | null;
   className: string;
   section?: string | null;
@@ -233,10 +236,28 @@ function StudentCardFront({
             <Text style={styles.metaLabel}>Class:</Text>
             <Text style={styles.metaValue}>{classSection}</Text>
           </View>
+          {student.studentIdentifier ? (
+            <View style={styles.metaRow}>
+              <Text style={styles.metaLabel}>Student ID:</Text>
+              <Text style={styles.metaValue}>{student.studentIdentifier}</Text>
+            </View>
+          ) : null}
           {student.rollNumber ? (
             <View style={styles.metaRow}>
               <Text style={styles.metaLabel}>Roll No:</Text>
               <Text style={styles.metaValue}>{student.rollNumber}</Text>
+            </View>
+          ) : null}
+          {student.penNumber ? (
+            <View style={styles.metaRow}>
+              <Text style={styles.metaLabel}>PEN:</Text>
+              <Text style={styles.metaValue}>{student.penNumber}</Text>
+            </View>
+          ) : null}
+          {student.apaarId ? (
+            <View style={styles.metaRow}>
+              <Text style={styles.metaLabel}>APAAR ID:</Text>
+              <Text style={styles.metaValue}>{student.apaarId}</Text>
             </View>
           ) : null}
           {student.bloodGroup ? (

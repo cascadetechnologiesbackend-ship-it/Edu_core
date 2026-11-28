@@ -32,6 +32,7 @@ interface FeeHead {
   isRefundable: boolean;
   isTaxable: boolean;
   gstPercentage: string | null;
+  prorationMode?: "NONE" | "MONTHLY" | "TERMWISE" | "FULL_YEAR" | null;
   isActive: boolean;
 }
 
@@ -60,6 +61,7 @@ export function FeeHeadsMaster({ feeHeads }: FeeHeadsMasterProps) {
     isRefundable: false,
     isTaxable: false,
     gstPercentage: "0",
+    prorationMode: "NONE",
   });
 
   const handleOpenAdd = () => {
@@ -76,6 +78,7 @@ export function FeeHeadsMaster({ feeHeads }: FeeHeadsMasterProps) {
       isRefundable: false,
       isTaxable: false,
       gstPercentage: "0",
+      prorationMode: "NONE",
     });
     setIsModalOpen(true);
   };
@@ -95,6 +98,7 @@ export function FeeHeadsMaster({ feeHeads }: FeeHeadsMasterProps) {
       isRefundable: head.isRefundable,
       isTaxable: head.isTaxable,
       gstPercentage: head.gstPercentage || "0",
+      prorationMode: head.prorationMode || "NONE",
     });
     setIsModalOpen(true);
   };
@@ -220,6 +224,7 @@ export function FeeHeadsMaster({ feeHeads }: FeeHeadsMasterProps) {
               <th className="py-3.5 px-4 min-w-[260px]">Head Particulars</th>
               <th className="py-3.5 px-4 w-24">Code</th>
               <th className="py-3.5 px-4 w-32">Nature / Category</th>
+              <th className="py-3.5 px-4 w-32">Mid-Year Proration</th>
               <th className="py-3.5 px-4 w-32 text-center">Discount Eligible</th>
               <th className="py-3.5 px-4 w-32 text-center">Late Fine Eligible</th>
               <th className="py-3.5 px-4 w-32 text-center">Refundable</th>
@@ -281,6 +286,13 @@ export function FeeHeadsMaster({ feeHeads }: FeeHeadsMasterProps) {
                         : head.category === "REFUNDABLE"
                         ? "Refundable"
                         : "Recurring"}
+                    </span>
+                  </td>
+
+                  {/* Mid-Year Proration */}
+                  <td className="py-4 px-4">
+                    <span className="font-mono text-xs px-2 py-0.5 rounded bg-muted text-foreground">
+                      {head.prorationMode || "NONE"}
                     </span>
                   </td>
 
@@ -457,6 +469,27 @@ export function FeeHeadsMaster({ feeHeads }: FeeHeadsMasterProps) {
                     <option value="MISCELLANEOUS">MISCELLANEOUS</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                  Mid-Year Proration Mode
+                </label>
+                <select
+                  value={formData.prorationMode || "NONE"}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      prorationMode: e.target.value as any,
+                    })
+                  }
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-border/40 bg-white dark:bg-muted/60 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="NONE">NONE (No Proration)</option>
+                  <option value="MONTHLY">MONTHLY (Remaining Months / Total Months)</option>
+                  <option value="TERMWISE">TERMWISE (Active &amp; Future Terms Full)</option>
+                  <option value="FULL_YEAR">FULL_YEAR (Charge Full Year)</option>
+                </select>
               </div>
 
               <div>

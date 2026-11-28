@@ -19,6 +19,7 @@ import {
   FileQuestion,
   FileText,
   BookMarked,
+  Building2,
   ArrowRight,
   CheckCircle2,
   Clock,
@@ -194,6 +195,14 @@ export default async function TeacherWorkHubPage() {
       icon: BookMarked,
       color: "text-teal-400 bg-teal-500/10 border-teal-500/20",
       statLabel: `${stats.syllabusProgressPct}% covered`,
+    },
+    {
+      title: "Exam Seating & Duties",
+      description: "Read-only published exam room seating grids and your invigilation room assignments.",
+      href: "/teacher/exam-seating",
+      icon: Building2,
+      color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20",
+      statLabel: "Published plans",
     },
   ];
 

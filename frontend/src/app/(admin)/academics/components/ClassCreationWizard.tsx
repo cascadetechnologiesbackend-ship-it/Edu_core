@@ -38,6 +38,15 @@ type ExistingClassroom = {
   displayName: string;
 };
 
+type RoomOption = {
+  id: string;
+  code: string;
+  name: string;
+  roomType: string;
+  capacity: number;
+  isExamUsable?: boolean | undefined;
+};
+
 const GRADE_LEVELS = [
   { value: "NURSERY", label: "Nursery" },
   { value: "LKG", label: "LKG" },
@@ -92,6 +101,7 @@ export default function ClassCreationWizard({
   existingSubjects = [],
   teachers = [],
   existingClassrooms = [],
+  rooms = [],
   onCreated,
 }: {
   isOpen: boolean;
@@ -99,6 +109,7 @@ export default function ClassCreationWizard({
   existingSubjects: Subject[];
   teachers: Teacher[];
   existingClassrooms?: ExistingClassroom[];
+  rooms?: RoomOption[] | undefined;
   onCreated?: (info: { classId: string; displayName: string }) => void;
 }) {
   const router = useRouter();
@@ -117,11 +128,12 @@ export default function ClassCreationWizard({
       name: string;
       capacity: number;
       classTeacherId: string;
+      roomId: string;
       roomNumber: string;
     }>
   >([
-    { name: "A", capacity: 40, classTeacherId: "", roomNumber: "" },
-    { name: "B", capacity: 40, classTeacherId: "", roomNumber: "" },
+    { name: "A", capacity: 40, classTeacherId: "", roomId: "", roomNumber: "" },
+    { name: "B", capacity: 40, classTeacherId: "", roomId: "", roomNumber: "" },
   ]);
 
   // Step 3: Subjects
@@ -175,7 +187,7 @@ export default function ClassCreationWizard({
     const nextLetter = letters[sectionsList.length] || `S${sectionsList.length + 1}`;
     setSectionsList([
       ...sectionsList,
-      { name: nextLetter, capacity: 40, classTeacherId: "", roomNumber: "" },
+      { name: nextLetter, capacity: 40, classTeacherId: "", roomId: "", roomNumber: "" },
     ]);
   };
 
@@ -186,13 +198,26 @@ export default function ClassCreationWizard({
 
   const updateSection = (
     idx: number,
-    field: "name" | "capacity" | "classTeacherId" | "roomNumber",
+    field: "name" | "capacity" | "classTeacherId" | "roomId" | "roomNumber",
     value: any,
   ) => {
     const updated = [...sectionsList];
     const current = updated[idx];
     if (!current) return;
     updated[idx] = { ...current, [field]: value };
+    setSectionsList(updated);
+  };
+
+  const updateSectionRoom = (idx: number, roomId: string) => {
+    const updated = [...sectionsList];
+    const current = updated[idx];
+    if (!current) return;
+    const matched = rooms.find((r) => r.id === roomId);
+    updated[idx] = {
+      ...current,
+      roomId,
+      roomNumber: matched ? matched.code : "",
+    };
     setSectionsList(updated);
   };
 
@@ -274,6 +299,7 @@ export default function ClassCreationWizard({
             name: s.name.trim(),
             capacity: s.capacity,
             classTeacherId: s.classTeacherId || null,
+            roomId: s.roomId || null,
             roomNumber: s.roomNumber?.trim() || null,
           })),
           subjectIds: selectedSubjectIds.filter((id) => !id.startsWith("temp-")),
@@ -556,15 +582,19 @@ export default function ClassCreationWizard({
                     <label className="block text-[10px] uppercase font-bold text-muted-foreground mb-1">
                       Room
                     </label>
-                    <input
-                      type="text"
-                      value={sec.roomNumber}
-                      onChange={(e) =>
-                        updateSection(idx, "roomNumber", e.target.value)
-                      }
-                      placeholder="101"
+                    <select
+                      aria-label={`Room for section ${sec.name || idx + 1}`}
+                      value={sec.roomId}
+                      onChange={(e) => updateSectionRoom(idx, e.target.value)}
                       className="w-full rounded-lg border border-border/40 bg-card text-foreground px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-[#00A3C4]/40 min-h-[36px]"
-                    />
+                    >
+                      <option value="">Unassigned</option>
+                      {rooms.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.code} — {r.name} (Cap: {r.capacity})
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="col-span-1 flex justify-center pt-4">

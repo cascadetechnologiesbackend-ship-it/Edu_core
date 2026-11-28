@@ -13,6 +13,7 @@ import { decryptData } from "@/lib/encryption";
 import { TRPCError } from "@trpc/server";
 import { logAuditEvent } from "@/lib/auditLogger";
 import { recordFirstAttendanceOnboarding } from "@/lib/northStarTelemetry";
+import { isStudentEffectiveOnDate, normalizeEffectiveDateOnly } from "@schoolmitra/validators";
 
 export const attendanceRouter = createTRPCRouter({
   // 1. Fetch available sections for the logged-in user (Teacher sees only their class; admin sees all)
@@ -142,8 +143,13 @@ export const attendanceRouter = createTRPCRouter({
         ]),
       );
 
-      // Map history back to a decrypted student list with existing attendance status
+      const targetDateIso = normalizeEffectiveDateOnly(input.date);
+
+      // Map history back to a decrypted student list, excluding mid-year joiners before effectiveFromDate
       return history
+        .filter((h: any) =>
+          isStudentEffectiveOnDate(h.student?.effectiveFromDate, targetDateIso),
+        )
         .map((h: any) => {
           const student = h.student;
           const record = attendanceMap.get(student.id);
@@ -252,8 +258,29 @@ export const attendanceRouter = createTRPCRouter({
       }
 
       const parsedDate = new Date(input.date);
+      const targetDateIso = normalizeEffectiveDateOnly(input.date);
       const startOfDay = new Date(new Date(parsedDate).setHours(0, 0, 0, 0));
       const endOfDay = new Date(new Date(parsedDate).setHours(23, 59, 59, 999));
+
+      const recordStudentIds = input.records.map((r) => r.studentId);
+      if (recordStudentIds.length > 0 && targetDateIso) {
+        const effRows = await ctx.db.query.students.findMany({
+          where: and(
+            eq(students.schoolId, finalSchoolId),
+            inArray(students.id, recordStudentIds),
+          ),
+          columns: { id: true, effectiveFromDate: true },
+        });
+        const ineffective = effRows.find(
+          (s: any) => !isStudentEffectiveOnDate(s.effectiveFromDate, targetDateIso),
+        );
+        if (ineffective) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `PRE_JOIN_DATE_ATTENDANCE_FORBIDDEN: Student '${ineffective.id}' was not yet effective on ${targetDateIso}.`,
+          });
+        }
+      }
 
       // S5-T4: Batch markSectionAttendance into a single batch upsert + one audit insert
       await (ctx.db as any).transaction(async (tx: any) => {

@@ -7,8 +7,12 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./csv": "./src/csv.ts",
     "./roleConfig": "./src/roleConfig.ts",
-    "./admissionsStateMachine": "./src/admissionsStateMachine.ts"
+    "./routeAccess": "./src/routeAccess.ts",
+    "./studentIdentity": "./src/studentIdentity.ts",
+    "./admissionsStateMachine": "./src/admissionsStateMachine.ts",
+    "./seating": "./src/seating.ts"
   },
   "scripts": {
     "type-check": "tsc --noEmit",

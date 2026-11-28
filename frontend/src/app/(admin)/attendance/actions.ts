@@ -18,6 +18,7 @@ import { decryptData } from "@/lib/encryption";
 import { assertConsent } from "@/server/middleware/consent";
 import { invalidateDashboardCache } from "@/lib/dashboardCache";
 import { recordFirstAttendanceOnboarding } from "@/lib/northStarTelemetry";
+import { isStudentEffectiveOnDate, normalizeEffectiveDateOnly } from "@schoolmitra/validators";
 import { headers } from "next/headers";
 import type { Session } from "next-auth";
 
@@ -122,6 +123,7 @@ export async function getSectionStudents(sectionId: string, dateStr: string) {
   const school = await requireSchool(ctx);
 
   const parsedDate = new Date(dateStr);
+  const targetDateIso = normalizeEffectiveDateOnly(dateStr);
   const startOfDay = new Date(new Date(dateStr).setHours(0, 0, 0, 0));
   const endOfDay = new Date(new Date(dateStr).setHours(23, 59, 59, 999));
 
@@ -179,8 +181,9 @@ export async function getSectionStudents(sectionId: string, dateStr: string) {
     approvedLeaves.map((l) => [l.studentId, l.reason]),
   );
 
-  // Map history back to a decrypted student list with existing attendance status
+  // Map history back to a decrypted student list, excluding mid-year students before effectiveFromDate
   return history
+    .filter((h) => isStudentEffectiveOnDate((h.student as any)?.effectiveFromDate, targetDateIso))
     .map((h) => {
       const student = h.student;
       const record = attendanceMap.get(student.id);
@@ -285,6 +288,26 @@ export async function markSectionAttendance(
 
   const studentIds = records.map((r) => r.studentId);
   if (studentIds.length === 0) return { success: true };
+
+  // WP5 Effective-Date Guard: exclude pre-join attendance writes
+  const targetDateIso = normalizeEffectiveDateOnly(dateStr);
+  if (targetDateIso && typeof (db.query as any)?.students?.findMany === "function") {
+    const studentRows = await db.query.students.findMany({
+      where: and(
+        eq(students.schoolId, school.id),
+        inArray(students.id, studentIds),
+      ),
+      columns: { id: true, effectiveFromDate: true },
+    });
+    const ineffectiveStudent = studentRows.find(
+      (s: any) => !isStudentEffectiveOnDate(s.effectiveFromDate, targetDateIso),
+    );
+    if (ineffectiveStudent) {
+      throw new Error(
+        `PRE_JOIN_DATE_ATTENDANCE_FORBIDDEN: Student '${ineffectiveStudent.id}' is not effective on ${targetDateIso}.`,
+      );
+    }
+  }
 
   // DPDP Consent Check in parallel across all students
   await Promise.all(

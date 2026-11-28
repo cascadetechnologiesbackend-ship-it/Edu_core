@@ -14,6 +14,7 @@ import { requireAuth } from "@/lib/serverAuth";
 import { revalidatePath } from "next/cache";
 import { calculateGrade, type GradeRule } from "@/lib/gradeEngine";
 import { gradeToClassGroup } from "@/lib/pdf/ReportCardPDF";
+import { isStudentEffectiveOnDate, normalizeEffectiveDateOnly } from "@schoolmitra/validators";
 import { z } from "zod";
 
 const MarkEntrySchema = z.object({
@@ -66,10 +67,18 @@ export async function saveMarkEntries(input: SaveMarksInput) {
         isMedicalExempt,
       } = parsed.data;
 
-      // Fetch grade rules for this student
+      // Fetch grade rules & enforce effectiveFromDate for this student
       const student = await db.query.students.findFirst({
         where: eq(students.id, studentId),
       });
+
+      const targetExamDateIso = normalizeEffectiveDateOnly(exam.startDate);
+      if (student && !isStudentEffectiveOnDate(student.effectiveFromDate, targetExamDateIso)) {
+        return {
+          success: false,
+          message: `STUDENT_NOT_EFFECTIVE_ON_EXAM_DATE: Student '${student.admissionNumber}' joined after exam start date (${targetExamDateIso}).`,
+        };
+      }
 
       let grade: string | null = null;
       let gradePoint: string | null = null;

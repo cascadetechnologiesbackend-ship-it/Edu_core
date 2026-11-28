@@ -23,6 +23,7 @@ import {
   getStudentReceivableChartAccountId,
   getGatewayFeesExpenseChartAccountId,
 } from "@/lib/chartOfAccountsEngine";
+import { postSystemVoucher } from "@/lib/voucherPostingService";
 import { uploadBufferToS3 } from "@/lib/storage";
 
 export interface FinanceJobPayload {
@@ -322,7 +323,6 @@ export async function autoMatchGatewayPayments(schoolId: string, tx: TenantTrans
       if (updatedBank) newBalance = updatedBank.currentBalance;
     }
 
-    const txNumber = `REC-GW-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
     const bankChartAccountId = primaryBankId
       ? await getBankAccountChartAccountId(schoolId, primaryBankId, tx)
       : await getCashMainChartAccountId(schoolId, tx);
@@ -330,54 +330,55 @@ export async function autoMatchGatewayPayments(schoolId: string, tx: TenantTrans
     const gatewayFeesExpenseAccountId = await getGatewayFeesExpenseChartAccountId(schoolId, tx);
 
     if (feeAmount > 0) {
-      // ACC-05: Net deposit (Debit Bank, Credit Student Receivable)
-      await tx.insert(accountLedgerTransactions).values({
+      await postSystemVoucher({
         schoolId,
-        transactionNumber: `${txNumber}-NET`,
-        sourceType: "FEE_COLLECTION",
+        voucherType: "RECEIPT",
+        voucherDate: new Date(),
+        narration: `AUTO-04 Gateway Auto-Match (${log.gateway}) - Txn: ${log.gatewayPaymentId}`,
+        sourceType: "FEE_PAYMENT",
         sourceId: log.id,
         bankAccountId: primaryBankId,
-        debitAccountId: bankChartAccountId,
-        creditAccountId: studentReceivableAccountId,
-        transactionType: "CREDIT",
-        amount: netAmount.toFixed(2),
-        balanceAfter: newBalance,
-        description: `AUTO-04 Gateway Auto-Match Net (${log.gateway}) - Txn: ${log.gatewayPaymentId}`,
-        transactionDate: new Date(),
-        createdById: "00000000-0000-0000-0000-000000000000",
-      });
-
-      // ACC-05: Gateway Processing Fee (Debit Gateway Expense 5200, Credit Student Receivable)
-      await tx.insert(accountLedgerTransactions).values({
-        schoolId,
-        transactionNumber: `${txNumber}-FEE`,
-        sourceType: "EXPENSE_VOUCHER",
-        sourceId: log.id,
-        bankAccountId: primaryBankId,
-        debitAccountId: gatewayFeesExpenseAccountId,
-        creditAccountId: studentReceivableAccountId,
-        transactionType: "CREDIT",
-        amount: feeAmount.toFixed(2),
-        balanceAfter: newBalance,
-        description: `AUTO-04 Gateway Fee Split (${log.gateway}) - Txn: ${log.gatewayPaymentId}`,
-        transactionDate: new Date(),
-        createdById: "00000000-0000-0000-0000-000000000000",
+        lines: [
+          {
+            accountId: bankChartAccountId,
+            debitAmount: netAmount.toFixed(2),
+            particulars: "Gateway Net Deposit",
+          },
+          {
+            accountId: gatewayFeesExpenseAccountId,
+            debitAmount: feeAmount.toFixed(2),
+            particulars: "Gateway Processing Fee",
+          },
+          {
+            accountId: studentReceivableAccountId,
+            creditAmount: totalAmount.toFixed(2),
+            particulars: "Student Receivable Settlement",
+          },
+        ],
+        tx,
       });
     } else {
-      await tx.insert(accountLedgerTransactions).values({
+      await postSystemVoucher({
         schoolId,
-        transactionNumber: txNumber,
-        sourceType: "FEE_COLLECTION",
+        voucherType: "RECEIPT",
+        voucherDate: new Date(),
+        narration: `AUTO-04 Gateway Auto-Match (${log.gateway}) - Txn: ${log.gatewayPaymentId}`,
+        sourceType: "FEE_PAYMENT",
         sourceId: log.id,
         bankAccountId: primaryBankId,
-        debitAccountId: bankChartAccountId,
-        creditAccountId: studentReceivableAccountId,
-        transactionType: "CREDIT",
-        amount: totalAmount.toFixed(2),
-        balanceAfter: newBalance,
-        description: `AUTO-04 Gateway Auto-Match (${log.gateway}) - Txn: ${log.gatewayPaymentId}`,
-        transactionDate: new Date(),
-        createdById: "00000000-0000-0000-0000-000000000000",
+        lines: [
+          {
+            accountId: bankChartAccountId,
+            debitAmount: totalAmount.toFixed(2),
+            particulars: "Gateway Deposit",
+          },
+          {
+            accountId: studentReceivableAccountId,
+            creditAmount: totalAmount.toFixed(2),
+            particulars: "Student Receivable Settlement",
+          },
+        ],
+        tx,
       });
     }
 
@@ -387,7 +388,7 @@ export async function autoMatchGatewayPayments(schoolId: string, tx: TenantTrans
       entityType: "PAYMENT_GATEWAY_LOG",
       entityId: log.id,
       newData: {
-        txNumber,
+        gatewayPaymentId: log.gatewayPaymentId,
         gateway: log.gateway,
         totalAmount: totalAmount.toFixed(2),
         netAmount: netAmount.toFixed(2),

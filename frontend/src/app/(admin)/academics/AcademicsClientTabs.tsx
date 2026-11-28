@@ -29,7 +29,17 @@ type Section = {
   name: string;
   capacity: number;
   classTeacherId: string | null;
+  roomId?: string | null | undefined;
   roomNumber: string | null;
+};
+
+type RoomOption = {
+  id: string;
+  code: string;
+  name: string;
+  roomType: string;
+  capacity: number;
+  isExamUsable?: boolean | undefined;
 };
 
 type Classroom = {
@@ -61,6 +71,7 @@ export default function AcademicsClientTabs({
   subjects,
   mappings,
   teachers,
+  rooms = [],
   role,
   userId,
   isAdmin,
@@ -69,6 +80,7 @@ export default function AcademicsClientTabs({
   subjects: Subject[];
   mappings: ClassSubject[];
   teachers: Teacher[];
+  rooms?: RoomOption[] | undefined;
   role: string;
   userId: string;
   isAdmin: boolean;
@@ -129,6 +141,7 @@ export default function AcademicsClientTabs({
           <ClassroomsTab
             classrooms={classrooms}
             teachers={teachers}
+            rooms={rooms}
             isAdmin={isAdmin}
           />
         )}
@@ -149,6 +162,7 @@ export default function AcademicsClientTabs({
             classrooms={classrooms as any}
             subjects={subjects}
             teachers={teachers}
+            rooms={rooms}
             isAdmin={isAdmin}
           />
         )}

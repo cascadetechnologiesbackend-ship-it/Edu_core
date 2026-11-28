@@ -12,6 +12,7 @@ import {
   getCashMainChartAccountId,
   getIncomeHeadChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 import { invalidateFinanceTags } from "@/lib/financeCache";
 
 export async function createIncomeVoucher(formData: FormData) {
@@ -91,20 +92,28 @@ export async function createIncomeVoucher(formData: FormData) {
       : await getCashMainChartAccountId(school.id, tx);
     const creditAccountId = await getIncomeHeadChartAccountId(school.id, incomeHeadId, tx);
 
-    await tx.insert(accountLedgerTransactions).values({
+    await postSystemVoucher({
       schoolId: school.id,
-      transactionNumber: `TX-${voucherNumber}`,
-      sourceType: "INCOME_VOUCHER",
+      voucherType: "RECEIPT",
+      voucherDate: entryDate,
+      narration: `Non-fee revenue voucher ${voucherNumber} received from ${paymentSource || "General"} via ${paymentMode}`,
+      sourceType: "ADJUSTMENT",
       sourceId: voucher.id,
       bankAccountId: bankAccountId || null,
-      debitAccountId,
-      creditAccountId,
-      transactionType: "CREDIT",
-      amount: amount.toFixed(2),
-      balanceAfter: newBalance,
-      description: `Non-fee revenue voucher ${voucherNumber} received from ${paymentSource || "General"} via ${paymentMode}`,
-      transactionDate: entryDate,
-      createdById: ctx.userId,
+      actorUserId: ctx.userId,
+      lines: [
+        {
+          accountId: debitAccountId,
+          debitAmount: amount.toFixed(2),
+          particulars: `Income Receipt ${voucherNumber}`,
+        },
+        {
+          accountId: creditAccountId,
+          creditAmount: amount.toFixed(2),
+          particulars: `Income Credit ${voucherNumber}`,
+        },
+      ],
+      tx,
     });
 
     // 4. Uniform fee audit log

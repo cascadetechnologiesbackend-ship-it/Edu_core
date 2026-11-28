@@ -925,3 +925,18 @@ export function previewBoardTermPlan(
   });
 }
 
+
+export const BLUEPRINT_VERSION = "2026.1";
+
+export const BLUEPRINT_CHANGELOG: ReadonlyArray<{
+  version: string;
+  date: string;
+  summary: string;
+}> = [
+  {
+    version: "2026.1",
+    date: "2026-04-01",
+    summary:
+      "WP12a governed blueprint registry with CBSE/ICSE/STATE_BOARD/IGCSE/IB exam types, grade scales, term plans, and cocurricular areas.",
+  },
+];

@@ -3,7 +3,7 @@
 import { useState, useEffect, useTransition, useMemo } from "react";
 import { getSectionTimetable, getTeacherLeaveStatusForDate } from "./actions/timetable.actions";
 import { Calendar, RefreshCw, Loader2, AlertTriangle } from "lucide-react";
-import { QuickTimetable, TimetableRecord } from "@/components/academics/QuickTimetable";
+import { QuickTimetable, TimetableRecord, type RoomOption } from "@/components/academics/QuickTimetable";
 
 type Classroom = {
   id: string;
@@ -30,11 +30,13 @@ export default function TimetableTab({
   classrooms,
   subjects,
   teachers,
+  rooms = [],
   isAdmin,
 }: {
   classrooms: Classroom[];
   subjects: Subject[];
   teachers: Teacher[];
+  rooms?: RoomOption[] | undefined;
   isAdmin: boolean;
 }) {
   const [selectedSection, setSelectedSection] = useState("");
@@ -171,6 +173,7 @@ export default function TimetableTab({
           sections={allSectionsInClass}
           classSubjects={classSubjectsFormatted}
           teachers={teachersWithLeave}
+          rooms={rooms}
           timetable={timetable}
           isAdmin={isAdmin}
           onSectionChange={(newSecId) => setSelectedSection(newSecId)}

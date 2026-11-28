@@ -1,10 +1,26 @@
 "use server";
 
-import { db } from "@/db";
-import { admissionApplications, admissionWorkflowSteps, schools, academicYears, admissionDocuments } from "@/db/schema";
-import { createAdmissionApplicationSchema } from "@schoolmitra/validators";
+import { db, withTenant } from "@/db";
+import {
+  admissionApplications,
+  admissionWorkflowSteps,
+  academicYears,
+  admissionDocuments,
+  auditLogs,
+} from "@/db/schema";
+import {
+  checkApplicantPenDuplicateSchema,
+  createAdmissionApplicationSchema,
+} from "@schoolmitra/validators";
+import {
+  AdmissionsScreeningService,
+  type ApplicantPenDuplicateCheckResult,
+  type IntakeGradeSeatSummaryResult,
+} from "@schoolmitra/backend/lib/admissionsScreeningService";
 import crypto from "crypto";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { assertRouteAccess } from "@/lib/routeGuards";
+import { getClientRequestContext } from "@/lib/requestContext";
 import { and, eq } from "drizzle-orm";
 
 import { sendSMS } from "@/lib/sms";
@@ -38,21 +54,84 @@ export async function verifyConsentOtp(_mobile: string, otp: string) {
   return { success: true };
 }
 
+export async function getIntakeGradeSectionsAction(
+  gradeLevel: string,
+  academicYearId?: string,
+): Promise<{ success: true; data: IntakeGradeSeatSummaryResult } | { success: false; message: string }> {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+    const access = assertRouteAccess(ctx.role, "/admissions", { id: ctx.userId, email: ctx.email });
+    if (!access.allowed) {
+      return { success: false, message: "Unauthorized" };
+    }
+    const school = await requireSchool(ctx);
+    const data = await AdmissionsScreeningService.getIntakeGradeSectionsWithSeatCounts(
+      school.id,
+      gradeLevel,
+      academicYearId,
+    );
+    return { success: true, data };
+  } catch (err) {
+    const traceId = crypto.randomUUID().slice(0, 8);
+    console.error(`[getIntakeGradeSectionsAction] traceId=${traceId}`, err);
+    return { success: false, message: `Unable to load class seat availability (ref: ${traceId}).` };
+  }
+}
+
+export async function checkApplicantPenDuplicateAction(input: {
+  penNumber?: string | undefined;
+  applicantName: string;
+  dateOfBirth: string;
+}): Promise<{ success: true; data: ApplicantPenDuplicateCheckResult } | { success: false; message: string }> {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+    const access = assertRouteAccess(ctx.role, "/admissions", { id: ctx.userId, email: ctx.email });
+    if (!access.allowed) {
+      return { success: false, message: "Unauthorized" };
+    }
+    const school = await requireSchool(ctx);
+    const parsed = checkApplicantPenDuplicateSchema.safeParse({
+      penNumber: input.penNumber?.trim() || undefined,
+      applicantName: input.applicantName,
+      dateOfBirth: input.dateOfBirth,
+    });
+    if (!parsed.success) {
+      return { success: false, message: "Enter applicant name, DOB, and an 11-digit PEN (if known) before screening." };
+    }
+    const data = await AdmissionsScreeningService.checkApplicantPenDuplicate(
+      school.id,
+      parsed.data,
+    );
+    return { success: true, data };
+  } catch (err) {
+    const traceId = crypto.randomUUID().slice(0, 8);
+    console.error(`[checkApplicantPenDuplicateAction] traceId=${traceId}`, err);
+    return { success: false, message: `Duplicate PEN screening failed (ref: ${traceId}).` };
+  }
+}
+
 export async function submitAdmissionApplication(
   formData: any,
   _consentData: any,
-  documentKeys: Record<string, string> = {}
+  documentKeys: Record<string, any> = {}
 ) {
   try {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+    const access = assertRouteAccess(ctx.role, "/admissions", { id: ctx.userId, email: ctx.email });
+    if (!access.allowed) {
+      return { success: false, message: "Unauthorized" };
+    }
     const defaultSchool = await requireSchool(ctx);
+    const clientContext = getClientRequestContext();
     
-    const defaultYear = await db.query.academicYears.findFirst({
-      where: and(
-        eq(academicYears.isActive, true),
-        eq(academicYears.schoolId, defaultSchool.id)
-      )
-    });
+    const defaultYear = await withTenant(defaultSchool.id, (tx) =>
+      tx.query.academicYears.findFirst({
+        where: and(
+          eq(academicYears.isActive, true),
+          eq(academicYears.schoolId, defaultSchool.id),
+        ),
+      }),
+    );
 
     if (!defaultYear) {
       return {
@@ -64,135 +143,152 @@ export async function submitAdmissionApplication(
     const payload = {
       ...formData,
       schoolId: defaultSchool.id,
-      academicYearId: defaultYear.id,
+      academicYearId: formData.academicYearId || defaultYear.id,
       applicantName: formData.applicantName,
       dateOfBirth: formData.dateOfBirth,
       aadhaarNumber: formData.aadhaarNumber,
     };
 
     const parsed = createAdmissionApplicationSchema.parse(payload);
-    const targetSchoolId = parsed.schoolId || defaultSchool.id;
+    const targetSchoolId = defaultSchool.id;
 
     const admissionNum = `APP/${new Date().getFullYear()}/${Math.floor(1000 + Math.random() * 9000)}`;
 
-    const [application] = await db
-      .insert(admissionApplications)
-      .values({
-        schoolId: targetSchoolId,
-        academicYearId: parsed.academicYearId,
-        applicationNumber: admissionNum,
-        applicantNameEncrypted: encryptData(parsed.applicantName),
-        dateOfBirth: new Date(parsed.dateOfBirth),
-        gender: parsed.gender,
-        bloodGroup: (parsed.bloodGroup as any) || (formData.bloodGroup as any) || null,
-        category: parsed.category,
-        gradeAppliedFor: parsed.gradeAppliedFor,
-        aadhaarNumberEncrypted: formData.aadhaarNumber ? encryptData(formData.aadhaarNumber) : null,
-        previousSchool: parsed.previousSchool ?? null,
-        fatherNameEncrypted: encryptData(parsed.fatherName),
-        motherNameEncrypted: encryptData(parsed.motherName),
-        guardianNameEncrypted: parsed.guardianName
-          ? encryptData(parsed.guardianName)
-          : null,
-        primaryContactMobileEncrypted: encryptData(parsed.primaryContactMobile),
-        primaryContactEmailEncrypted: encryptData(parsed.primaryContactEmail),
-        addressEncrypted: encryptData(parsed.address),
-        pincode: parsed.pincode,
-        state: parsed.state || formData.state || null,
-        district: parsed.district || formData.district || null,
-        isRteApplicant: parsed.isRteApplicant,
-        optInTransport: parsed.optInTransport,
-        optInHostel: parsed.optInHostel,
-        hasSiblingInSchool: parsed.hasSiblingInSchool,
-        siblingStudentId: parsed.siblingStudentId ?? null,
-        consentRecordedAt: new Date(),
-        consentPreferences: _consentData || {},
-      })
-      .returning({
-        id: admissionApplications.id,
-        applicationNumber: admissionApplications.applicationNumber,
-      });
+    const application = await withTenant(targetSchoolId, async (tx) => {
+      const [created] = await tx
+        .insert(admissionApplications)
+        .values({
+          schoolId: targetSchoolId,
+          academicYearId: parsed.academicYearId,
+          applicationNumber: admissionNum,
+          applicantNameEncrypted: encryptData(parsed.applicantName),
+          dateOfBirth: new Date(parsed.dateOfBirth),
+          gender: parsed.gender,
+          bloodGroup: (parsed.bloodGroup as any) || (formData.bloodGroup as any) || null,
+          category: parsed.category,
+          gradeAppliedFor: parsed.gradeAppliedFor,
+          preferredClassId: parsed.preferredClassId ?? null,
+          preferredSectionId: parsed.preferredSectionId ?? null,
+          entranceScore:
+            parsed.entranceScore != null ? String(parsed.entranceScore) : null,
+          interviewScore:
+            parsed.interviewScore != null ? String(parsed.interviewScore) : null,
+          aadhaarNumberEncrypted: formData.aadhaarNumber ? encryptData(formData.aadhaarNumber) : null,
+          previousSchool: parsed.previousSchool ?? null,
+          fatherNameEncrypted: encryptData(parsed.fatherName),
+          motherNameEncrypted: encryptData(parsed.motherName),
+          guardianNameEncrypted: parsed.guardianName
+            ? encryptData(parsed.guardianName)
+            : null,
+          primaryContactMobileEncrypted: encryptData(parsed.primaryContactMobile),
+          primaryContactEmailEncrypted: encryptData(parsed.primaryContactEmail),
+          addressEncrypted: encryptData(parsed.address),
+          pincode: parsed.pincode,
+          state: parsed.state || formData.state || null,
+          district: parsed.district || formData.district || null,
+          isRteApplicant: parsed.isRteApplicant,
+          isTransferStudent: parsed.isTransferStudent ?? false,
+          knownPenNumber: parsed.knownPenNumber ?? null,
+          knownApaarId: parsed.knownApaarId ?? null,
+          initialApaarConsentChoice:
+            parsed.initialApaarConsentChoice ?? "UNDECIDED",
+          udiseSocialCategory: parsed.udiseSocialCategory ?? parsed.category,
+          motherTongue: parsed.motherTongue ?? null,
+          isCwsn: Boolean(parsed.isCwsn),
+          cwsnImpairmentCode: parsed.isCwsn
+            ? (parsed.cwsnImpairmentCode ?? null)
+            : null,
+          optInTransport: parsed.optInTransport,
+          optInHostel: parsed.optInHostel,
+          hasSiblingInSchool: parsed.hasSiblingInSchool,
+          siblingStudentId: parsed.siblingStudentId ?? null,
+          consentRecordedAt: new Date(),
+          consentPreferences: _consentData || {},
+        })
+        .returning({
+          id: admissionApplications.id,
+          applicationNumber: admissionApplications.applicationNumber,
+        });
 
-    if (application) {
-      await db.insert(admissionWorkflowSteps).values({
-        applicationId: application.id,
-        schoolId: targetSchoolId,
-        stepNumber: 1,
-        stepName: "APPLICATION_SUBMITTED",
-        status: "COMPLETED",
-        completedAt: new Date(),
-        notes: "Application submitted via wizard",
-      });
+      if (created) {
+        await tx.insert(admissionWorkflowSteps).values({
+          applicationId: created.id,
+          schoolId: targetSchoolId,
+          stepNumber: 1,
+          stepName: "APPLICATION_SUBMITTED",
+          status: "COMPLETED",
+          completedAt: new Date(),
+          completedById: ctx.userId,
+          notes: "Application submitted via intake wizard",
+        });
 
-      const parseDocInfo = (val: any, fallbackName: string) => {
-        if (!val) return null;
-        if (typeof val === "string") {
-          return { key: val, fileName: fallbackName, mimeType: "application/octet-stream" };
-        }
-        return {
-          key: val.key || "",
-          fileName: val.fileName || fallbackName,
-          mimeType: val.mimeType || val.fileType || "application/octet-stream",
+        const parseDocInfo = (val: any, fallbackName: string) => {
+          if (!val) return null;
+          if (typeof val === "string") {
+            return { key: val, fileName: fallbackName, mimeType: "application/octet-stream" };
+          }
+          return {
+            key: val.key || "",
+            fileName: val.fileName || fallbackName,
+            mimeType: val.mimeType || val.fileType || "application/octet-stream",
+          };
         };
-      };
 
-      const documentsToInsert = [];
-      const bc = parseDocInfo(documentKeys.birthCertificate, "birth_certificate.pdf");
-      if (bc && bc.key) {
-        documentsToInsert.push({
-          applicationId: application.id,
+        const documentsToInsert: Array<typeof admissionDocuments.$inferInsert> = [];
+        const docSpecs: Array<{
+          field: string;
+          fallback: string;
+          type: typeof admissionDocuments.$inferInsert["documentType"];
+        }> = [
+          { field: "birthCertificate", fallback: "birth_certificate.pdf", type: "BIRTH_CERTIFICATE" },
+          { field: "aadhaar", fallback: "aadhaar_card.pdf", type: "AADHAAR_PHOTO_MASKED" },
+          { field: "photo", fallback: "student_photo.jpg", type: "PASSPORT_PHOTO" },
+          { field: "transferCertificate", fallback: "transfer_certificate.pdf", type: "PREVIOUS_TC" },
+          { field: "apaarConsentForm", fallback: "apaar_annexure1_consent.pdf", type: "APAAR_CONSENT_FORM" },
+        ];
+
+        for (const spec of docSpecs) {
+          const parsedDoc = parseDocInfo(documentKeys[spec.field], spec.fallback);
+          if (parsedDoc && parsedDoc.key) {
+            documentsToInsert.push({
+              applicationId: created.id,
+              schoolId: targetSchoolId,
+              documentType: spec.type,
+              s3Key: parsedDoc.key,
+              originalFileName: parsedDoc.fileName,
+              mimeType: parsedDoc.mimeType,
+            });
+          }
+        }
+
+        if (documentsToInsert.length > 0) {
+          await tx.insert(admissionDocuments).values(documentsToInsert);
+        }
+
+        await tx.insert(auditLogs).values({
           schoolId: targetSchoolId,
-          documentType: "BIRTH_CERTIFICATE",
-          s3Key: bc.key,
-          originalFileName: bc.fileName,
-          mimeType: bc.mimeType,
-        } as const);
+          userId: ctx.userId,
+          userEmail: ctx.email,
+          userRole: ctx.role,
+          action: "WRITE",
+          tableName: "admission_applications",
+          recordId: created.id,
+          purposeId: "admission_data",
+          ipAddress: clientContext.ipAddress || "0.0.0.0",
+          userAgent: clientContext.userAgent || "AdmissionsWizard",
+          metadata: {
+            applicationNumber: created.applicationNumber,
+            gradeAppliedFor: parsed.gradeAppliedFor,
+            preferredClassId: parsed.preferredClassId ?? null,
+            preferredSectionId: parsed.preferredSectionId ?? null,
+            initialApaarConsentChoice: parsed.initialApaarConsentChoice,
+            isCwsn: parsed.isCwsn,
+          },
+        });
       }
 
-      const aadhaar = parseDocInfo(documentKeys.aadhaar, "aadhaar_card.pdf");
-      if (aadhaar && aadhaar.key) {
-        documentsToInsert.push({
-          applicationId: application.id,
-          schoolId: targetSchoolId,
-          documentType: "AADHAAR_PHOTO_MASKED",
-          s3Key: aadhaar.key,
-          originalFileName: aadhaar.fileName,
-          mimeType: aadhaar.mimeType,
-        } as const);
-      }
-
-      const photo = parseDocInfo(documentKeys.photo, "student_photo.jpg");
-      if (photo && photo.key) {
-        documentsToInsert.push({
-          applicationId: application.id,
-          schoolId: targetSchoolId,
-          documentType: "PASSPORT_PHOTO",
-          s3Key: photo.key,
-          originalFileName: photo.fileName,
-          mimeType: photo.mimeType,
-        } as const);
-      }
-
-      const tc = parseDocInfo(documentKeys.transferCertificate, "transfer_certificate.pdf");
-      if (tc && tc.key) {
-        documentsToInsert.push({
-          applicationId: application.id,
-          schoolId: targetSchoolId,
-          documentType: "PREVIOUS_TC",
-          s3Key: tc.key,
-          originalFileName: tc.fileName,
-          mimeType: tc.mimeType,
-        } as const);
-      }
-
-      if (documentsToInsert.length > 0) {
-        await db.insert(admissionDocuments).values(documentsToInsert);
-      }
-    }
-
-    // In a real flow, we would store `consentRecords` here, attached to the parent user.
-    // However, parent user isn't created yet until enrollment. So we skip storing it until then,
-    // or store it temporarily in a generic consent table linked to the application ID.
+      return created;
+    });
 
     return {
       success: true,
@@ -200,10 +296,17 @@ export async function submitAdmissionApplication(
       applicationNumber: application?.applicationNumber,
     };
   } catch (error: any) {
-    console.error("Admission error:", error);
+    const traceId = crypto.randomUUID().slice(0, 8);
+    console.error(`[submitAdmissionApplication] traceId=${traceId}`, error);
+    if (error?.name === "ZodError") {
+      return {
+        success: false,
+        message: "Please verify all required admission fields and format constraints.",
+      };
+    }
     return {
       success: false,
-      message: error?.message || "Failed to submit application",
+      message: `Failed to submit application (ref: ${traceId})`,
     };
   }
 }

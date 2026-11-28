@@ -52,6 +52,78 @@ export interface UserProvisionedPayload {
   role: string;
 }
 
+// ─── WP6 Student Exit Events ─────────────────────────────────────────────────
+
+export interface StudentExitedPayload {
+  studentId: string;
+  exitRequestId: string;
+  tcId: string;
+  tcNumber: string;
+  exitType: string;
+  effectiveLeavingDate: string;
+}
+
+export interface ExitFeeCapAppliedPayload {
+  studentId: string;
+  exitRequestId: string;
+  invoicesWaived: number;
+  /** BigInt paise serialised as decimal string */
+  cappedPaise: string;
+}
+
+// ─── WP7 Timetable Generation Events ──────────────────────────────────────────
+
+export interface TimetablePublishedPayload {
+  runId: string;
+  configId: string;
+  academicYearId: string;
+  timetableVersion: number;
+  sectionsCount: number;
+  effectiveFrom: string;
+}
+
+// ─── WP8 Exam Datesheet Approval Events ───────────────────────────────────────
+
+export interface ExamDatesheetPublishedPayload {
+  examId: string;
+  examName: string;
+  examSeriesType: string;
+  publishedAt: string;
+  publishedById: string;
+  isLocked: boolean;
+}
+
+// ─── WP9 Fee Operations Hardening Events ──────────────────────────────────────
+
+export interface LateFeeAppliedPayload {
+  invoiceId: string;
+  studentId: string;
+  lateFeeAddedPaise: string;
+  newBalancePaise: string;
+}
+
+export interface ClassTransferFeeReassignedPayload {
+  studentId: string;
+  oldClassId: string | null;
+  newClassId: string;
+  streamId: string | null;
+  voidedInvoicesCount: number;
+  preservedPaidPaise: string;
+}
+
+// ─── WP11 Academic Year Rollover Events ───────────────────────────────────────
+
+export interface AcademicYearSwitchedPayload {
+  runId: string;
+  fromYearId: string;
+  toYearId: string;
+  toYearLabel: string;
+  promotedCount: number;
+  graduatedCount: number;
+  switchedById: string;
+  boardSwitchActivated: boolean;
+}
+
 // ─── Durable Outbox Architecture Note ──────────────────────────────────────────
 // S13 Layer 6: In-memory DomainEventPublisher with 0 subscribers has been purged.
 // All domain events are now transactionally persisted into the `domain_events` outbox table

@@ -7,6 +7,12 @@ import {
   toggleAdmitCardHold,
 } from "../actions/admitCardActions";
 import {
+  BulkHallTicketsAndGatesPanel,
+  type BulkHallTicketJobItem,
+  type AdmitCardHoldDetail,
+} from "./BulkHallTicketsAndGatesPanel";
+import type { HallTicketEligibilityResult } from "@/lib/hallTicketEligibility";
+import {
   FileCheck2,
   Calendar,
   Lock,
@@ -23,8 +29,10 @@ import {
 } from "lucide-react";
 
 interface AdmitCardClientProps {
-  exams: Array<{ id: string; name: string }>;
+  exams: Array<{ id: string; name: string; isBoardExam?: boolean }>;
   selectedExamId: string;
+  isBoardExam?: boolean;
+  isPrincipalOrSuperAdmin?: boolean;
   classes: Array<{ id: string; displayName: string }>;
   settings: {
     id?: string;
@@ -36,6 +44,9 @@ interface AdmitCardClientProps {
     reportingTime: string | null;
     feeLockMode: "OFF" | "SOFT" | "HARD";
     feeLockThresholdAmount: string;
+    attendanceLockMode?: "OFF" | "SOFT" | "HARD";
+    minAttendancePct?: string;
+    excludeHeldFromSeating?: boolean;
   } | null;
   students: Array<{
     id: string;
@@ -47,19 +58,27 @@ interface AdmitCardClientProps {
     dueAmount: number;
     isHeld: boolean;
     holdReason: string | null;
+    holds?: AdmitCardHoldDetail[];
   }>;
+  initialJobs?: BulkHallTicketJobItem[];
 }
 
 export function AdmitCardClient({
   exams,
   selectedExamId,
+  isBoardExam = false,
+  isPrincipalOrSuperAdmin = false,
   classes,
   settings,
   students,
+  initialJobs = [],
 }: AdmitCardClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [eligibilityByStudent, setEligibilityByStudent] = useState<
+    Record<string, HallTicketEligibilityResult>
+  >({});
 
   // Class Filter
   const [selectedClassFilter, setSelectedClassFilter] = useState("ALL");
@@ -76,6 +95,15 @@ export function AdmitCardClient({
   );
   const [threshold, setThreshold] = useState(
     settings?.feeLockThresholdAmount ? parseFloat(settings.feeLockThresholdAmount) : 0,
+  );
+  const [attendanceMode, setAttendanceMode] = useState<"OFF" | "SOFT" | "HARD">(
+    settings?.attendanceLockMode || "OFF",
+  );
+  const [minAttendancePct, setMinAttendancePct] = useState(
+    settings?.minAttendancePct ? parseFloat(settings.minAttendancePct) : 75,
+  );
+  const [excludeHeldFromSeating, setExcludeHeldFromSeating] = useState(
+    Boolean(settings?.excludeHeldFromSeating),
   );
   const [examCentre, setExamCentre] = useState(settings?.examCentre || "");
   const [reportingTime, setReportingTime] = useState(settings?.reportingTime || "09:00 AM");
@@ -116,13 +144,16 @@ export function AdmitCardClient({
         downloadEndDate: availUntil,
         feeLockMode: feeMode,
         feeThresholdAmount: threshold,
+        attendanceLockMode: attendanceMode,
+        minAttendancePct,
+        excludeHeldFromSeating,
         ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
         ...(examCentre.trim() ? { examCentre: examCentre.trim() } : {}),
         ...(reportingTime.trim() ? { reportingTime: reportingTime.trim() } : {}),
       });
 
       if (res.success) {
-        setMessage({ text: "✓ Admit card configuration and fee gate saved!", type: "success" });
+        setMessage({ text: "✓ Admit card configuration, fee gate, and 75% attendance policy saved!", type: "success" });
         router.refresh();
       } else {
         setMessage({ text: "Failed to save settings.", type: "error" });
@@ -325,6 +356,49 @@ export function AdmitCardClient({
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-gray-100 dark:border-border/40">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-muted-foreground mb-1">
+                75% Attendance Gate Mode
+              </label>
+              <select
+                value={attendanceMode}
+                onChange={(e) => setAttendanceMode(e.target.value as any)}
+                className="w-full px-3 py-2 rounded-xl border border-gray-300 dark:border-border/40 bg-card text-sm font-semibold dark:text-white"
+              >
+                <option value="OFF">OFF — No attendance gate</option>
+                <option value="SOFT">SOFT — Print low-attendance watermark</option>
+                <option value="HARD">HARD — Block below threshold</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-muted-foreground mb-1">
+                Minimum Attendance (%)
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.5"
+                value={minAttendancePct}
+                onChange={(e) => setMinAttendancePct(parseFloat(e.target.value) || 75)}
+                className="w-full px-3 py-2 rounded-xl border border-gray-300 dark:border-border/40 bg-card text-sm dark:text-white"
+              />
+            </div>
+
+            <div className="flex items-end pb-2">
+              <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 dark:text-muted-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={excludeHeldFromSeating}
+                  onChange={(e) => setExcludeHeldFromSeating(e.target.checked)}
+                />
+                <span>Exclude held students during seating allocation</span>
+              </label>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-gray-700 dark:text-muted-foreground mb-1">
@@ -377,6 +451,25 @@ export function AdmitCardClient({
         </form>
       </div>
 
+      {/* Bulk Hall Ticket ZIP Generator & 75% Attendance Condonation Panel */}
+      {selectedExamId ? (
+        <BulkHallTicketsAndGatesPanel
+          examId={selectedExamId}
+          isBoardExam={isBoardExam}
+          isPrincipalOrSuperAdmin={isPrincipalOrSuperAdmin}
+          classes={classes}
+          initialJobs={initialJobs}
+          students={students}
+          onEligibilityLoaded={(items) => {
+            const next: Record<string, HallTicketEligibilityResult> = {};
+            for (const item of items) {
+              next[item.studentId] = item;
+            }
+            setEligibilityByStudent((prev) => ({ ...prev, ...next }));
+          }}
+        />
+      ) : null}
+
       {/* Student Admit Card Roster & Defaulter List */}
       <div className="bg-card border border-gray-200 dark:border-border/40 rounded-2xl shadow-sm overflow-hidden">
         <div className="p-5 border-b border-gray-200 dark:border-border/40 flex items-center justify-between">
@@ -412,6 +505,7 @@ export function AdmitCardClient({
                 {filteredStudents.map((st) => {
                   const isDefaulter = st.dueAmount > threshold;
                   const isHardBlocked = isDefaulter && feeMode === "HARD";
+                  const elig = eligibilityByStudent[st.id];
 
                   return (
                     <tr
@@ -426,6 +520,14 @@ export function AdmitCardClient({
                         <div className="text-xs text-gray-400 font-mono">
                           {st.admissionNumber}
                         </div>
+                        {elig ? (
+                          <div className="text-[11px] text-gray-500 mt-0.5">
+                            Att:{" "}
+                            {elig.attendancePercentage != null
+                              ? `${elig.attendancePercentage.toFixed(1)}%`
+                              : "N/A"}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-6 py-4 text-gray-700 dark:text-muted-foreground">
                         {st.className}
@@ -434,25 +536,34 @@ export function AdmitCardClient({
                         ₹{st.dueAmount.toFixed(2)}
                       </td>
                       <td className="px-6 py-4">
-                        {isHardBlocked ? (
+                        {elig && !elig.eligible ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300">
+                            <Lock className="w-3 h-3" />
+                            BLOCKED ({elig.blockedCategories.join(", ")})
+                          </span>
+                        ) : isHardBlocked ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300">
                             <Lock className="w-3 h-3" />
                             Blocked by Fee Gate
                           </span>
-                        ) : isDefaulter && feeMode === "SOFT" ? (
+                        ) : (elig && elig.watermarkTexts.length > 0) ||
+                          (isDefaulter && feeMode === "SOFT") ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                             <AlertTriangle className="w-3 h-3" />
-                            Warning Displayed
+                            {elig?.watermarkTexts.join(", ") || "DUES-PENDING"}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                            Allowed
+                            CLEAR
                           </span>
                         )}
                       </td>
                       <td className="px-6 py-4">
                         {st.isHeld ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+                          <span
+                            title={st.holdReason || undefined}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                          >
                             Withheld
                           </span>
                         ) : (
@@ -462,17 +573,28 @@ export function AdmitCardClient({
                         )}
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <button
-                          onClick={() => handleToggleHold(st.id, st.isHeld)}
-                          disabled={isPending}
-                          className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
-                            st.isHeld
-                              ? "border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-700 dark:text-emerald-300"
-                              : "border-gray-300 text-gray-700 hover:bg-gray-100 dark:border-border/40 dark:text-muted-foreground dark:hover:bg-muted/40"
-                          }`}
-                        >
-                          {st.isHeld ? "Release Hold" : "Place Hold"}
-                        </button>
+                        <div className="inline-flex items-center gap-2">
+                          <a
+                            href={`/api/admit-cards/${st.id}/${selectedExamId}/pdf`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                          >
+                            <Download className="w-3 h-3" />
+                            PDF
+                          </a>
+                          <button
+                            onClick={() => handleToggleHold(st.id, st.isHeld)}
+                            disabled={isPending}
+                            className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
+                              st.isHeld
+                                ? "border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-700 dark:text-emerald-300"
+                                : "border-gray-300 text-gray-700 hover:bg-gray-100 dark:border-border/40 dark:text-muted-foreground dark:hover:bg-muted/40"
+                            }`}
+                          >
+                            {st.isHeld ? "Release Hold" : "Place Hold"}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

@@ -1,0 +1,2580 @@
+"use client";
+
+import React, { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  CheckCircle2,
+  Printer,
+  Download,
+  Upload,
+  Settings,
+  Users,
+  BadgeCheck,
+  ShieldCheck,
+  FileSpreadsheet,
+  KeyRound,
+  Lock,
+  Loader2,
+  XCircle,
+  FileCheck2,
+  CreditCard,
+  AlertTriangle,
+} from "lucide-react";
+import { toast } from "sonner";
+import { AppModal } from "@/components/ui/AppModal";
+import { NextBestAction } from "@/components/ui/NextBestAction";
+import {
+  refreshIdIssuanceWorkspaceAction,
+  loadSectionIdentityRosterAction,
+  previewRollBatchAction,
+  approveRollBatchAction,
+  commitRollBatchAction,
+  generateStudentIdAction,
+  generateMissingStudentIdsAction,
+  recordPenAction,
+  overridePenAction,
+  recordApaarConsentAction,
+  withdrawApaarConsentAction,
+  getAnnexure1HtmlAction,
+  updateDemographicMatchAction,
+  getCorrectionSlipHtmlAction,
+  requestApaarAction,
+  recordApaarAction,
+  overrideApaarAction,
+  exportSdmsWorkbookAction,
+  exportSdmsCsvAction,
+  importSdmsReconciliationAction,
+  exportIdCardsPdfAction,
+  updateSchoolIdentitySettingsAction,
+} from "@/app/(admin)/students/id-issuance/actions";
+import type {
+  IdIssuanceWorkspaceData,
+  ActiveBatchClientSummary,
+} from "@/app/(admin)/students/id-issuance/workspaceLoader";
+import type { SectionStudentIdentityRow } from "@/lib/rollNumberService";
+import {
+  APAAR_FAILURE_REASONS,
+  GUARDIAN_ID_TYPES,
+  GUARDIAN_RELATIONSHIPS,
+  UDISE_ENROLLED_UNDER_OPTIONS,
+  type ApaarFailureReason,
+  type GuardianIdTypeValue,
+  type GuardianRelationshipValue,
+  type LateAdmissionRollPolicy,
+  type RollBatchPolicy,
+  type ApaarMode,
+} from "@schoolmitra/validators";
+
+export interface IdIssuanceConsoleClientProps {
+  initialWorkspace: IdIssuanceWorkspaceData;
+  viewerRole: string;
+}
+
+const FAILURE_REASON_LABELS: Record<
+  ApaarFailureReason,
+  { en: string; hi: string }
+> = {
+  NAME_MISMATCH: {
+    en: "Name mismatch with Aadhaar",
+    hi: "आधार से नाम मेल नहीं",
+  },
+  DOB_MISMATCH: { en: "Date of birth mismatch", hi: "जन्मतिथि मेल नहीं" },
+  GENDER_MISMATCH: { en: "Gender mismatch", hi: "लिंग मेल नहीं" },
+  PEN_MISSING: { en: "UDISE+ PEN missing", hi: "UDISE+ PEN अनुपलब्ध" },
+  AADHAAR_MISMATCH: {
+    en: "Aadhaar verification error",
+    hi: "आधार सत्यापन त्रुटि",
+  },
+  NOGEN_AADHAAR_PENDING: {
+    en: "NOGEN (Aadhaar update pending)",
+    hi: "NOGEN (आधार अपडेट लंबित)",
+  },
+  OTHER: { en: "Other discrepancy", hi: "अन्य विवरण त्रुटि" },
+};
+
+function openPrintableHtmlWindow(html: string, fallbackTitle: string): void {
+  const popup = window.open("", "_blank", "noopener,noreferrer");
+  if (!popup) {
+    toast.error(`Allow popups to print ${fallbackTitle}`);
+    return;
+  }
+  popup.document.open();
+  popup.document.write(html);
+  popup.document.close();
+  popup.focus();
+}
+
+function downloadBase64File(
+  base64: string,
+  mime: string,
+  filename: string,
+): void {
+  const byteChars = atob(base64);
+  const bytes = new Uint8Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) {
+    bytes[i] = byteChars.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export function IdIssuanceConsoleClient({
+  initialWorkspace,
+  viewerRole,
+}: IdIssuanceConsoleClientProps) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [workspace, setWorkspace] =
+    useState<IdIssuanceWorkspaceData>(initialWorkspace);
+
+  // Roll Batch controls
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const [cutoffDate, setCutoffDate] = useState(todayIso);
+  const [batchPolicy, setBatchPolicy] = useState<RollBatchPolicy>(
+    "ALPHABETICAL_RENUMBER",
+  );
+  const [selectedSectionId, setSelectedSectionId] = useState<string>(
+    initialWorkspace.selectedSectionId || "",
+  );
+  const [roster, setRoster] = useState<{
+    section: {
+      id: string;
+      name: string;
+      classId: string;
+      className: string;
+      gradeLevel: string;
+    } | null;
+    activeBatch: ActiveBatchClientSummary | null;
+    students: SectionStudentIdentityRow[];
+  } | null>(initialWorkspace.selectedRoster);
+
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [finishedState, setFinishedState] = useState<{
+    outcome: string;
+    nextActionLabel?: string;
+    onNextAction?: () => void;
+  } | null>(null);
+
+  // Settings / Policy modal
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsForm, setSettingsForm] = useState({
+    lateAdmissionRollPolicy: initialWorkspace.settings
+      .lateAdmissionRollPolicy as LateAdmissionRollPolicy,
+    studentIdPattern: initialWorkspace.settings.studentIdPattern,
+    apaarMode: initialWorkspace.settings.apaarMode as ApaarMode,
+    apaarPrefixRegex: initialWorkspace.settings.apaarPrefixRegex || "",
+    dpoContactEmail: initialWorkspace.settings.dpoContactEmail || "",
+    midYearRequiresTcVerification:
+      initialWorkspace.settings.midYearRequiresTcVerification ?? true,
+  });
+
+  // PEN verification / override modal
+  const [penModal, setPenModal] = useState<{
+    studentId: string;
+    studentName: string;
+    penNumber: string;
+    stateStudentCode: string;
+    udiseEnrolledUnder: string;
+    isVerifiedOverride: boolean;
+    reason: string;
+  } | null>(null);
+
+  // Annexure-1 Consent Modal
+  const [consentModal, setConsentModal] = useState<{
+    studentId: string;
+    studentName: string;
+    consentChoice: "OPTION_A_CONSENT" | "OPTION_B_REFUSED";
+    thirdPartyServicesOptIn: boolean;
+    isSelfConsent: boolean;
+    consentingGuardianName: string;
+    guardianRelationship: GuardianRelationshipValue;
+    guardianIdType: GuardianIdTypeValue;
+    guardianIdLast4: string;
+    bilingualLanguageCode: "hi" | "en";
+    signedAt: string;
+    signedPlace: string;
+  } | null>(null);
+
+  // Withdraw Consent Modal (PRINCIPAL ONLY)
+  const [withdrawModal, setWithdrawModal] = useState<{
+    studentId: string;
+    studentName: string;
+    withdrawalReason: string;
+  } | null>(null);
+
+  // Aadhaar Demographic Parity Modal
+  const [parityModal, setParityModal] = useState<{
+    studentId: string;
+    studentName: string;
+    aadhaarNameMatch: boolean;
+    aadhaarDobMatch: boolean;
+    aadhaarGenderMatch: boolean;
+    aadhaarLast4: string;
+    udiseEnrolledUnder: string;
+    stateStudentCode: string;
+  } | null>(null);
+
+  // Record APAAR / NOGEN / Mismatch Modal
+  const [recordApaarModal, setRecordApaarModal] = useState<{
+    studentId: string;
+    studentName: string;
+    outcome: "GENERATED" | "NOGEN" | "FAILED";
+    apaarId: string;
+    penNumber: string;
+    mismatchReason: ApaarFailureReason;
+    notes: string;
+  } | null>(null);
+
+  // Principal APAAR Override Modal
+  const [overrideApaarModal, setOverrideApaarModal] = useState<{
+    studentId: string;
+    studentName: string;
+    apaarId: string;
+    notes: string;
+  } | null>(null);
+
+  // SDMS XLSX / CSV Import Modal
+  const [sdmsImportModalOpen, setSdmsImportModalOpen] = useState(false);
+  const [importFileType, setImportFileType] = useState<"XLSX" | "CSV">("XLSX");
+  const [importBase64, setImportBase64] = useState("");
+  const [csvImportText, setCsvImportText] = useState("");
+  const [allowOverrideImport, setAllowOverrideImport] = useState(false);
+  const [importReport, setImportReport] = useState<{
+    totalRows: number;
+    updatedCount: number;
+    skippedCount: number;
+    errors: Array<{ rowNumber: number; identifier: string; error: string }>;
+  } | null>(null);
+
+  const isPrincipal = viewerRole === "PRINCIPAL";
+  const isSuperAdmin = viewerRole === "SUPER_ADMIN";
+
+  const staleSections = useMemo(
+    () =>
+      workspace.sections.filter(
+        (s) => s.isStale || Boolean(s.activeBatch) || s.missingRollCount > 0,
+      ),
+    [workspace.sections],
+  );
+
+  const refreshWorkspace = async (sectionOverride?: string) => {
+    const res = await refreshIdIssuanceWorkspaceAction({
+      ...(workspace.academicYear?.id
+        ? { academicYearId: workspace.academicYear.id }
+        : {}),
+      ...(sectionOverride || selectedSectionId
+        ? { sectionId: sectionOverride || selectedSectionId }
+        : {}),
+    });
+    if (res.success) {
+      setWorkspace(res.workspace);
+      if (res.workspace.selectedSectionId) {
+        setSelectedSectionId(res.workspace.selectedSectionId);
+      }
+      setRoster(res.workspace.selectedRoster);
+    }
+  };
+
+  const handleSelectSection = (sectionId: string) => {
+    setSelectedSectionId(sectionId);
+    setBannerError(null);
+    if (!workspace.academicYear) return;
+    startTransition(async () => {
+      const res = await loadSectionIdentityRosterAction(
+        workspace.academicYear!.id,
+        sectionId,
+      );
+      if (res.success) {
+        setRoster({
+          section: res.section,
+          activeBatch: res.activeBatch,
+          students: res.students,
+        });
+      } else {
+        setBannerError(res.error);
+      }
+    });
+  };
+
+  const handlePreviewBatch = () => {
+    if (!workspace.academicYear || !roster?.section) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await previewRollBatchAction({
+        academicYearId: workspace.academicYear!.id,
+        classId: roster.section!.classId,
+        sectionId: roster.section!.id,
+        cutoffDate,
+        policy: batchPolicy,
+      });
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        `Preview generated (${res.assignments.length} students). Ready for Principal approval.`,
+      );
+      setFinishedState({
+        outcome: `Roll preview generated for ${roster.section?.className} - ${roster.section?.name} (DRAFT).`,
+      });
+      await refreshWorkspace(roster.section?.id);
+    });
+  };
+
+  const handleApproveBatch = () => {
+    const batchId = roster?.activeBatch?.id;
+    if (!batchId) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await approveRollBatchAction(batchId);
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Batch approved! Click Commit Rolls to finalize.");
+      setFinishedState({
+        outcome: "Roll batch approved and ready for atomic commit.",
+      });
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handleCommitBatch = () => {
+    const batchId = roster?.activeBatch?.id;
+    if (!batchId) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await commitRollBatchAction(batchId);
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        `Rolls finalized for ${res.classSectionLabel} (${res.committedCount} students).`,
+      );
+      setFinishedState({
+        outcome: `Roll numbers FINALIZED for ${res.classSectionLabel} (${res.changedCount} updated, all active students locked to FINAL).`,
+        nextActionLabel: "Print CBSE ID Cards",
+        onNextAction: handleExportIdCardsPdf,
+      });
+      await refreshWorkspace(selectedSectionId);
+      router.refresh();
+    });
+  };
+
+  const handleGenerateMissingIds = () => {
+    const ids = workspace.missingIdQueue.map((m) => m.studentId);
+    if (ids.length === 0) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await generateMissingStudentIdsAction(ids);
+      if (!res.success) {
+        setBannerError(res.error || "Failed to generate student IDs.");
+        return;
+      }
+      toast.success(`Issued ${res.generatedCount} permanent Student ID(s).`);
+      setFinishedState({
+        outcome: `${res.generatedCount} permanent Student ID(s) issued (${res.skippedCount} skipped).`,
+      });
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handleGenerateSingleId = (
+    studentId: string,
+    forceRegenerate = false,
+  ) => {
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await generateStudentIdAction(studentId, forceRegenerate);
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Student ID issued: ${res.studentIdentifier}`);
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handleSavePen = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!penModal) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const res = penModal.isVerifiedOverride
+        ? await overridePenAction({
+            studentId: penModal.studentId,
+            penNumber: penModal.penNumber,
+            reason: penModal.reason,
+          })
+        : await recordPenAction({
+            studentId: penModal.studentId,
+            penNumber: penModal.penNumber,
+            ...(penModal.stateStudentCode
+              ? { stateStudentCode: penModal.stateStudentCode }
+              : {}),
+            ...(penModal.udiseEnrolledUnder
+              ? { udiseEnrolledUnder: penModal.udiseEnrolledUnder }
+              : {}),
+          });
+
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Verified PEN saved: ${res.penNumber}`);
+      setPenModal(null);
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handleSaveConsent = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!consentModal) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await recordApaarConsentAction({
+        studentId: consentModal.studentId,
+        consentChoice: consentModal.consentChoice,
+        thirdPartyServicesOptIn: consentModal.thirdPartyServicesOptIn,
+        isSelfConsent: consentModal.isSelfConsent,
+        consentingGuardianName: consentModal.consentingGuardianName,
+        guardianRelationship: consentModal.isSelfConsent
+          ? "SELF"
+          : consentModal.guardianRelationship,
+        guardianIdType: consentModal.guardianIdType,
+        ...(consentModal.guardianIdLast4
+          ? { guardianIdLast4: consentModal.guardianIdLast4 }
+          : {}),
+        bilingualLanguageCode: consentModal.bilingualLanguageCode,
+        signedAt: consentModal.signedAt,
+        ...(consentModal.signedPlace
+          ? { signedPlace: consentModal.signedPlace }
+          : {}),
+      });
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        consentModal.consentChoice === "OPTION_A_CONSENT"
+          ? "MoE Annexure-1 Option A consent recorded."
+          : "Option B recorded. Student remains fully eligible with zero penalty.",
+      );
+      setConsentModal(null);
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handlePrintAnnexure1 = (studentId: string) => {
+    startTransition(async () => {
+      const res = await getAnnexure1HtmlAction(studentId, "both");
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      openPrintableHtmlWindow(res.html, "Annexure-1 Consent Form");
+    });
+  };
+
+  const handleWithdrawConsentSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!withdrawModal) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await withdrawApaarConsentAction({
+        studentId: withdrawModal.studentId,
+        withdrawalReason: withdrawModal.withdrawalReason,
+      });
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        res.dpoEmailUnconfigured
+          ? "Consent withdrawn (Principal signed off; configure DPO email in Policy to notify)."
+          : "Consent withdrawn, DPO notified, and SDMS/API sync halted.",
+      );
+      setWithdrawModal(null);
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handleSaveParity = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!parityModal) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await updateDemographicMatchAction({
+        studentId: parityModal.studentId,
+        aadhaarNameMatch: parityModal.aadhaarNameMatch,
+        aadhaarDobMatch: parityModal.aadhaarDobMatch,
+        aadhaarGenderMatch: parityModal.aadhaarGenderMatch,
+        ...(parityModal.aadhaarLast4
+          ? { aadhaarLast4: parityModal.aadhaarLast4 }
+          : {}),
+        ...(parityModal.udiseEnrolledUnder
+          ? { udiseEnrolledUnder: parityModal.udiseEnrolledUnder }
+          : {}),
+        ...(parityModal.stateStudentCode
+          ? { stateStudentCode: parityModal.stateStudentCode }
+          : {}),
+      });
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        res.allMatched
+          ? "Aadhaar parity verified (Name, DOB, Gender)."
+          : "Demographic mismatch flagged; parent correction slip available.",
+      );
+      setParityModal(null);
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handlePrintCorrectionSlip = (studentId: string) => {
+    startTransition(async () => {
+      const res = await getCorrectionSlipHtmlAction(studentId);
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      openPrintableHtmlWindow(res.html, "Parent Demographic Correction Slip");
+    });
+  };
+
+  const handleRequestApaar = (studentId: string) => {
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await requestApaarAction(studentId);
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Student queued in UDISE+ SDMS (PENDING_UDISE).");
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handleSubmitRecordApaar = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recordApaarModal) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const payload =
+        recordApaarModal.outcome === "GENERATED"
+          ? {
+              studentId: recordApaarModal.studentId,
+              outcome: "GENERATED" as const,
+              apaarId: recordApaarModal.apaarId,
+              ...(recordApaarModal.penNumber
+                ? { penNumber: recordApaarModal.penNumber }
+                : {}),
+              ...(recordApaarModal.notes
+                ? { notes: recordApaarModal.notes }
+                : {}),
+            }
+          : recordApaarModal.outcome === "NOGEN"
+            ? {
+                studentId: recordApaarModal.studentId,
+                outcome: "NOGEN" as const,
+                ...(recordApaarModal.notes
+                  ? { notes: recordApaarModal.notes }
+                  : {}),
+              }
+            : {
+                studentId: recordApaarModal.studentId,
+                outcome: "FAILED" as const,
+                mismatchReason: recordApaarModal.mismatchReason,
+                ...(recordApaarModal.notes
+                  ? { notes: recordApaarModal.notes }
+                  : {}),
+              };
+      const res = await recordApaarAction(payload);
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`APAAR outcome saved (${res.apaarIdStatus}).`);
+      setRecordApaarModal(null);
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handleSubmitOverrideApaar = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!overrideApaarModal) return;
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await overrideApaarAction({
+        studentId: overrideApaarModal.studentId,
+        apaarId: overrideApaarModal.apaarId,
+        notes: overrideApaarModal.notes,
+      });
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Principal Override applied: ${res.apaarId}`);
+      setOverrideApaarModal(null);
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  const handleExportWorkbook = () => {
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await exportSdmsWorkbookAction({
+        ...(workspace.academicYear?.id
+          ? { academicYearId: workspace.academicYear.id }
+          : {}),
+      });
+      if (!res.success) {
+        setBannerError(res.error);
+        return;
+      }
+      downloadBase64File(
+        res.xlsxBase64,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        res.filename,
+      );
+      toast.success(`Exported 4-sheet SDMS workbook (${res.filename})`);
+    });
+  };
+
+  const handleExportCsv = () => {
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await exportSdmsCsvAction({
+        ...(workspace.academicYear?.id
+          ? { academicYearId: workspace.academicYear.id }
+          : {}),
+      });
+      if (!res.success) {
+        setBannerError(res.error);
+        return;
+      }
+      const blob = new Blob([res.csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = res.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported UDISE+ / APAAR CSV (${res.filename})`);
+    });
+  };
+
+  const handleExportIdCardsPdf = () => {
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await exportIdCardsPdfAction({
+        ...(workspace.academicYear?.id
+          ? { academicYearId: workspace.academicYear.id }
+          : {}),
+        ...(selectedSectionId ? { sectionId: selectedSectionId } : {}),
+      });
+      if (!res.success) {
+        setBannerError(res.error);
+        return;
+      }
+      if (!res.pdfBase64) {
+        toast.info("No active students found in selected scope for ID cards.");
+        return;
+      }
+      downloadBase64File(res.pdfBase64, "application/pdf", res.filename);
+      toast.success(
+        `Generated CBSE-compliant ID card batch (${res.totalCards} card(s)).`,
+      );
+    });
+  };
+
+  const handleImportSdmsSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await importSdmsReconciliationAction({
+        fileType: importFileType,
+        ...(importFileType === "XLSX"
+          ? { fileContentBase64: importBase64 }
+          : { csvText: csvImportText }),
+        allowOverrideGenerated: isPrincipal && allowOverrideImport,
+      });
+      setImportReport({
+        totalRows: res.totalRows,
+        updatedCount: res.updatedCount,
+        skippedCount: res.skippedCount,
+        errors: res.errors,
+      });
+      if (res.updatedCount > 0) {
+        toast.success(
+          `Imported ${res.updatedCount} student row(s) (${res.skippedCount} skipped).`,
+        );
+        await refreshWorkspace(selectedSectionId);
+      } else if (res.error) {
+        setBannerError(res.error);
+      }
+    });
+  };
+
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    setBannerError(null);
+    startTransition(async () => {
+      const res = await updateSchoolIdentitySettingsAction({
+        lateAdmissionRollPolicy: settingsForm.lateAdmissionRollPolicy,
+        studentIdPattern: settingsForm.studentIdPattern,
+        apaarMode: settingsForm.apaarMode,
+        apaarPrefixRegex: settingsForm.apaarPrefixRegex.trim() || null,
+        dpoContactEmail: settingsForm.dpoContactEmail.trim() || null,
+        midYearRequiresTcVerification:
+          settingsForm.midYearRequiresTcVerification,
+      });
+      if (!res.success) {
+        setBannerError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      toast.success("School identity policy updated.");
+      setSettingsModalOpen(false);
+      await refreshWorkspace(selectedSectionId);
+    });
+  };
+
+  if (!workspace.hasAcademicYear) {
+    return (
+      <div className="p-6 max-w-6xl mx-auto space-y-6">
+        <header>
+          <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
+            Issue student identities
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            {workspace.schoolName} &bull; छात्र रोल नंबर, PEN व APAAR प्रबंधन
+          </p>
+        </header>
+        <div className="rounded-2xl border border-border/50 bg-card p-8 text-center space-y-3">
+          <p className="text-base font-semibold text-foreground">
+            No active Academic Year found
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Configure an active academic year before previewing roll numbers or issuing student IDs.
+          </p>
+          <Link
+            href="/academics"
+            prefetch={false}
+            className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold"
+          >
+            Open Academics Setup
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+      <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+              Issue student identities
+            </h1>
+            <span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+              {workspace.academicYear?.label}
+            </span>
+            <span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-muted text-muted-foreground border border-border/50">
+              Policy: {workspace.policy}
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {workspace.schoolName} &bull; Roll numbers, Student IDs, UDISE+ PEN &amp; MoE Annexure-1 APAAR (DPDP Act 2023)
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportWorkbook}
+            disabled={isPending}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-border/60 bg-card hover:bg-muted/50 text-sm font-semibold text-foreground inline-flex items-center gap-2 transition-transform active:scale-[0.98] [touch-action:manipulation]"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Export SDMS XLSX</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={isPending}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-border/60 bg-card hover:bg-muted/50 text-sm font-semibold text-foreground inline-flex items-center gap-2 transition-transform active:scale-[0.98] [touch-action:manipulation]"
+          >
+            <Download className="w-4 h-4" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setImportReport(null);
+              setSdmsImportModalOpen(true);
+            }}
+            disabled={isPending}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-border/60 bg-card hover:bg-muted/50 text-sm font-semibold text-foreground inline-flex items-center gap-2 transition-transform active:scale-[0.98] [touch-action:manipulation]"
+          >
+            <Upload className="w-4 h-4" />
+            <span>Import SDMS</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportIdCardsPdf}
+            disabled={isPending}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-border/60 bg-card hover:bg-muted/50 text-sm font-semibold text-foreground inline-flex items-center gap-2 transition-transform active:scale-[0.98] [touch-action:manipulation]"
+          >
+            <CreditCard className="w-4 h-4" />
+            <span>Print ID Cards (CBSE)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-border/60 bg-card hover:bg-muted/50 text-sm font-semibold text-foreground inline-flex items-center gap-2 transition-transform active:scale-[0.98] [touch-action:manipulation]"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print Roll List</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsForm({
+                lateAdmissionRollPolicy:
+                  workspace.settings.lateAdmissionRollPolicy,
+                studentIdPattern: workspace.settings.studentIdPattern,
+                apaarMode: workspace.settings.apaarMode,
+                apaarPrefixRegex: workspace.settings.apaarPrefixRegex || "",
+                dpoContactEmail: workspace.settings.dpoContactEmail || "",
+                midYearRequiresTcVerification:
+                  workspace.settings.midYearRequiresTcVerification ?? true,
+              });
+              setSettingsModalOpen(true);
+            }}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-border/60 bg-card hover:bg-muted/50 text-sm font-semibold text-foreground inline-flex items-center gap-2 transition-transform active:scale-[0.98] [touch-action:manipulation]"
+          >
+            <Settings className="w-4 h-4" />
+            <span>Policy</span>
+          </button>
+        </div>
+      </header>
+
+      {finishedState && (
+        <div className="print:hidden">
+          <NextBestAction
+            isCelebration
+            outcome={finishedState.outcome}
+            {...(finishedState.nextActionLabel && finishedState.onNextAction
+              ? {
+                  suggestion: {
+                    label: finishedState.nextActionLabel,
+                    onClick: finishedState.onNextAction,
+                    primary: true,
+                  },
+                }
+              : {})}
+            onDismiss={() => setFinishedState(null)}
+          />
+        </div>
+      )}
+
+      {bannerError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-3 print:hidden"
+        >
+          <div className="flex items-center gap-2">
+            <XCircle className="w-4 h-4 shrink-0" />
+            <span>{bannerError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBannerError(null)}
+            className="text-xs font-semibold underline min-h-[44px] px-2"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* 5 Stacked Statutory Queues */}
+      <section className="space-y-4 print:hidden">
+        {/* Queue 1: Roll Finalization Queue */}
+        <div className="rounded-2xl border border-border/50 bg-card p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-blue-500" />
+                <span>1. Roll Finalization Queue</span>
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                रोल नंबर अनुमोदन कतार &bull; Alphabetical preview, Principal approval &amp; immutable commit
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400">
+              {staleSections.length} pending
+            </span>
+          </div>
+          {staleSections.length === 0 ? (
+            <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" /> All sections finalized
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              {staleSections.map((sec) => (
+                <button
+                  key={sec.sectionId}
+                  type="button"
+                  onClick={() => handleSelectSection(sec.sectionId)}
+                  className={`text-left rounded-xl border px-3 py-2 min-h-[44px] transition-opacity ${
+                    selectedSectionId === sec.sectionId
+                      ? "border-blue-500 bg-blue-500/10"
+                      : "border-border/50 hover:bg-muted/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <span>
+                      {sec.className} - {sec.sectionName}
+                    </span>
+                    <span className="font-mono text-muted-foreground">
+                      {sec.activeBatch
+                        ? sec.activeBatch.status
+                        : `${sec.provisionalCount} prov.`}
+                    </span>
+                  </div>
+                  {sec.staleReason && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5 truncate">
+                      {sec.staleReason}
+                    </p>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Queue 2: Missing Permanent Student IDs */}
+        <div className="rounded-2xl border border-border/50 bg-card p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                <BadgeCheck className="w-4 h-4 text-emerald-500" />
+                <span>2. Missing Student IDs</span>
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                स्थायी छात्र पहचान संख्या ({workspace.settings.studentIdPattern})
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                {workspace.missingIdQueue.length} pending
+              </span>
+              {workspace.missingIdQueue.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleGenerateMissingIds}
+                  disabled={isPending}
+                  className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-transform active:scale-[0.98]"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>Generate Missing IDs</span>
+                </button>
+              )}
+            </div>
+          </div>
+          {workspace.missingIdQueue.length === 0 ? (
+            <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" /> Every active student has a permanent ID
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 max-h-36 overflow-y-auto">
+              {workspace.missingIdQueue.slice(0, 9).map((m) => (
+                <div
+                  key={m.studentId}
+                  className="flex items-center justify-between text-xs border border-border/40 rounded-xl px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold truncate">{m.studentName}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {m.admissionNumber} &bull; {m.className}-{m.sectionName}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateSingleId(m.studentId, false)}
+                    className="text-xs font-bold text-blue-600 hover:underline min-h-[36px] px-2"
+                  >
+                    Issue
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Queue 3: UDISE+ PEN Verification Queue */}
+        <div className="rounded-2xl border border-border/50 bg-card p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                <FileCheck2 className="w-4 h-4 text-indigo-500" />
+                <span>3. PEN Verification Queue</span>
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                UDISE+ PEN सत्यापन कतार &bull; 11-digit school-scoped PEN required for Class 2+ admissions &amp; APAAR
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+              {workspace.penVerificationQueue.length} unverified
+            </span>
+          </div>
+          {workspace.penVerificationQueue.length === 0 ? (
+            <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" /> All active students have VERIFIED 11-digit PENs
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 max-h-40 overflow-y-auto">
+              {workspace.penVerificationQueue.slice(0, 9).map((p) => (
+                <div
+                  key={p.studentId}
+                  className="flex items-center justify-between gap-2 text-xs border border-border/40 rounded-xl px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold truncate">{p.studentName}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {p.admissionNumber} &bull; {p.penStatus}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPenModal({
+                        studentId: p.studentId,
+                        studentName: p.studentName,
+                        penNumber: p.penNumber || "",
+                        stateStudentCode: p.stateStudentCode || "",
+                        udiseEnrolledUnder: p.udiseEnrolledUnder || "GENERAL",
+                        isVerifiedOverride: false,
+                        reason: "",
+                      })
+                    }
+                    className="min-h-[36px] px-3 rounded-lg bg-indigo-600 text-white font-semibold shrink-0"
+                  >
+                    Verify PEN
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Queue 4: MoE Annexure-1 Consent & Aadhaar Parity Queue */}
+        <div className="rounded-2xl border border-border/50 bg-card p-4 space-y-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-purple-500" />
+                <span>4. Annexure-1 Consent &amp; Aadhaar Parity Queue</span>
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                अभिभावक सहमति एवं आधार मिलान &bull; Option B Refused: {workspace.optedOutCount} (zero penalty) &bull; Withdrawn: {workspace.withdrawnCount}
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-purple-500/10 text-purple-600 dark:text-purple-400">
+              {workspace.consentAndParityQueue.length} pending
+            </span>
+          </div>
+          {workspace.consentAndParityQueue.length === 0 ? (
+            <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" /> Consent &amp; Aadhaar parity completed
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-44 overflow-y-auto">
+              {workspace.consentAndParityQueue.slice(0, 8).map((c) => (
+                <div
+                  key={c.studentId}
+                  className="flex items-center justify-between gap-2 text-xs border border-border/40 rounded-xl px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold truncate">{c.studentName}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Consent: {c.apaarConsentChoice || "NOT_COLLECTED"} &bull;{" "}
+                      {c.apaarIdStatus === "DEMOGRAPHIC_MISMATCH"
+                        ? "DEMOGRAPHIC MISMATCH"
+                        : c.aadhaarNameMatch && c.aadhaarDobMatch && c.aadhaarGenderMatch
+                          ? "Parity Matched"
+                          : "Parity Unchecked"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handlePrintAnnexure1(c.studentId)}
+                      className="min-h-[36px] px-2.5 rounded-lg border border-border/60 font-semibold"
+                    >
+                      Form
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConsentModal({
+                          studentId: c.studentId,
+                          studentName: c.studentName,
+                          consentChoice: "OPTION_A_CONSENT",
+                          thirdPartyServicesOptIn: false,
+                          isSelfConsent: false,
+                          consentingGuardianName: "",
+                          guardianRelationship: "FATHER",
+                          guardianIdType: "AADHAAR_MASKED",
+                          guardianIdLast4: c.aadhaarLast4 || "",
+                          bilingualLanguageCode: "hi",
+                          signedAt: todayIso,
+                          signedPlace: "",
+                        })
+                      }
+                      className="min-h-[36px] px-2.5 rounded-lg bg-purple-600 text-white font-semibold"
+                    >
+                      Consent
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setParityModal({
+                          studentId: c.studentId,
+                          studentName: c.studentName,
+                          aadhaarNameMatch: c.aadhaarNameMatch ?? true,
+                          aadhaarDobMatch: c.aadhaarDobMatch ?? true,
+                          aadhaarGenderMatch: c.aadhaarGenderMatch ?? true,
+                          aadhaarLast4: c.aadhaarLast4 || "",
+                          udiseEnrolledUnder: "GENERAL",
+                          stateStudentCode: "",
+                        })
+                      }
+                      className="min-h-[36px] px-2.5 rounded-lg border border-border/60 font-semibold"
+                    >
+                      Parity
+                    </button>
+                    {c.apaarIdStatus === "DEMOGRAPHIC_MISMATCH" && (
+                      <button
+                        type="button"
+                        onClick={() => handlePrintCorrectionSlip(c.studentId)}
+                        className="min-h-[36px] px-2.5 rounded-lg bg-red-600 text-white font-semibold"
+                      >
+                        Slip
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Queue 5: APAAR Submission & SDMS Readiness Queue */}
+        <div className="rounded-2xl border border-border/50 bg-card p-4 space-y-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-500" />
+                <span>5. APAAR &amp; SDMS Sync Queue</span>
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                APAAR सृजन व SDMS मिलान कतार &bull; Mode: {workspace.settings.apaarMode}
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              {workspace.apaarPendingQueue.length} pending
+            </span>
+          </div>
+          {workspace.apaarPendingQueue.length === 0 ? (
+            <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" /> All consented active students have APAAR IDs
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-44 overflow-y-auto">
+              {workspace.apaarPendingQueue.slice(0, 8).map((a) => (
+                <div
+                  key={a.studentId}
+                  className="flex items-center justify-between gap-2 text-xs border border-border/40 rounded-xl px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold truncate">
+                      {a.studentName}{" "}
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        (SDMS {a.sdmsReadinessPercent}%)
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {a.apaarIdStatus} &bull; PEN: {a.penNumber || "Missing"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleRequestApaar(a.studentId)}
+                      disabled={isPending}
+                      className="min-h-[36px] px-2.5 rounded-lg border border-border/60 font-semibold"
+                    >
+                      Queue
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRecordApaarModal({
+                          studentId: a.studentId,
+                          studentName: a.studentName,
+                          outcome: "GENERATED",
+                          apaarId: a.apaarId || "",
+                          penNumber: a.penNumber || "",
+                          mismatchReason: "NAME_MISMATCH",
+                          notes: "",
+                        })
+                      }
+                      className="min-h-[36px] px-2.5 rounded-lg bg-blue-600 text-white font-semibold"
+                    >
+                      Record
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Section Roster & Batch Preview/Approve/Commit Workspace */}
+      <section className="rounded-2xl border border-border/50 bg-card overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-border/40 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 print:hidden">
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <label
+                htmlFor="section-selector"
+                className="block text-xs font-semibold text-muted-foreground mb-1"
+              >
+                Class &amp; Section
+              </label>
+              <select
+                id="section-selector"
+                value={selectedSectionId}
+                onChange={(e) => handleSelectSection(e.target.value)}
+                className="min-h-[44px] rounded-xl border border-border bg-background px-3 py-2 text-sm font-medium"
+              >
+                {workspace.sections.map((sec) => (
+                  <option key={sec.sectionId} value={sec.sectionId}>
+                    {sec.className} - {sec.sectionName} ({sec.studentCount} students)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="cutoff-date"
+                className="block text-xs font-semibold text-muted-foreground mb-1"
+              >
+                Cutoff Date
+              </label>
+              <input
+                id="cutoff-date"
+                type="date"
+                value={cutoffDate}
+                onChange={(e) => setCutoffDate(e.target.value)}
+                className="min-h-[44px] rounded-xl border border-border bg-background px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="batch-policy"
+                className="block text-xs font-semibold text-muted-foreground mb-1"
+              >
+                Sequencing Mode
+              </label>
+              <select
+                id="batch-policy"
+                value={batchPolicy}
+                onChange={(e) =>
+                  setBatchPolicy(e.target.value as RollBatchPolicy)
+                }
+                className="min-h-[44px] rounded-xl border border-border bg-background px-3 py-2 text-sm font-medium"
+              >
+                <option value="ALPHABETICAL_RENUMBER">
+                  Alphabetical Full Renumber
+                </option>
+                <option value="ALPHABETICAL_APPEND">
+                  Append Provisional Only
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePreviewBatch}
+              disabled={isPending || !roster?.section}
+              className="min-h-[44px] px-4 rounded-xl border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 text-sm font-semibold inline-flex items-center gap-2 transition-transform active:scale-[0.98]"
+            >
+              {isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>Preview Alphabetical Order</span>
+            </button>
+
+            {roster?.activeBatch?.status === "DRAFT" && isPrincipal && (
+              <button
+                type="button"
+                onClick={handleApproveBatch}
+                disabled={isPending}
+                className="min-h-[44px] px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold inline-flex items-center gap-2 transition-transform active:scale-[0.98]"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Approve Batch</span>
+              </button>
+            )}
+
+            {roster?.activeBatch?.status === "DRAFT" && !isPrincipal && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20">
+                <Lock className="w-3.5 h-3.5" /> Awaiting Principal approval
+              </span>
+            )}
+
+            {roster?.activeBatch?.status === "APPROVED" && (
+              <button
+                type="button"
+                onClick={handleCommitBatch}
+                disabled={isPending}
+                className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-2 transition-transform active:scale-[0.98]"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Commit Rolls (Finalize)</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-border/40 bg-muted/30 text-xs font-semibold text-muted-foreground">
+                <th className="py-3 px-4">Student &amp; Admission</th>
+                <th className="py-3 px-4">Student ID</th>
+                <th className="py-3 px-4">Roll No</th>
+                <th className="py-3 px-4">UDISE+ PEN &amp; SDMS</th>
+                <th className="py-3 px-4">Consent &amp; Parity</th>
+                <th className="py-3 px-4">APAAR Status</th>
+                <th className="py-3 px-4 text-right print:hidden">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/30">
+              {!roster || roster.students.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="py-8 text-center text-sm text-muted-foreground"
+                  >
+                    No active students enrolled in this section yet.
+                  </td>
+                </tr>
+              ) : (
+                roster.students.map((stu) => (
+                  <tr key={stu.id} className="hover:bg-muted/20">
+                    <td className="py-3 px-4">
+                      <Link
+                        href={`/students/${stu.id}`}
+                        prefetch={false}
+                        className="font-semibold text-foreground hover:text-blue-600"
+                      >
+                        {stu.studentName}
+                      </Link>
+                      <p className="text-xs text-muted-foreground font-mono">
+                        {stu.admissionNumber}
+                        {stu.dateOfBirth ? ` • DOB ${stu.dateOfBirth}` : ""}
+                      </p>
+                    </td>
+
+                    <td className="py-3 px-4 font-mono text-xs">
+                      {stu.studentIdentifier ? (
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold">
+                            {stu.studentIdentifier}
+                          </span>
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleGenerateSingleId(stu.id, true)}
+                              className="text-[11px] text-amber-600 underline"
+                            >
+                              Regen
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleGenerateSingleId(stu.id, false)}
+                          className="text-xs font-semibold text-blue-600 hover:underline min-h-[36px]"
+                        >
+                          + Issue ID
+                        </button>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-1.5 font-mono text-xs">
+                        <span className="font-bold text-foreground">
+                          {stu.rollNumber || "—"}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            stu.rollNumberStatus === "FINAL"
+                              ? "bg-emerald-500/15 text-emerald-600"
+                              : "bg-amber-500/15 text-amber-600"
+                          }`}
+                        >
+                          {stu.rollNumberStatus}
+                        </span>
+                        {stu.rollChanged && stu.proposedRollNumber && (
+                          <span className="text-blue-600 font-bold">
+                            &rarr; {stu.proposedRollNumber}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="py-3 px-4 text-xs">
+                      <div className="space-y-0.5">
+                        <span className="font-mono font-semibold block">
+                          {stu.penNumber || "Missing PEN"} ({stu.penStatus})
+                        </span>
+                        <span className="text-[11px] text-muted-foreground block">
+                          SDMS: {stu.sdmsReadiness.scorePercent}% (
+                          {stu.sdmsReadiness.completedSections}/
+                          {stu.sdmsReadiness.totalApplicableSections})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPenModal({
+                              studentId: stu.id,
+                              studentName: stu.studentName,
+                              penNumber: stu.penNumber || "",
+                              stateStudentCode: stu.stateStudentCode || "",
+                              udiseEnrolledUnder:
+                                stu.udiseEnrolledUnder || "GENERAL",
+                              isVerifiedOverride: stu.penStatus === "VERIFIED",
+                              reason: "",
+                            })
+                          }
+                          disabled={
+                            stu.penStatus === "VERIFIED" && !isPrincipal
+                          }
+                          className="text-[11px] text-indigo-600 hover:underline disabled:opacity-50"
+                        >
+                          {stu.penStatus === "VERIFIED"
+                            ? isPrincipal
+                              ? "Override PEN"
+                              : "PEN Verified (Locked)"
+                            : "Verify PEN"}
+                        </button>
+                      </div>
+                    </td>
+
+                    <td className="py-3 px-4 text-xs space-y-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="font-semibold">
+                          {stu.apaarConsentChoice || stu.apaarConsentStatus}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConsentModal({
+                              studentId: stu.id,
+                              studentName: stu.studentName,
+                              consentChoice: "OPTION_A_CONSENT",
+                              thirdPartyServicesOptIn:
+                                stu.thirdPartyServicesOptIn,
+                              isSelfConsent: stu.isSelfConsent,
+                              consentingGuardianName:
+                                stu.consentingGuardianName || "",
+                              guardianRelationship: "FATHER",
+                              guardianIdType:
+                                (stu.guardianIdType as GuardianIdTypeValue) ||
+                                "AADHAAR_MASKED",
+                              guardianIdLast4: stu.aadhaarLast4 || "",
+                              bilingualLanguageCode: "hi",
+                              signedAt: todayIso,
+                              signedPlace: "",
+                            })
+                          }
+                          className="text-blue-600 hover:underline font-semibold"
+                        >
+                          Update
+                        </button>
+                        {isPrincipal &&
+                          stu.apaarConsentChoice === "OPTION_A_CONSENT" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWithdrawModal({
+                                  studentId: stu.id,
+                                  studentName: stu.studentName,
+                                  withdrawalReason: "",
+                                })
+                              }
+                              className="text-red-600 hover:underline font-semibold"
+                            >
+                              Withdraw
+                            </button>
+                          )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setParityModal({
+                            studentId: stu.id,
+                            studentName: stu.studentName,
+                            aadhaarNameMatch: stu.aadhaarNameMatch ?? true,
+                            aadhaarDobMatch: stu.aadhaarDobMatch ?? true,
+                            aadhaarGenderMatch: stu.aadhaarGenderMatch ?? true,
+                            aadhaarLast4: stu.aadhaarLast4 || "",
+                            udiseEnrolledUnder:
+                              stu.udiseEnrolledUnder || "GENERAL",
+                            stateStudentCode: stu.stateStudentCode || "",
+                          })
+                        }
+                        className="text-[11px] text-muted-foreground hover:underline block"
+                      >
+                        Parity: {stu.aadhaarNameMatch ? "✓" : "·"}N /{" "}
+                        {stu.aadhaarDobMatch ? "✓" : "·"}D /{" "}
+                        {stu.aadhaarGenderMatch ? "✓" : "·"}G
+                      </button>
+                    </td>
+
+                    <td className="py-3 px-4 text-xs">
+                      <span className="font-mono font-bold block">
+                        {stu.apaarId || stu.apaarIdStatus}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {stu.apaarIdStatus}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-4 text-right print:hidden space-x-1.5 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleRequestApaar(stu.id)}
+                        disabled={
+                          isPending ||
+                          stu.apaarConsentStatus === "OPTED_OUT" ||
+                          stu.apaarIdStatus === "GENERATED" ||
+                          stu.apaarIdStatus === "MANUAL_OVERRIDE"
+                        }
+                        className="min-h-[36px] px-2.5 rounded-lg border border-border/60 text-xs font-semibold disabled:opacity-40"
+                      >
+                        Queue APAAR
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRecordApaarModal({
+                            studentId: stu.id,
+                            studentName: stu.studentName,
+                            outcome: "GENERATED",
+                            apaarId: stu.apaarId || "",
+                            penNumber: stu.penNumber || "",
+                            mismatchReason: "NAME_MISMATCH",
+                            notes: "",
+                          })
+                        }
+                        disabled={
+                          isPending || stu.apaarConsentStatus === "OPTED_OUT"
+                        }
+                        className="min-h-[36px] px-2.5 rounded-lg bg-blue-600 text-white text-xs font-semibold disabled:opacity-40"
+                      >
+                        Record
+                      </button>
+                      {isPrincipal && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOverrideApaarModal({
+                              studentId: stu.id,
+                              studentName: stu.studentName,
+                              apaarId: stu.apaarId || "",
+                              notes: "",
+                            })
+                          }
+                          className="min-h-[36px] px-2.5 rounded-lg bg-purple-600 text-white text-xs font-semibold"
+                        >
+                          Override
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Modal 1: Policy Settings */}
+      <AppModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        title="School Identity & Statutory Policy"
+        description="Configure roll numbering, Student ID pattern, APAAR prefix regex, and DPO notification email."
+        size="md"
+      >
+        <form onSubmit={handleSaveSettings} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold mb-1">
+              Late Admission Roll Policy
+            </label>
+            <select
+              value={settingsForm.lateAdmissionRollPolicy}
+              onChange={(e) =>
+                setSettingsForm({
+                  ...settingsForm,
+                  lateAdmissionRollPolicy: e.target
+                    .value as LateAdmissionRollPolicy,
+                })
+              }
+              className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+            >
+              <option value="APPEND">APPEND</option>
+              <option value="RENUMBER">RENUMBER</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">
+              Student ID Pattern
+            </label>
+            <input
+              type="text"
+              value={settingsForm.studentIdPattern}
+              onChange={(e) =>
+                setSettingsForm({
+                  ...settingsForm,
+                  studentIdPattern: e.target.value,
+                })
+              }
+              className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm font-mono"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">
+              APAAR Integration Mode
+            </label>
+            <select
+              value={settingsForm.apaarMode}
+              onChange={(e) =>
+                setSettingsForm({
+                  ...settingsForm,
+                  apaarMode: e.target.value as ApaarMode,
+                })
+              }
+              className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+            >
+              <option value="MANUAL_SDMS">MANUAL_SDMS (UDISE+ Export/Import)</option>
+              <option value="API">API Gateway</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">
+              Optional APAAR Prefix Regex (max 64 chars, ReDoS-safe)
+            </label>
+            <input
+              type="text"
+              value={settingsForm.apaarPrefixRegex}
+              onChange={(e) =>
+                setSettingsForm({
+                  ...settingsForm,
+                  apaarPrefixRegex: e.target.value,
+                })
+              }
+              placeholder="Optional e.g. ^[1-9]\d{11}$"
+              className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">
+              DPO Contact Email (DPDP Withdrawal Notifications)
+            </label>
+            <input
+              type="email"
+              value={settingsForm.dpoContactEmail}
+              onChange={(e) =>
+                setSettingsForm({
+                  ...settingsForm,
+                  dpoContactEmail: e.target.value,
+                })
+              }
+              placeholder="dpo@yourschool.edu.in"
+              className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+            />
+          </div>
+          <label className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settingsForm.midYearRequiresTcVerification}
+              onChange={(e) =>
+                setSettingsForm({
+                  ...settingsForm,
+                  midYearRequiresTcVerification: e.target.checked,
+                })
+              }
+              className="mt-0.5 h-4 w-4 rounded border-border"
+            />
+            <span className="text-xs text-foreground">
+              <span className="font-semibold block">
+                Require verified TC before mid-year enrollment
+              </span>
+              <span className="text-muted-foreground">
+                Blocks enrollment for mid-year transfers until TC verification is completed or overridden by the Principal.
+              </span>
+            </span>
+          </label>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSettingsModalOpen(false)}
+              className="min-h-[44px] px-4 rounded-xl border border-border text-sm font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isPending}
+              className="min-h-[44px] px-5 rounded-xl bg-blue-600 text-white text-sm font-semibold"
+            >
+              Save Settings
+            </button>
+          </div>
+        </form>
+      </AppModal>
+
+      {/* Modal 2: Verify or Override UDISE+ PEN */}
+      <AppModal
+        open={Boolean(penModal)}
+        onClose={() => setPenModal(null)}
+        title={
+          penModal?.isVerifiedOverride
+            ? `Principal PEN Override — ${penModal?.studentName || ""}`
+            : `Verify UDISE+ PEN — ${penModal?.studentName || ""}`
+        }
+        description="11-digit numeric PEN checked across active and archived students in this school."
+        size="md"
+      >
+        {penModal && (
+          <form onSubmit={handleSavePen} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                11-Digit UDISE+ PEN
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={11}
+                value={penModal.penNumber}
+                onChange={(e) =>
+                  setPenModal({ ...penModal, penNumber: e.target.value })
+                }
+                placeholder="21045678901"
+                className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 font-mono text-sm"
+                required
+              />
+            </div>
+            {!penModal.isVerifiedOverride ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    State Student Code (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={penModal.stateStudentCode}
+                    onChange={(e) =>
+                      setPenModal({
+                        ...penModal,
+                        stateStudentCode: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    UDISE Enrolled Under
+                  </label>
+                  <select
+                    value={penModal.udiseEnrolledUnder}
+                    onChange={(e) =>
+                      setPenModal({
+                        ...penModal,
+                        udiseEnrolledUnder: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+                  >
+                    {UDISE_ENROLLED_UNDER_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Principal Audit Reason (Required)
+                </label>
+                <textarea
+                  rows={2}
+                  value={penModal.reason}
+                  onChange={(e) =>
+                    setPenModal({ ...penModal, reason: e.target.value })
+                  }
+                  placeholder="Specify SDMS verification correction reason"
+                  className="w-full rounded-xl border border-border bg-background p-3 text-sm"
+                  required
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPenModal(null)}
+                className="min-h-[44px] px-4 rounded-xl border border-border text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isPending}
+                className="min-h-[44px] px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold"
+              >
+                {penModal.isVerifiedOverride ? "Apply Override" : "Verify PEN"}
+              </button>
+            </div>
+          </form>
+        )}
+      </AppModal>
+
+      {/* Modal 3: MoE Annexure-1 Consent */}
+      <AppModal
+        open={Boolean(consentModal)}
+        onClose={() => setConsentModal(null)}
+        title={`MoE Annexure-1 Consent — ${consentModal?.studentName || ""}`}
+        description="Option B Refusal never affects admission, attendance, exam eligibility, or concessions."
+        size="lg"
+      >
+        {consentModal && (
+          <form onSubmit={handleSaveConsent} className="space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setConsentModal({
+                    ...consentModal,
+                    consentChoice: "OPTION_A_CONSENT",
+                  })
+                }
+                className={`min-h-[44px] rounded-xl border text-xs font-semibold px-3 ${
+                  consentModal.consentChoice === "OPTION_A_CONSENT"
+                    ? "border-emerald-500 bg-emerald-500/10 text-emerald-700"
+                    : "border-border"
+                }`}
+              >
+                Option A — Consent Granted (सहमति)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setConsentModal({
+                    ...consentModal,
+                    consentChoice: "OPTION_B_REFUSED",
+                    thirdPartyServicesOptIn: false,
+                  })
+                }
+                className={`min-h-[44px] rounded-xl border text-xs font-semibold px-3 ${
+                  consentModal.consentChoice === "OPTION_B_REFUSED"
+                    ? "border-amber-500 bg-amber-500/10 text-amber-700"
+                    : "border-border"
+                }`}
+              >
+                Option B — Refused (Zero Harm)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Consenting Guardian / 18+ Student Name
+                </label>
+                <input
+                  type="text"
+                  value={consentModal.consentingGuardianName}
+                  onChange={(e) =>
+                    setConsentModal({
+                      ...consentModal,
+                      consentingGuardianName: e.target.value,
+                    })
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Relationship
+                </label>
+                <select
+                  value={
+                    consentModal.isSelfConsent
+                      ? "SELF"
+                      : consentModal.guardianRelationship
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value as GuardianRelationshipValue;
+                    setConsentModal({
+                      ...consentModal,
+                      guardianRelationship: val,
+                      isSelfConsent: val === "SELF",
+                    });
+                  }}
+                  className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+                >
+                  {GUARDIAN_RELATIONSHIPS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Guardian Govt ID Type
+                </label>
+                <select
+                  value={consentModal.guardianIdType}
+                  onChange={(e) =>
+                    setConsentModal({
+                      ...consentModal,
+                      guardianIdType: e.target.value as GuardianIdTypeValue,
+                    })
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+                >
+                  {GUARDIAN_ID_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  ID Last 4 Digits (Masked)
+                </label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={consentModal.guardianIdLast4}
+                  onChange={(e) =>
+                    setConsentModal({
+                      ...consentModal,
+                      guardianIdLast4: e.target.value,
+                    })
+                  }
+                  placeholder="4321"
+                  className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Signed Date
+                </label>
+                <input
+                  type="date"
+                  value={consentModal.signedAt}
+                  onChange={(e) =>
+                    setConsentModal({
+                      ...consentModal,
+                      signedAt: e.target.value,
+                    })
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Signed Place (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={consentModal.signedPlace}
+                  onChange={(e) =>
+                    setConsentModal({
+                      ...consentModal,
+                      signedPlace: e.target.value,
+                    })
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+                />
+              </div>
+            </div>
+
+            {consentModal.consentChoice === "OPTION_A_CONSENT" && (
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={consentModal.thirdPartyServicesOptIn}
+                  onChange={(e) =>
+                    setConsentModal({
+                      ...consentModal,
+                      thirdPartyServicesOptIn: e.target.checked,
+                    })
+                  }
+                />
+                <span>
+                  Optional: Parent opted in to third-party DigiLocker / ABC ecosystem services
+                </span>
+              </label>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => handlePrintAnnexure1(consentModal.studentId)}
+                className="min-h-[44px] px-4 rounded-xl border border-border text-xs font-semibold"
+              >
+                Print Bilingual Form
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConsentModal(null)}
+                  className="min-h-[44px] px-4 rounded-xl border border-border text-sm font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="min-h-[44px] px-5 rounded-xl bg-purple-600 text-white text-sm font-semibold"
+                >
+                  Save Annexure-1 Ledger
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </AppModal>
+
+      {/* Modal 4: Principal Consent Withdrawal */}
+      <AppModal
+        open={Boolean(withdrawModal)}
+        onClose={() => setWithdrawModal(null)}
+        title={`Principal Consent Withdrawal — ${withdrawModal?.studentName || ""}`}
+        description="Halts automated API/SDMS APAAR sync immediately and notifies the configured DPO email."
+        size="md"
+      >
+        {withdrawModal && (
+          <form onSubmit={handleWithdrawConsentSubmit} className="space-y-4">
+            <textarea
+              rows={3}
+              value={withdrawModal.withdrawalReason}
+              onChange={(e) =>
+                setWithdrawModal({
+                  ...withdrawModal,
+                  withdrawalReason: e.target.value,
+                })
+              }
+              placeholder="Record guardian request reference and withdrawal reason..."
+              className="w-full rounded-xl border border-border bg-background p-3 text-sm"
+              required
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setWithdrawModal(null)}
+                className="min-h-[44px] px-4 rounded-xl border border-border text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isPending}
+                className="min-h-[44px] px-5 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Withdraw &amp; Notify DPO
+              </button>
+            </div>
+          </form>
+        )}
+      </AppModal>
+
+      {/* Modal 5: Aadhaar Demographic Parity */}
+      <AppModal
+        open={Boolean(parityModal)}
+        onClose={() => setParityModal(null)}
+        title={`Aadhaar Parity Check — ${parityModal?.studentName || ""}`}
+        description="Verify that school register Name, DOB, and Gender match UIDAI Aadhaar exactly."
+        size="md"
+      >
+        {parityModal && (
+          <form onSubmit={handleSaveParity} className="space-y-4">
+            <div className="space-y-2 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={parityModal.aadhaarNameMatch}
+                  onChange={(e) =>
+                    setParityModal({
+                      ...parityModal,
+                      aadhaarNameMatch: e.target.checked,
+                    })
+                  }
+                />
+                <span>Student Name matches Aadhaar exactly</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={parityModal.aadhaarDobMatch}
+                  onChange={(e) =>
+                    setParityModal({
+                      ...parityModal,
+                      aadhaarDobMatch: e.target.checked,
+                    })
+                  }
+                />
+                <span>Date of Birth matches Aadhaar exactly</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={parityModal.aadhaarGenderMatch}
+                  onChange={(e) =>
+                    setParityModal({
+                      ...parityModal,
+                      aadhaarGenderMatch: e.target.checked,
+                    })
+                  }
+                />
+                <span>Gender matches Aadhaar exactly</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Aadhaar Last 4 Digits
+                </label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  inputMode="numeric"
+                  value={parityModal.aadhaarLast4}
+                  onChange={(e) =>
+                    setParityModal({
+                      ...parityModal,
+                      aadhaarLast4: e.target.value,
+                    })
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Enrolled Under
+                </label>
+                <select
+                  value={parityModal.udiseEnrolledUnder}
+                  onChange={(e) =>
+                    setParityModal({
+                      ...parityModal,
+                      udiseEnrolledUnder: e.target.value,
+                    })
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+                >
+                  {UDISE_ENROLLED_UNDER_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-between gap-2 pt-2">
+              {(!parityModal.aadhaarNameMatch ||
+                !parityModal.aadhaarDobMatch ||
+                !parityModal.aadhaarGenderMatch) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handlePrintCorrectionSlip(parityModal.studentId)
+                  }
+                  className="min-h-[44px] px-4 rounded-xl border border-red-400 text-red-600 text-xs font-semibold"
+                >
+                  Print Correction Slip
+                </button>
+              )}
+              <div className="flex gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setParityModal(null)}
+                  className="min-h-[44px] px-4 rounded-xl border border-border text-sm font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="min-h-[44px] px-5 rounded-xl bg-blue-600 text-white text-sm font-semibold"
+                >
+                  Save Parity Check
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </AppModal>
+
+      {/* Modal 6: Record APAAR Outcome / NOGEN / Failed */}
+      <AppModal
+        open={Boolean(recordApaarModal)}
+        onClose={() => setRecordApaarModal(null)}
+        title={`Record APAAR Outcome — ${recordApaarModal?.studentName || ""}`}
+        size="md"
+      >
+        {recordApaarModal && (
+          <form onSubmit={handleSubmitRecordApaar} className="space-y-4">
+            <div className="grid grid-cols-3 gap-2">
+              {(["GENERATED", "NOGEN", "FAILED"] as const).map((out) => (
+                <button
+                  key={out}
+                  type="button"
+                  onClick={() =>
+                    setRecordApaarModal({ ...recordApaarModal, outcome: out })
+                  }
+                  className={`min-h-[44px] rounded-xl border text-xs font-semibold ${
+                    recordApaarModal.outcome === out
+                      ? "border-blue-500 bg-blue-500/10 text-blue-700"
+                      : "border-border"
+                  }`}
+                >
+                  {out}
+                </button>
+              ))}
+            </div>
+            {recordApaarModal.outcome === "GENERATED" ? (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    12-Digit APAAR ID
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={12}
+                    inputMode="numeric"
+                    value={recordApaarModal.apaarId}
+                    onChange={(e) =>
+                      setRecordApaarModal({
+                        ...recordApaarModal,
+                        apaarId: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 font-mono text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    UDISE+ PEN (11 digits)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={11}
+                    inputMode="numeric"
+                    value={recordApaarModal.penNumber}
+                    onChange={(e) =>
+                      setRecordApaarModal({
+                        ...recordApaarModal,
+                        penNumber: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 font-mono text-sm"
+                  />
+                </div>
+              </>
+            ) : recordApaarModal.outcome === "FAILED" ? (
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Failure / Mismatch Reason
+                </label>
+                <select
+                  value={recordApaarModal.mismatchReason}
+                  onChange={(e) =>
+                    setRecordApaarModal({
+                      ...recordApaarModal,
+                      mismatchReason: e.target.value as ApaarFailureReason,
+                    })
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+                >
+                  {APAAR_FAILURE_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {FAILURE_REASON_LABELS[r].en}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Notes (Optional)
+              </label>
+              <textarea
+                rows={2}
+                value={recordApaarModal.notes}
+                onChange={(e) =>
+                  setRecordApaarModal({
+                    ...recordApaarModal,
+                    notes: e.target.value,
+                  })
+                }
+                className="w-full rounded-xl border border-border bg-background p-3 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRecordApaarModal(null)}
+                className="min-h-[44px] px-4 rounded-xl border border-border text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isPending}
+                className="min-h-[44px] px-5 rounded-xl bg-blue-600 text-white text-sm font-semibold"
+              >
+                Save Outcome
+              </button>
+            </div>
+          </form>
+        )}
+      </AppModal>
+
+      {/* Modal 7: Principal Manual APAAR Override */}
+      <AppModal
+        open={Boolean(overrideApaarModal)}
+        onClose={() => setOverrideApaarModal(null)}
+        title={`Principal Override — ${overrideApaarModal?.studentName || ""}`}
+        description="Principal-only audit action to replace or force-record an APAAR ID."
+        size="md"
+      >
+        {overrideApaarModal && (
+          <form onSubmit={handleSubmitOverrideApaar} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Verified 12-Digit APAAR ID
+              </label>
+              <input
+                type="text"
+                maxLength={12}
+                inputMode="numeric"
+                value={overrideApaarModal.apaarId}
+                onChange={(e) =>
+                  setOverrideApaarModal({
+                    ...overrideApaarModal,
+                    apaarId: e.target.value,
+                  })
+                }
+                className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 font-mono text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Mandatory Audit Reason
+              </label>
+              <textarea
+                rows={3}
+                value={overrideApaarModal.notes}
+                onChange={(e) =>
+                  setOverrideApaarModal({
+                    ...overrideApaarModal,
+                    notes: e.target.value,
+                  })
+                }
+                placeholder="e.g. Verified physical DigiLocker APAAR card against Aadhaar gazette notification."
+                className="w-full rounded-xl border border-border bg-background p-3 text-sm"
+                required
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setOverrideApaarModal(null)}
+                className="min-h-[44px] px-4 rounded-xl border border-border text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isPending}
+                className="min-h-[44px] px-5 rounded-xl bg-purple-600 text-white text-sm font-semibold"
+              >
+                Apply Principal Override
+              </button>
+            </div>
+          </form>
+        )}
+      </AppModal>
+
+      {/* Modal 8: Import SDMS XLSX / CSV */}
+      <AppModal
+        open={sdmsImportModalOpen}
+        onClose={() => setSdmsImportModalOpen(false)}
+        title="Import UDISE+ SDMS Workbook (.xlsx or .csv)"
+        description="Upload exported SDMS workbook or paste CSV rows. Header casing and spacing are normalized automatically."
+        size="lg"
+      >
+        <form onSubmit={handleImportSdmsSubmit} className="space-y-4">
+          <div className="flex gap-2">
+            {(["XLSX", "CSV"] as const).map((ft) => (
+              <button
+                key={ft}
+                type="button"
+                onClick={() => setImportFileType(ft)}
+                className={`min-h-[40px] px-4 rounded-xl border text-xs font-semibold ${
+                  importFileType === ft
+                    ? "border-blue-500 bg-blue-500/10 text-blue-700"
+                    : "border-border"
+                }`}
+              >
+                {ft} Import
+              </button>
+            ))}
+          </div>
+
+          {importFileType === "XLSX" ? (
+            <input
+              type="file"
+              accept=".xlsx"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const buf = await file.arrayBuffer();
+                let binary = "";
+                const bytes = new Uint8Array(buf);
+                for (let i = 0; i < bytes.length; i++) {
+                  binary += String.fromCharCode(bytes[i]!);
+                }
+                setImportBase64(btoa(binary));
+              }}
+              className="block w-full text-xs text-muted-foreground"
+            />
+          ) : (
+            <>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    setCsvImportText(await file.text());
+                  }
+                }}
+                className="block w-full text-xs text-muted-foreground"
+              />
+              <textarea
+                rows={6}
+                value={csvImportText}
+                onChange={(e) => setCsvImportText(e.target.value)}
+                placeholder="admissionNumber,dateOfBirth,penNumber,apaarId"
+                className="w-full rounded-xl border border-border bg-background p-3 text-xs font-mono"
+                required
+              />
+            </>
+          )}
+
+          {isPrincipal && (
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={allowOverrideImport}
+                onChange={(e) => setAllowOverrideImport(e.target.checked)}
+              />
+              <span>Principal Override: allow updating already GENERATED APAAR IDs</span>
+            </label>
+          )}
+
+          {importReport && (
+            <div className="rounded-xl border border-border bg-muted/30 p-3 text-xs space-y-2">
+              <p className="font-bold">
+                Processed {importReport.totalRows} row(s):{" "}
+                {importReport.updatedCount} updated,{" "}
+                {importReport.skippedCount} skipped
+              </p>
+              {importReport.errors.length > 0 && (
+                <ul className="space-y-1 text-red-600 dark:text-red-400 max-h-32 overflow-y-auto">
+                  {importReport.errors.map((err, i) => (
+                    <li key={i}>
+                      Row {err.rowNumber} ({err.identifier}): {err.error}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSdmsImportModalOpen(false)}
+              className="min-h-[44px] px-4 rounded-xl border border-border text-sm font-semibold"
+            >
+              Close
+            </button>
+            <button
+              type="submit"
+              disabled={isPending}
+              className="min-h-[44px] px-5 rounded-xl bg-blue-600 text-white text-sm font-semibold inline-flex items-center gap-1.5"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Run SDMS Reconciliation</span>
+            </button>
+          </div>
+        </form>
+      </AppModal>
+    </div>
+  );
+}

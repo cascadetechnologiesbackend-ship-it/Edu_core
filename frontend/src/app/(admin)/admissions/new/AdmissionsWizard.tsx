@@ -2,7 +2,16 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { submitAdmissionApplication } from "./actions";
+import {
+  submitAdmissionApplication,
+  getIntakeGradeSectionsAction,
+  checkApplicantPenDuplicateAction,
+} from "./actions";
+import { CWSN_IMPAIRMENT_CODES, INITIAL_APAAR_CONSENT_CHOICES } from "@schoolmitra/validators";
+import type {
+  ApplicantPenDuplicateCheckResult,
+  IntakeGradeSeatSummaryResult,
+} from "@schoolmitra/backend/lib/admissionsScreeningService";
 import {
   AddressAutofill,
   type AddressValue,
@@ -13,14 +22,27 @@ import {
   type DemographicsValue,
 } from "@/components/forms/PersonalDemographicsPicker";
 
+function isClass2OrHigherGradeClient(grade: string): boolean {
+  const match = grade.trim().toUpperCase().match(/^CLASS_(\d+)$/);
+  return Boolean(match?.[1] && Number.parseInt(match[1], 10) >= 2);
+}
+
 export function AdmissionsWizard({
   privacyNoticeVersion,
   consentPurposes,
   availableGrades = [],
+  academicYearId,
+  initialSeatSummary,
+  schoolName,
+  schoolUdiseCode,
 }: {
   privacyNoticeVersion: string;
   consentPurposes: any[];
   availableGrades?: Array<{ grade: string; displayName: string }>;
+  academicYearId?: string | undefined;
+  initialSeatSummary?: IntakeGradeSeatSummaryResult | undefined;
+  schoolName?: string | undefined;
+  schoolUdiseCode?: string | null | undefined;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(1);
@@ -30,6 +52,14 @@ export function AdmissionsWizard({
   // Wizard Data State
   const [consentState, setConsentState] = useState<Record<string, boolean>>({});
   const [isHindi, setIsHindi] = useState(false);
+  const [seatSummary, setSeatSummary] = useState<IntakeGradeSeatSummaryResult | null>(
+    initialSeatSummary ?? null,
+  );
+  const [loadingSeats, setLoadingSeats] = useState(false);
+  const [duplicateCheck, setDuplicateCheck] =
+    useState<ApplicantPenDuplicateCheckResult | null>(null);
+  const [checkingDuplicate, setCheckingDuplicate] = useState(false);
+  const [showAnnexurePreview, setShowAnnexurePreview] = useState(false);
 
   useEffect(() => {
     if (typeof navigator !== "undefined" && navigator.language) {
@@ -44,7 +74,19 @@ export function AdmissionsWizard({
     bloodGroup: "",
     category: "GENERAL",
     gradeAppliedFor: availableGrades?.[0]?.grade || "CLASS_1",
+    preferredClassId: initialSeatSummary?.classes?.[0]?.classId || "",
+    preferredSectionId:
+      initialSeatSummary?.classes?.[0]?.sections?.[0]?.sectionId || "",
+    entranceScore: "",
+    interviewScore: "",
     previousSchool: "",
+    isTransferStudent: false,
+    knownPenNumber: "",
+    knownApaarId: "",
+    initialApaarConsentChoice: "UNDECIDED" as (typeof INITIAL_APAAR_CONSENT_CHOICES)[number],
+    udiseSocialCategory: "GENERAL",
+    isCwsn: false,
+    cwsnImpairmentCode: "",
     aadhaarNumber: "",
     isRteApplicant: false,
     optInTransport: false,
@@ -83,17 +125,65 @@ export function AdmissionsWizard({
     aadhaar: File | null;
     photo: File | null;
     transferCertificate: File | null;
+    apaarConsentForm: File | null;
   }>({
     birthCertificate: null,
     aadhaar: null,
     photo: null,
     transferCertificate: null,
+    apaarConsentForm: null,
   });
+
+  const handleGradeChange = async (grade: string) => {
+    setBasicInfo((prev) => ({
+      ...prev,
+      gradeAppliedFor: grade,
+      preferredClassId: "",
+      preferredSectionId: "",
+    }));
+    setDuplicateCheck(null);
+    setLoadingSeats(true);
+    try {
+      const res = await getIntakeGradeSectionsAction(grade, academicYearId);
+      if (res.success) {
+        setSeatSummary(res.data);
+        const firstClass = res.data.classes[0];
+        const firstSection = firstClass?.sections[0];
+        setBasicInfo((prev) => ({
+          ...prev,
+          gradeAppliedFor: grade,
+          preferredClassId: firstClass?.classId || "",
+          preferredSectionId: firstSection?.sectionId || "",
+        }));
+      }
+    } finally {
+      setLoadingSeats(false);
+    }
+  };
+
+  const runDuplicateScreening = async () => {
+    if (!basicInfo.applicantName.trim() || !basicInfo.dateOfBirth) {
+      return;
+    }
+    setCheckingDuplicate(true);
+    try {
+      const res = await checkApplicantPenDuplicateAction({
+        penNumber: basicInfo.knownPenNumber.trim() || undefined,
+        applicantName: basicInfo.applicantName.trim(),
+        dateOfBirth: basicInfo.dateOfBirth,
+      });
+      if (res.success) {
+        setDuplicateCheck(res.data);
+      }
+    } finally {
+      setCheckingDuplicate(false);
+    }
+  };
 
   const handleNext = async () => {
     setError("");
     if (step === 1) {
-      // Step 1: DPDP Notice review. Digital consent will be collected on parent login.
+      // Step 1: DPDP Notice + Early APAAR Annexure-1 disclosure
       setStep(2);
       return;
     }
@@ -105,6 +195,14 @@ export function AdmissionsWizard({
       }
       if (!basicInfo.dateOfBirth) {
         setError("Please enter the date of birth");
+        return;
+      }
+      if (basicInfo.knownPenNumber.trim() && !/^\d{11}$/.test(basicInfo.knownPenNumber.trim())) {
+        setError("UDISE+ PEN must be exactly 11 numeric digits");
+        return;
+      }
+      if (basicInfo.knownApaarId.trim() && !/^\d{12}$/.test(basicInfo.knownApaarId.trim())) {
+        setError("APAAR ID must be exactly 12 numeric digits");
         return;
       }
       setStep(3);
@@ -151,13 +249,45 @@ export function AdmissionsWizard({
     setLoading(true);
     setError("");
     const formattedAddress = formatAddressForStorage(addressValue);
+    const parsedEntrance =
+      basicInfo.entranceScore.trim() !== ""
+        ? Number(basicInfo.entranceScore)
+        : undefined;
+    const parsedInterview =
+      basicInfo.interviewScore.trim() !== ""
+        ? Number(basicInfo.interviewScore)
+        : undefined;
     const formData = {
       ...basicInfo,
       category: demographics.category,
+      udiseSocialCategory: basicInfo.udiseSocialCategory || demographics.category,
       religion: demographics.religion,
       motherTongue: demographics.motherTongue,
       subCaste: demographics.subCaste || undefined,
       bloodGroup: basicInfo.bloodGroup ? basicInfo.bloodGroup : undefined,
+      preferredClassId: basicInfo.preferredClassId || undefined,
+      preferredSectionId: basicInfo.preferredSectionId || undefined,
+      entranceScore:
+        parsedEntrance != null && !Number.isNaN(parsedEntrance)
+          ? parsedEntrance
+          : undefined,
+      interviewScore:
+        parsedInterview != null && !Number.isNaN(parsedInterview)
+          ? parsedInterview
+          : undefined,
+      isTransferStudent: basicInfo.isTransferStudent,
+      knownPenNumber: basicInfo.knownPenNumber.trim()
+        ? basicInfo.knownPenNumber.trim()
+        : undefined,
+      knownApaarId: basicInfo.knownApaarId.trim()
+        ? basicInfo.knownApaarId.trim()
+        : undefined,
+      initialApaarConsentChoice: basicInfo.initialApaarConsentChoice,
+      isCwsn: basicInfo.isCwsn,
+      cwsnImpairmentCode:
+        basicInfo.isCwsn && basicInfo.cwsnImpairmentCode.trim()
+          ? basicInfo.cwsnImpairmentCode.trim()
+          : undefined,
       ...familyDetails,
       address: formattedAddress,
       pincode: addressValue.pincode,
@@ -209,7 +339,7 @@ export function AdmissionsWizard({
       alert(
         `Application submitted successfully! Application No: ${res.applicationNumber}`,
       );
-      router.push("/admissions");
+      router.push(res.applicationId ? `/admissions/${res.applicationId}` : "/admissions");
     } else {
       setError(res.message || "Submission failed");
     }
@@ -304,6 +434,105 @@ export function AdmissionsWizard({
               ))}
             </div>
 
+            <div className="p-4 rounded-2xl border border-border/60 bg-card space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">
+                    APAAR ID Parental Consent Disclosure (MoE Annexure-1 / अनुलग्नक-1)
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {isHindi
+                      ? "अपार आईडी सहमति पूर्णतः स्वैच्छिक है। असहमति (विकल्प B) से प्रवेश, शुल्क छूट (RTE/भाई-बहन) या अनिवार्य विषयों में कोई बाधा नहीं आती।"
+                      : "APAAR consent is strictly optional. Choosing Option B (No Consent) never blocks seat allocation, fee concessions (RTE/Sibling/Staff Ward), or mandatory subjects."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAnnexurePreview((v) => !v)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground cursor-pointer"
+                >
+                  {showAnnexurePreview ? "Hide Annexure-1 Form" : "Print Bilingual Annexure-1 Form"}
+                </button>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {(
+                  [
+                    {
+                      val: "UNDECIDED",
+                      labelEn: "Decide After Admission",
+                      labelHi: "प्रवेश के बाद निर्णय",
+                    },
+                    {
+                      val: "OPTION_A_CONSENT",
+                      labelEn: "Option A: Grant APAAR Consent",
+                      labelHi: "विकल्प A: सहमति प्रदान करें",
+                    },
+                    {
+                      val: "OPTION_B_REFUSED",
+                      labelEn: "Option B: Decline APAAR (No Discrimination)",
+                      labelHi: "विकल्प B: असहमति (कोई भेदभाव नहीं)",
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <label
+                    key={opt.val}
+                    className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition ${
+                      basicInfo.initialApaarConsentChoice === opt.val
+                        ? "border-[#007AFF] bg-[#007AFF]/10 text-foreground"
+                        : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="initialApaarConsentChoice"
+                      value={opt.val}
+                      checked={basicInfo.initialApaarConsentChoice === opt.val}
+                      onChange={() =>
+                        setBasicInfo((prev) => ({
+                          ...prev,
+                          initialApaarConsentChoice: opt.val,
+                        }))
+                      }
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="font-semibold text-foreground block">{opt.labelEn}</span>
+                      <span className="text-[11px] text-muted-foreground block mt-0.5">{opt.labelHi}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+
+              {showAnnexurePreview && (
+                <div className="p-4 rounded-xl border border-dashed border-border bg-background text-xs space-y-2 print:border-solid">
+                  <div className="flex items-center justify-between border-b border-border/50 pb-2">
+                    <div>
+                      <p className="font-bold text-foreground">
+                        MoE Annexure-1: Parent / Guardian APAAR Consent Kit
+                      </p>
+                      <p className="text-muted-foreground">
+                        {schoolName || "School"} {schoolUdiseCode ? `• UDISE+ ${schoolUdiseCode}` : ""}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => typeof window !== "undefined" && window.print()}
+                      className="px-3 py-1 rounded-lg bg-[#007AFF] text-white font-semibold print:hidden cursor-pointer"
+                    >
+                      Print
+                    </button>
+                  </div>
+                  <p className="text-muted-foreground">
+                    Option A — I give voluntary consent for generating and linking an APAAR ID under the National Education Policy 2020 &amp; DPDP Act 2023.
+                  </p>
+                  <p className="text-muted-foreground">
+                    Option B — I do NOT wish to generate an APAAR ID at this time. My ward retains full entitlement to admission, RTE/fee concessions, and exams.
+                  </p>
+                </div>
+              )}
+            </div>
+
             <div className="p-4 bg-[#34C759]/10 dark:bg-[#30D158]/12 border border-[#34C759]/25 dark:border-[#30D158]/30 rounded-xl text-xs text-[#1B6A2E] dark:text-[#30D158] flex items-center gap-2">
               <span className="text-base font-bold">✓</span>
               <span>Parent login credentials will be dispatched to the primary mobile entered in Family Details upon enrollment.</span>
@@ -394,12 +623,9 @@ export function AdmissionsWizard({
                 </label>
                 <select
                   value={basicInfo.gradeAppliedFor}
-                  onChange={(e) =>
-                    setBasicInfo({
-                      ...basicInfo,
-                      gradeAppliedFor: e.target.value,
-                    })
-                  }
+                  onChange={(e) => {
+                    void handleGradeChange(e.target.value);
+                  }}
                   className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 dark:focus:ring-[#0A84FF]/30 focus:border-[#007AFF] dark:focus:border-[#0A84FF] min-h-[44px]"
                 >
                   {availableGrades.length > 0 ? (
@@ -444,12 +670,112 @@ export function AdmissionsWizard({
                 />
               </div>
 
+              <div>
+                <label className="block text-sm font-medium mb-1">
+                  Preferred Class <span className="text-xs text-muted-foreground">(Advisory)</span>
+                </label>
+                <select
+                  value={basicInfo.preferredClassId}
+                  disabled={loadingSeats}
+                  onChange={(e) => {
+                    const clsId = e.target.value;
+                    const clsObj = seatSummary?.classes.find((c) => c.classId === clsId);
+                    setBasicInfo((prev) => ({
+                      ...prev,
+                      preferredClassId: clsId,
+                      preferredSectionId: clsObj?.sections[0]?.sectionId || "",
+                    }));
+                  }}
+                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 min-h-[44px]"
+                >
+                  <option value="">Auto-assign from Grade</option>
+                  {(seatSummary?.classes || []).map((c) => (
+                    <option key={c.classId} value={c.classId}>
+                      {c.className}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-1">
+                  Preferred Section <span className="text-xs text-muted-foreground">(Live Seat Availability)</span>
+                </label>
+                <select
+                  value={basicInfo.preferredSectionId}
+                  disabled={loadingSeats || !basicInfo.preferredClassId}
+                  onChange={(e) =>
+                    setBasicInfo((prev) => ({
+                      ...prev,
+                      preferredSectionId: e.target.value,
+                    }))
+                  }
+                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 min-h-[44px]"
+                >
+                  <option value="">Auto-select open section</option>
+                  {(
+                    seatSummary?.classes.find(
+                      (c) => c.classId === basicInfo.preferredClassId,
+                    )?.sections || []
+                  ).map((s) => (
+                    <option key={s.sectionId} value={s.sectionId}>
+                      Section {s.sectionName} — {s.seatsUsed}/{s.capacity} used ({s.seatsRemaining} open)
+                    </option>
+                  ))}
+                </select>
+                {loadingSeats && (
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Loading live section seat counts...
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-1">
+                  Entrance Score (Optional)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={1000}
+                  placeholder="e.g. 88.5"
+                  value={basicInfo.entranceScore}
+                  onChange={(e) =>
+                    setBasicInfo({ ...basicInfo, entranceScore: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 min-h-[44px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-1">
+                  Interview Score (Optional)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={1000}
+                  placeholder="e.g. 90"
+                  value={basicInfo.interviewScore}
+                  onChange={(e) =>
+                    setBasicInfo({ ...basicInfo, interviewScore: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 min-h-[44px]"
+                />
+              </div>
+
               <div className="col-span-2 pt-2 border-t border-border/40">
                 <PersonalDemographicsPicker
                   value={demographics}
                   onChange={(val) => {
                     setDemographics(val);
-                    setBasicInfo((prev) => ({ ...prev, category: val.category }));
+                    setBasicInfo((prev) => ({
+                      ...prev,
+                      category: val.category,
+                      udiseSocialCategory: val.category,
+                    }));
                   }}
                   isHindi={isHindi}
                   required={false}
@@ -471,6 +797,162 @@ export function AdmissionsWizard({
                   }
                   className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 dark:focus:ring-[#0A84FF]/30 focus:border-[#007AFF] dark:focus:border-[#0A84FF] min-h-[44px]"
                 />
+              </div>
+
+              <div className="col-span-2 rounded-xl border border-border/60 bg-muted/15 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2.5 text-sm font-medium text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={basicInfo.isTransferStudent}
+                      onChange={(e) =>
+                        setBasicInfo({
+                          ...basicInfo,
+                          isTransferStudent: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-border"
+                    />
+                    <span>Mid-year Transfer Student (Carry over UDISE+ PEN / APAAR ID)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void runDuplicateScreening()}
+                    disabled={checkingDuplicate || !basicInfo.applicantName.trim() || !basicInfo.dateOfBirth}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:bg-muted text-foreground disabled:opacity-50 cursor-pointer"
+                  >
+                    {checkingDuplicate ? "Screening..." : "Search Before Create (PEN / Name+DOB)"}
+                  </button>
+                </div>
+
+                {(basicInfo.isTransferStudent ||
+                  isClass2OrHigherGradeClient(basicInfo.gradeAppliedFor)) && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                    <div>
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">
+                        Existing UDISE+ PEN (11 digits — recommended Class 2+)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={11}
+                        placeholder="e.g. 21045678901"
+                        value={basicInfo.knownPenNumber}
+                        onChange={(e) =>
+                          setBasicInfo({
+                            ...basicInfo,
+                            knownPenNumber: e.target.value,
+                          })
+                        }
+                        onBlur={() => {
+                          if (/^\d{11}$/.test(basicInfo.knownPenNumber.trim())) {
+                            void runDuplicateScreening();
+                          }
+                        }}
+                        className="w-full rounded-xl border border-border bg-background text-foreground px-4 py-2.5 font-mono text-sm min-h-[44px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">
+                        Existing APAAR ID (Optional 12 digits)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={12}
+                        placeholder="e.g. 987654321012"
+                        value={basicInfo.knownApaarId}
+                        onChange={(e) =>
+                          setBasicInfo({
+                            ...basicInfo,
+                            knownApaarId: e.target.value,
+                          })
+                        }
+                        className="w-full rounded-xl border border-border bg-background text-foreground px-4 py-2.5 font-mono text-sm min-h-[44px]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {duplicateCheck && (
+                  <div
+                    className={`rounded-xl p-3 text-xs border ${
+                      duplicateCheck.hasDuplicateRisk
+                        ? "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200"
+                        : "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
+                    }`}
+                  >
+                    {duplicateCheck.hasDuplicateRisk ? (
+                      <div className="space-y-1">
+                        <p className="font-semibold">
+                          Duplicate PEN / Student Match Detected — Review Before Submitting
+                        </p>
+                        {duplicateCheck.penMatches.map((m) => (
+                          <p key={m.studentId}>
+                            Existing Student #{m.admissionNumber} ({m.isActive ? "Active" : "Archived"}, PEN {m.penStatus})
+                          </p>
+                        ))}
+                        {duplicateCheck.applicationPenMatches.map((a) => (
+                          <p key={a.applicationId}>
+                            Existing Application {a.applicationNumber} (Status: {a.status})
+                          </p>
+                        ))}
+                        {duplicateCheck.nameDobMatches.map((n) => (
+                          <p key={n.studentId}>
+                            Name + DOB Match: Student #{n.admissionNumber} ({n.isActive ? "Active" : "Archived"})
+                          </p>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="font-medium">
+                        ✓ No duplicate PEN or matching student record found in this school.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="col-span-2 rounded-xl border border-border/60 bg-muted/15 p-4 space-y-3">
+                <label className="flex items-center gap-2.5 text-sm font-medium text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={basicInfo.isCwsn}
+                    onChange={(e) =>
+                      setBasicInfo({
+                        ...basicInfo,
+                        isCwsn: e.target.checked,
+                        cwsnImpairmentCode: e.target.checked ? basicInfo.cwsnImpairmentCode : "",
+                      })
+                    }
+                    className="h-4 w-4 rounded border-border"
+                  />
+                  <span>Child With Special Needs (CWSN — RPwD / UDISE+ Support Flag)</span>
+                </label>
+
+                {basicInfo.isCwsn && (
+                  <div>
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                      Impairment / Support Category
+                    </label>
+                    <select
+                      value={basicInfo.cwsnImpairmentCode}
+                      onChange={(e) =>
+                        setBasicInfo({
+                          ...basicInfo,
+                          cwsnImpairmentCode: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-border bg-background text-foreground px-4 py-2.5 text-sm min-h-[44px]"
+                    >
+                      <option value="">Select Category (Optional)</option>
+                      {CWSN_IMPAIRMENT_CODES.map((code) => (
+                        <option key={code} value={code}>
+                          {code.replace(/_/g, " ")}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div className="col-span-2 pt-2 border-t border-border/40 space-y-3">
@@ -729,6 +1211,26 @@ export function AdmissionsWizard({
                   className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#007AFF]/10 file:text-[#007AFF] dark:file:bg-[#0A84FF]/15 dark:file:text-[#0A84FF] hover:file:bg-[#007AFF]/20 cursor-pointer" 
                 />
               </div>
+
+              <div className="p-4 border-2 border-dashed border-border/60 rounded-xl bg-muted/20">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-sm font-medium text-foreground">
+                    Signed APAAR Consent Form (MoE Annexure-1)
+                  </label>
+                  <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-md">Optional</span>
+                </div>
+                <input
+                  type="file"
+                  accept=".pdf,image/*"
+                  onChange={(e) =>
+                    setDocuments((prev) => ({
+                      ...prev,
+                      apaarConsentForm: e.target.files?.[0] || null,
+                    }))
+                  }
+                  className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#007AFF]/10 file:text-[#007AFF] dark:file:bg-[#0A84FF]/15 dark:file:text-[#0A84FF] hover:file:bg-[#007AFF]/20 cursor-pointer"
+                />
+              </div>
             </div>
           </div>
         )}
@@ -893,6 +1395,30 @@ export function AdmissionsWizard({
                     )}
                   </dd>
                 </div>
+              </div>
+              <div className="mt-4 pt-3 border-t border-border/40 flex flex-wrap gap-3 text-xs text-muted-foreground">
+                <span>
+                  APAAR Annexure-1 Choice:{" "}
+                  <strong className="text-foreground">
+                    {basicInfo.initialApaarConsentChoice}
+                  </strong>
+                </span>
+                <span>•</span>
+                <span>
+                  CWSN:{" "}
+                  <strong className="text-foreground">
+                    {basicInfo.isCwsn
+                      ? basicInfo.cwsnImpairmentCode || "Declared"
+                      : "No"}
+                  </strong>
+                </span>
+                <span>•</span>
+                <span>
+                  Known PEN:{" "}
+                  <strong className="font-mono text-foreground">
+                    {basicInfo.knownPenNumber || "None"}
+                  </strong>
+                </span>
               </div>
             </div>
 

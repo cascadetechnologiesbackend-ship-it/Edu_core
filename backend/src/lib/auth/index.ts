@@ -317,6 +317,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           SUPER_ADMIN: 100,
           SCHOOL_ADMIN: 90,
           PRINCIPAL: 80,
+          EXAM_COORDINATOR: 75,
           HR_MANAGER: 70,
           ACCOUNTANT: 60,
           TEACHER: 50,
