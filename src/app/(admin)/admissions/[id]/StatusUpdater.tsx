@@ -26,18 +26,42 @@ export function StatusUpdater({
   currentStatus,
   applicationId,
   enrolledStudentId,
+  preferredClassId,
+  preferredSectionId,
   availableClasses = [],
+  isMidYear = false,
+  joiningDate = null,
+  tcVerificationMethod = null,
+  sdmsDropboxStatus = null,
+  viewerRole = "",
 }: {
   currentStatus: string;
   applicationId: string;
   enrolledStudentId?: string | null;
+  preferredClassId?: string | null;
+  preferredSectionId?: string | null;
   availableClasses?: ClassItem[];
+  isMidYear?: boolean;
+  joiningDate?: string | null;
+  tcVerificationMethod?: string | null;
+  sdmsDropboxStatus?: string | null;
+  viewerRole?: string;
 }) {
   const [loading, setLoading] = useState(false);
   const [showEnrollModal, setShowEnrollModal] = useState(false);
-  const [selectedClassId, setSelectedClassId] = useState("");
-  const [selectedSectionId, setSelectedSectionId] = useState("");
+  const [selectedClassId, setSelectedClassId] = useState(preferredClassId || "");
+  const [selectedSectionId, setSelectedSectionId] = useState(preferredSectionId || "");
+  const [enrollJoiningDate, setEnrollJoiningDate] = useState(
+    joiningDate || new Date().toISOString().slice(0, 10),
+  );
+  const [allowDropboxOverride, setAllowDropboxOverride] = useState(false);
+  const [enrollError, setEnrollError] = useState<{
+    errorCode?: string | undefined;
+    message: string;
+  } | null>(null);
   const router = useRouter();
+  const canPrincipalOverride =
+    viewerRole === "PRINCIPAL" || viewerRole === "SUPER_ADMIN";
 
   const isTerminal =
     currentStatus === "ENROLLED" ||
@@ -58,15 +82,21 @@ export function StatusUpdater({
     if (newStatus === currentStatus) return;
 
     if (newStatus === "ENROLLED") {
-      // Revert dropdown temporarily and open enrollment modal
-      const firstClass = availableClasses[0];
-      if (firstClass) {
-        setSelectedClassId(firstClass.id);
-        const firstSection = firstClass.sections?.[0];
-        if (firstSection) {
-          setSelectedSectionId(firstSection.id);
-        }
+      // Pre-select applicant's preferred class & section when valid, else first available
+      const prefClass = preferredClassId
+        ? availableClasses.find((c) => c.id === preferredClassId)
+        : undefined;
+      const targetClass = prefClass ?? availableClasses[0];
+      if (targetClass) {
+        setSelectedClassId(targetClass.id);
+        const prefSec = preferredSectionId
+          ? targetClass.sections?.find((s) => s.id === preferredSectionId)
+          : undefined;
+        const targetSec = prefSec ?? targetClass.sections?.[0];
+        setSelectedSectionId(targetSec?.id || "");
       }
+      setEnrollError(null);
+      setAllowDropboxOverride(false);
       setShowEnrollModal(true);
       return;
     }
@@ -85,14 +115,19 @@ export function StatusUpdater({
 
   async function handleConfirmEnroll() {
     if (!selectedClassId || !selectedSectionId) {
-      alert("Please select both a class and section for enrollment.");
+      setEnrollError({
+        message: "Please select both a class and section for enrollment.",
+      });
       return;
     }
 
     setLoading(true);
+    setEnrollError(null);
     const res = await updateApplicationStatus(applicationId, "ENROLLED", {
       classId: selectedClassId,
       sectionId: selectedSectionId,
+      ...(isMidYear && enrollJoiningDate ? { joiningDate: enrollJoiningDate } : {}),
+      ...(allowDropboxOverride ? { allowPrincipalDropboxOverride: true } : {}),
     });
     setLoading(false);
 
@@ -100,20 +135,31 @@ export function StatusUpdater({
       setShowEnrollModal(false);
       router.refresh();
     } else {
-      alert("Enrollment failed: " + res.message);
+      setEnrollError({
+        errorCode: "errorCode" in res ? res.errorCode : undefined,
+        message: res.message || "Enrollment failed.",
+      });
     }
   }
 
   return (
     <div className="flex items-center gap-3">
       {currentStatus === "ENROLLED" && enrolledStudentId ? (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
             ✓ ENROLLED
           </span>
           <Link
+            href={`/admissions/${applicationId}/verification`}
+            prefetch={false}
+            className="text-xs bg-[#007AFF] hover:bg-[#0068DB] text-white font-semibold py-1.5 px-3 rounded-lg shadow-sm transition-colors"
+          >
+            Verify Enrollment →
+          </Link>
+          <Link
             href={`/students/${enrolledStudentId}`}
-            className="text-xs bg-blue-600 hover:bg-blue-700 text-white font-medium py-1 px-3 rounded shadow-sm transition-colors"
+            prefetch={false}
+            className="text-xs bg-muted hover:bg-muted/80 text-foreground font-medium py-1.5 px-3 rounded-lg border border-border/60 transition-colors"
           >
             View Student 360 →
           </Link>
@@ -220,6 +266,68 @@ export function StatusUpdater({
                   )}
                 </select>
               </div>
+
+              {isMidYear && (
+                <div>
+                  <label className="block text-xs font-medium text-foreground mb-1">
+                    Mid-Year Joining Date (Effective From)
+                  </label>
+                  <input
+                    type="date"
+                    value={enrollJoiningDate}
+                    onChange={(e) => setEnrollJoiningDate(e.target.value)}
+                    className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground min-h-[44px]"
+                  />
+                  {tcVerificationMethod === "UNVERIFIED" && (
+                    <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
+                      Transfer certificate is currently UNVERIFIED.{" "}
+                      <Link
+                        href={`/admissions/${applicationId}/tc-verification`}
+                        prefetch={false}
+                        className="underline font-semibold"
+                      >
+                        Verify TC first →
+                      </Link>
+                    </p>
+                  )}
+                  {sdmsDropboxStatus === "PENDING_PREVIOUS_SCHOOL_RELEASE" && (
+                    <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">
+                      SDMS Dropbox release is still pending from the previous school.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {enrollError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200 space-y-2">
+                  <p className="font-medium">{enrollError.message}</p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {(enrollError.errorCode === "TC_NOT_VERIFIED" ||
+                      enrollError.errorCode === "SDMS_DROPBOX_PENDING") && (
+                      <Link
+                        href={`/admissions/${applicationId}/tc-verification`}
+                        prefetch={false}
+                        className="underline font-semibold"
+                      >
+                        Open TC Verification →
+                      </Link>
+                    )}
+                    {enrollError.errorCode === "SDMS_DROPBOX_PENDING" &&
+                      canPrincipalOverride && (
+                        <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={allowDropboxOverride}
+                            onChange={(e) =>
+                              setAllowDropboxOverride(e.target.checked)
+                            }
+                          />
+                          <span>Principal Dropbox Override</span>
+                        </label>
+                      )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-3 pt-4 border-t border-border/40">

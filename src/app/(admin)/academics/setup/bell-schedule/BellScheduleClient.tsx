@@ -181,7 +181,7 @@ export default function BellScheduleClient({
             </span>
           </div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-            Configurable Bell Schedule
+            Configure period times
           </h1>
           <p className="text-xs text-gray-500">
             Define daily periods, assembly, lunch, and breaks. Used dynamically

@@ -547,12 +547,21 @@ export default async function ExamsDashboardPage() {
                         <div className="flex items-center justify-end gap-2">
                           <Link
                             href={`/exams/schedule?examId=${exam.id}`}
+                            prefetch={false}
                             className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-border/40 hover:bg-muted/40 text-foreground transition-colors min-h-[36px] inline-flex items-center"
                           >
                             Schedule
                           </Link>
                           <Link
+                            href={`/exams/${exam.id}/seating`}
+                            prefetch={false}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-border/40 hover:bg-muted/40 text-foreground transition-colors min-h-[36px] inline-flex items-center"
+                          >
+                            Room Seating
+                          </Link>
+                          <Link
                             href={`/exams/admit-cards?examId=${exam.id}`}
+                            prefetch={false}
                             className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-border/40 hover:bg-muted/40 text-foreground transition-colors min-h-[36px] inline-flex items-center"
                           >
                             Admit Cards

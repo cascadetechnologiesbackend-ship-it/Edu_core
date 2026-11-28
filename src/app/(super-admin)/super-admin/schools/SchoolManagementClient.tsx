@@ -40,7 +40,7 @@ export interface SchoolItem {
   id: string;
   name: string;
   board: "CBSE" | "ICSE" | "STATE_BOARD" | "IGCSE" | "IB";
-  udiseCode: string;
+  udiseCode: string | null;
   address: string;
   city: string;
   state: string;
@@ -88,7 +88,7 @@ export function SchoolManagementClient({ initialSchools }: Props) {
       !searchQuery ||
       s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       s.city.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.udiseCode.includes(searchQuery) ||
+      (s.udiseCode || "").includes(searchQuery) ||
       (s.slug && s.slug.toLowerCase().includes(searchQuery.toLowerCase()));
 
     const matchesBoard = boardFilter === "ALL" || s.board === boardFilter;
@@ -152,41 +152,37 @@ export function SchoolManagementClient({ initialSchools }: Props) {
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
             <button
               onClick={() => setStatusFilter("ALL")}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition border ${
-                statusFilter === "ALL"
-                  ? "bg-card text-foreground font-semibold border-border/50 shadow-xs"
-                  : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
-              }`}
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition border ${statusFilter === "ALL"
+                ? "bg-card text-foreground font-semibold border-border/50 shadow-xs"
+                : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
+                }`}
             >
               All ({schoolsList.length})
             </button>
             <button
               onClick={() => setStatusFilter("ACTIVE")}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition border ${
-                statusFilter === "ACTIVE"
-                  ? "bg-semantic-money-in/15 text-semantic-money-in font-semibold border-semantic-money-in/25"
-                  : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
-              }`}
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition border ${statusFilter === "ACTIVE"
+                ? "bg-semantic-money-in/15 text-semantic-money-in font-semibold border-semantic-money-in/25"
+                : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
+                }`}
             >
               Active ({schoolsList.filter((s) => s.status === "ACTIVE").length})
             </button>
             <button
               onClick={() => setStatusFilter("SUSPENDED")}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition border ${
-                statusFilter === "SUSPENDED"
-                  ? "bg-semantic-attention/15 text-semantic-attention font-semibold border-semantic-attention/25"
-                  : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
-              }`}
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition border ${statusFilter === "SUSPENDED"
+                ? "bg-semantic-attention/15 text-semantic-attention font-semibold border-semantic-attention/25"
+                : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
+                }`}
             >
               Suspended ({schoolsList.filter((s) => s.status === "SUSPENDED").length})
             </button>
             <button
               onClick={() => setStatusFilter("ARCHIVED")}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition border ${
-                statusFilter === "ARCHIVED"
-                  ? "bg-semantic-money-owed/15 text-semantic-money-owed font-semibold border-semantic-money-owed/25"
-                  : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
-              }`}
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition border ${statusFilter === "ARCHIVED"
+                ? "bg-semantic-money-owed/15 text-semantic-money-owed font-semibold border-semantic-money-owed/25"
+                : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
+                }`}
             >
               Archived ({schoolsList.filter((s) => s.status === "ARCHIVED").length})
             </button>
@@ -367,11 +363,10 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                                   }
                                 });
                               }}
-                              className={`p-1.5 rounded-lg border text-xs transition ${
-                                isActive
-                                  ? "border-semantic-attention/30 text-semantic-attention hover:bg-semantic-attention/10"
-                                  : "border-semantic-money-in/30 text-semantic-money-in hover:bg-semantic-money-in/10"
-                              }`}
+                              className={`p-1.5 rounded-lg border text-xs transition ${isActive
+                                ? "border-semantic-attention/30 text-semantic-attention hover:bg-semantic-attention/10"
+                                : "border-semantic-money-in/30 text-semantic-money-in hover:bg-semantic-money-in/10"
+                                }`}
                               title={isActive ? "Suspend School Instance" : "Reactivate School Instance"}
                             >
                               <ShieldAlert className="w-3.5 h-3.5" />
@@ -564,10 +559,10 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                                 prev.map((item) =>
                                   item.id === s.id
                                     ? {
-                                        ...item,
-                                        status: res.status as any,
-                                        isActive: res.status === "ACTIVE",
-                                      }
+                                      ...item,
+                                      status: res.status as any,
+                                      isActive: res.status === "ACTIVE",
+                                    }
                                     : item
                                 )
                               );
@@ -579,11 +574,10 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                             }
                           });
                         }}
-                        className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition ${
-                          isActive
-                            ? "border-semantic-attention/30 text-semantic-attention bg-semantic-attention/10 hover:bg-semantic-attention/20"
-                            : "border-semantic-money-in/30 text-semantic-money-in bg-semantic-money-in/10 hover:bg-semantic-money-in/20"
-                        }`}
+                        className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition ${isActive
+                          ? "border-semantic-attention/30 text-semantic-attention bg-semantic-attention/10 hover:bg-semantic-attention/20"
+                          : "border-semantic-money-in/30 text-semantic-money-in bg-semantic-money-in/10 hover:bg-semantic-money-in/20"
+                          }`}
                         title={isActive ? "Suspend School Instance" : "Reactivate School Instance"}
                         aria-label={isActive ? "Suspend School" : "Reactivate School"}
                       >
@@ -711,8 +705,9 @@ function SchoolFormModal({ title, initialData, isOpen, onClose, onSubmit }: Scho
   const validate = () => {
     const errs: Record<string, string> = {};
     if (!formData.name.trim()) errs.name = "School name is required";
-    if (!formData.udiseCode.trim() || !/^\d{8,11}$/.test(formData.udiseCode.trim())) {
-      errs.udiseCode = "UDISE code must be 8-11 digits";
+    const cleanUdise = (formData.udiseCode || "").trim();
+    if (cleanUdise && !/^\d{11}$/.test(cleanUdise)) {
+      errs.udiseCode = "UDISE code must be exactly 11 numeric digits";
     }
     if (!formData.principalName.trim()) errs.principalName = "Principal name is required";
     if (!formData.email.trim() || !formData.email.includes("@")) errs.email = "Valid email is required";
@@ -763,33 +758,30 @@ function SchoolFormModal({ title, initialData, isOpen, onClose, onSubmit }: Scho
           <button
             type="button"
             onClick={() => setActiveStep("identity")}
-            className={`py-3 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap min-h-[44px] ${
-              activeStep === "identity"
-                ? "border-semantic-interactive text-semantic-interactive"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
+            className={`py-3 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap min-h-[44px] ${activeStep === "identity"
+              ? "border-semantic-interactive text-semantic-interactive"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
           >
             1. Identity
           </button>
           <button
             type="button"
             onClick={() => setActiveStep("contact")}
-            className={`py-3 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap min-h-[44px] ${
-              activeStep === "contact"
-                ? "border-semantic-interactive text-semantic-interactive"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
+            className={`py-3 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap min-h-[44px] ${activeStep === "contact"
+              ? "border-semantic-interactive text-semantic-interactive"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
           >
             2. Contact
           </button>
           <button
             type="button"
             onClick={() => setActiveStep("location")}
-            className={`py-3 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap min-h-[44px] ${
-              activeStep === "location"
-                ? "border-semantic-interactive text-semantic-interactive"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
+            className={`py-3 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap min-h-[44px] ${activeStep === "location"
+              ? "border-semantic-interactive text-semantic-interactive"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
           >
             3. Location
           </button>
@@ -797,11 +789,10 @@ function SchoolFormModal({ title, initialData, isOpen, onClose, onSubmit }: Scho
             <button
               type="button"
               onClick={() => setActiveStep("session")}
-              className={`py-3 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap min-h-[44px] ${
-                activeStep === "session"
-                  ? "border-semantic-interactive text-semantic-interactive"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
+              className={`py-3 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap min-h-[44px] ${activeStep === "session"
+                ? "border-semantic-interactive text-semantic-interactive"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
             >
               4. Session
             </button>
@@ -854,7 +845,7 @@ function SchoolFormModal({ title, initialData, isOpen, onClose, onSubmit }: Scho
                   </label>
                   <input
                     type="text"
-                    value={formData.udiseCode}
+                    value={formData.udiseCode ?? ""}
                     onChange={(e) => setFormData({ ...formData, udiseCode: e.target.value })}
                     placeholder="e.g. 09123456789"
                     maxLength={11}

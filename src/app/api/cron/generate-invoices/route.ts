@@ -1,58 +1,76 @@
-import { db } from "@/db";
-import { schools, students, academicYears } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { db, withPlatformContext, withTenant } from "@/db";
+import { academicYears, students } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { withCronAuth } from "@/lib/apiAuth";
 import { autoAssignFeeStructuresToStudent } from "@/lib/feeAssignmentEngine";
+import { recordWorkerHeartbeat } from "@schoolmitra/backend/workers/financeAutomation";
+
+export const dynamic = "force-dynamic";
 
 export const POST = withCronAuth(async () => {
-  // 1. Fetch all registered schools to iterate per-tenant
-  const allSchools = await db.query.schools.findMany({
-    columns: { id: true, name: true },
-  });
+  await recordWorkerHeartbeat("generate-invoices", "RUNNING").catch(() => {});
 
-  let totalInvoicesGenerated = 0;
-  let processedSchools = 0;
+  try {
+    const allSchools = await withPlatformContext<Array<{ id: string; name: string }>>(
+      (tx: any) =>
+        tx.query.schools.findMany({
+          columns: { id: true, name: true },
+        }),
+    );
 
-  for (const school of allSchools) {
-    // 2. Resolve that specific school's active academic year
-    const activeYear = await db.query.academicYears.findFirst({
-      where: and(
-        eq(academicYears.schoolId, school.id),
-        eq(academicYears.isActive, true),
-      ),
-    });
+    let totalInvoicesGenerated = 0;
+    let processedSchools = 0;
 
-    if (!activeYear) {
-      // School has no active academic year configured; skip
-      continue;
+    for (const school of allSchools) {
+      const countForSchool = await withTenant(school.id, async (tx) => {
+        const activeYear = await tx.query.academicYears.findFirst({
+          where: and(
+            eq(academicYears.schoolId, school.id),
+            eq(academicYears.isActive, true),
+          ),
+          columns: { id: true },
+        });
+        if (!activeYear) return null;
+
+        const activeStudents = await tx.query.students.findMany({
+          where: and(
+            eq(students.schoolId, school.id),
+            eq(students.isActive, true),
+          ),
+          columns: { id: true, currentClassId: true },
+        });
+
+        let generated = 0;
+        for (const student of activeStudents) {
+          if (!student.currentClassId) continue;
+          generated += await autoAssignFeeStructuresToStudent(
+            student.id,
+            tx,
+            school.id,
+          );
+        }
+        return generated;
+      });
+
+      if (countForSchool !== null) {
+        totalInvoicesGenerated += countForSchool;
+        processedSchools++;
+      }
     }
 
-    // 3. Find active students enrolled in this school
-    const activeStudents = await db.query.students.findMany({
-      where: and(
-        eq(students.schoolId, school.id),
-        eq(students.isActive, true),
-      ),
-      columns: { id: true, currentClassId: true },
+    await recordWorkerHeartbeat("generate-invoices", "IDLE").catch(() => {});
+
+    return NextResponse.json({
+      success: true,
+      message: `Generated ${totalInvoicesGenerated} invoices across ${processedSchools} schools.`,
+      data: {
+        schoolsProcessed: processedSchools,
+        invoicesGenerated: totalInvoicesGenerated,
+      },
     });
-
-    // 4. Delegate invoice calculation to autoAssignFeeStructuresToStudent for consistency
-    for (const student of activeStudents) {
-      if (!student.currentClassId) continue;
-      const count = await autoAssignFeeStructuresToStudent(student.id);
-      totalInvoicesGenerated += count;
-    }
-
-    processedSchools++;
+  } catch (err) {
+    await recordWorkerHeartbeat("generate-invoices", "FAILED").catch(() => {});
+    throw err;
   }
-
-  return NextResponse.json({
-    success: true,
-    message: `Generated ${totalInvoicesGenerated} invoices across ${processedSchools} schools.`,
-    data: {
-      schoolsProcessed: processedSchools,
-      invoicesGenerated: totalInvoicesGenerated,
-    },
-  });
 });

@@ -27,6 +27,7 @@ import {
   logExamIsolationViolation,
 } from "@/lib/examIsolation";
 import { syncExamAttendance } from "@/lib/examAttendanceSync";
+import { isStudentEffectiveOnDate, normalizeEffectiveDateOnly } from "@schoolmitra/validators";
 
 const GRADING_ROLES = [
   "SUPER_ADMIN",
@@ -173,7 +174,7 @@ export async function saveMarkEntries(input: {
     };
   }
 
-  // 5. Batch resolve active class students to verify class membership (single query)
+  // 5. Batch resolve active class students to verify class membership & effectiveFromDate (single query)
   const studentIds = validatedInput.entries.map((e) => e.studentId);
   const classStudents = await db.query.students.findMany({
     where: and(
@@ -182,9 +183,12 @@ export async function saveMarkEntries(input: {
       eq(students.isActive, true),
       inArray(students.id, studentIds),
     ),
-    columns: { id: true },
+    columns: { id: true, effectiveFromDate: true },
   });
   const validStudentIdSet = new Set(classStudents.map((s) => s.id));
+  const studentEffectiveDateMap = new Map(
+    classStudents.map((s) => [s.id, s.effectiveFromDate]),
+  );
 
   // 6. Check elective status and active subject enrollments
   const classSubj = await db.query.classSubjects.findFirst({
@@ -252,8 +256,16 @@ export async function saveMarkEntries(input: {
   const defaultScheduleMax = schedule?.maxMarks ? parseFloat(schedule.maxMarks) : null;
   const defaultSubjectMax = subjectRecord?.maxMarks ? parseFloat(subjectRecord.maxMarks.toString()) : 100;
   const fallbackMaxMarks = overallDistMax ?? defaultScheduleMax ?? defaultSubjectMax ?? 100;
+  const examRecord =
+    (examVerification.data as any) ??
+    (await db.query.exams.findFirst({
+      where: and(eq(exams.schoolId, school.id), eq(exams.id, validatedInput.examId)),
+      columns: { startDate: true },
+    }));
+  const targetExamDateIso =
+    schedule?.examDate ?? normalizeEffectiveDateOnly(examRecord?.startDate);
 
-  // 8. Validate each entry against class roster, elective enrollment, and ceiling bounds
+  // 8. Validate each entry against class roster, effectiveFromDate, elective enrollment, and ceiling bounds
   const acceptedEntries: Array<{
     entry: typeof validatedInput.entries[number];
     maxMarks: number;
@@ -266,6 +278,20 @@ export async function saveMarkEntries(input: {
       rejectedEntries.push({
         studentId: entry.studentId,
         reason: "STUDENT_NOT_IN_CLASS: Student does not belong to active class roster.",
+      });
+      continue;
+    }
+
+    // Check WP5 effectiveFromDate against exam date
+    if (
+      !isStudentEffectiveOnDate(
+        studentEffectiveDateMap.get(entry.studentId),
+        targetExamDateIso,
+      )
+    ) {
+      rejectedEntries.push({
+        studentId: entry.studentId,
+        reason: `STUDENT_NOT_EFFECTIVE_ON_EXAM_DATE: Student joined after exam date (${targetExamDateIso}).`,
       });
       continue;
     }

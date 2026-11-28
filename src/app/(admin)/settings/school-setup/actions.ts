@@ -209,7 +209,7 @@ export async function setupSchool(data: z.infer<typeof wizardSchema>) {
       principalName: validatedData.principalName,
       establishedYear: validatedData.establishedYear,
       board: validatedData.board,
-      udiseCode: validatedData.udiseCode,
+      udiseCode: validatedData.udiseCode ?? null,
       updatedAt: new Date(),
     })
     .where(eq(schools.id, school.id));

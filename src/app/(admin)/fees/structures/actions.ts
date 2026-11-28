@@ -176,6 +176,7 @@ export interface SaveFeeHeadPayload {
   isRefundable: boolean;
   isTaxable?: boolean;
   gstPercentage?: string;
+  prorationMode?: "NONE" | "MONTHLY" | "TERMWISE" | "FULL_YEAR";
 }
 
 export async function saveFeeHead(payload: SaveFeeHeadPayload) {
@@ -189,6 +190,7 @@ export async function saveFeeHead(payload: SaveFeeHeadPayload) {
 
     const code = (payload.code || payload.name.slice(0, 3)).toUpperCase().trim();
     const priority = Number(payload.priority) || 99;
+    const prorationMode = payload.prorationMode || "NONE";
 
     if (payload.id) {
       // Update existing
@@ -206,6 +208,7 @@ export async function saveFeeHead(payload: SaveFeeHeadPayload) {
           isRefundable: Boolean(payload.isRefundable),
           isTaxable: Boolean(payload.isTaxable),
           gstPercentage: payload.gstPercentage || "0",
+          prorationMode,
           updatedAt: new Date(),
         })
         .where(
@@ -229,6 +232,7 @@ export async function saveFeeHead(payload: SaveFeeHeadPayload) {
         isRefundable: Boolean(payload.isRefundable),
         isTaxable: Boolean(payload.isTaxable),
         gstPercentage: payload.gstPercentage || "0",
+        prorationMode,
       });
     }
 

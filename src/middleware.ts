@@ -38,7 +38,9 @@ export default async function middleware(req: NextRequest) {
       pathname.startsWith("/api/onboard") ||
       pathname.startsWith("/onboard") ||
       pathname.startsWith("/claim-account") ||
-      pathname.startsWith("/claim-student-account"));
+      pathname.startsWith("/claim-student-account") ||
+      pathname.startsWith("/api/verify-tc") ||
+      pathname.startsWith("/api/apply"));
 
   if (isSensitivePublicPost) {
     const clientIp =

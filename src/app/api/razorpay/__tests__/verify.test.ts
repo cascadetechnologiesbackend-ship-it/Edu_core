@@ -75,6 +75,10 @@ vi.mock("@/workers/financeAutomation", () => ({
   archiveReceiptPdfToS3: vi.fn().mockResolvedValue({ success: true, s3Key: "test.pdf" }),
 }));
 
+vi.mock("@schoolmitra/backend/lib/voucherPostingService", () => ({
+  postSystemVoucher: vi.fn().mockResolvedValue({ voucherId: "v-mock-1", voucherNumber: "RCPT-0001" }),
+}));
+
 describe("POST /api/razorpay/verify", () => {
   const secret = "u43q6hmds0h51Ri7qkkI8Bru";
   const originalEnv = { ...process.env };

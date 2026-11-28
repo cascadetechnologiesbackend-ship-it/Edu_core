@@ -20,6 +20,8 @@ export function formatRolePrefix(role: string): string {
       return "Admin";
     case "PRINCIPAL":
       return "Principal";
+    case "EXAM_COORDINATOR":
+      return "Exam";
     case "LIBRARIAN":
       return "Librarian";
     case "TRANSPORT_MANAGER":

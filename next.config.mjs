@@ -20,6 +20,8 @@ const nextConfig = {
 
   // Standalone output for Docker
   ...(process.env.NEXT_OUTPUT_STANDALONE ? { output: "standalone" } : {}),
+  // Optional isolated distDir (e.g., when a dev server holds .next)
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
 
   // Enabled per Requirement 17.6 for production readiness
   reactStrictMode: true,
@@ -284,6 +286,9 @@ const nextConfig = {
     },
     externalDir: true,
     typedRoutes: false,
+    outputFileTracingIncludes: {
+      "/**": ["../backend/src/lib/pdf/fonts/*.ttf"],
+    },
     serverComponentsExternalPackages: [
       "pg",
       "ioredis",

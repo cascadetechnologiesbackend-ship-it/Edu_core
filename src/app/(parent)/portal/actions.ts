@@ -338,7 +338,7 @@ export async function fetchStudentCompleteData(studentId: string): Promise<Fetch
 
       // DPDP Consent Check
       const { assertConsent } = await import("@/server/middleware/consent");
-      await assertConsent(studentRecord.id, "academic_records");
+      await assertConsent(studentRecord.id, "academic_records", tx);
 
       const reqCtx = getClientRequestContext();
       // Log this PII access to Audit Logs! (Crucial DPDP requirement)

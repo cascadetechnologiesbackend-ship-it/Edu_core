@@ -22,6 +22,7 @@ import { assertRouteAccess } from "@/lib/routeGuards";
 import { withDataPhaseTiming } from "@/lib/serverTiming";
 import { assertQueryBudget } from "@schoolmitra/database";
 import { decryptData } from "@/lib/encryption";
+import { isStudentEffectiveOnDate, normalizeEffectiveDateOnly } from "@schoolmitra/validators";
 import {
   MarksEntryClient,
   type ComponentCol,
@@ -241,8 +242,15 @@ export default async function MarksAdminPage({
             lockedAt: lockRecord?.lockedAt ? lockRecord.lockedAt.toISOString() : null,
           };
 
-          // Existing marks
-          const studentIds = rawStudents.map((s) => s.id);
+          // Existing marks (hide students whose effectiveFromDate is after the target exam date)
+          const selectedExamObj = examsList.find((e) => e.id === selectedExamId);
+          const targetExamDateIso =
+            scheduleRecord?.examDate ??
+            normalizeEffectiveDateOnly(selectedExamObj?.startDate);
+          const effectiveRawStudents = rawStudents.filter((st) =>
+            isStudentEffectiveOnDate(st.effectiveFromDate, targetExamDateIso),
+          );
+          const studentIds = effectiveRawStudents.map((s) => s.id);
           const existingEntries =
             studentIds.length > 0
               ? await tx.query.markEntries.findMany({
@@ -285,7 +293,7 @@ export default async function MarksAdminPage({
             marksLookup.set(entry.studentId, current);
           }
 
-          const studentRows: StudentRow[] = rawStudents.map((st) => {
+          const studentRows: StudentRow[] = effectiveRawStudents.map((st) => {
             const first = decryptData(st.firstNameEncrypted) || "";
             const last = decryptData(st.lastNameEncrypted) || "";
             const fullName = `${first} ${last}`.trim() || "Student";

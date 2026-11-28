@@ -4,6 +4,7 @@ import {
   flushQuietHoursNotifications,
   drainQueuedSms,
 } from "@schoolmitra/backend/workers/notificationQueueWorker";
+import { recordWorkerHeartbeat } from "@schoolmitra/backend/workers/financeAutomation";
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +26,10 @@ export const POST = withCronAuth(async (req) => {
     // No targetSchoolId specified, iterate across all
   }
 
+  await recordWorkerHeartbeat("notification-queue", "RUNNING").catch(() => {});
   const flushResult = await flushQuietHoursNotifications(targetSchoolId);
   const drainResult = await drainQueuedSms(targetSchoolId);
+  await recordWorkerHeartbeat("notification-queue", "IDLE").catch(() => {});
 
   return NextResponse.json({
     success: true,

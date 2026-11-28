@@ -448,6 +448,7 @@ export function DesignationsTab({
                 <option value="ACCOUNTANT">Accountant / Bursar (ACCOUNTANT)</option>
                 <option value="LIBRARIAN">Librarian (LIBRARIAN)</option>
                 <option value="TRANSPORT_MANAGER">Transport Manager (TRANSPORT_MANAGER)</option>
+                <option value="EXAM_COORDINATOR">Exam Coordinator (EXAM_COORDINATOR)</option>
                 <option value="SCHOOL_ADMIN">School Admin / HR (SCHOOL_ADMIN)</option>
                 <option value="PRINCIPAL">Principal / Head (PRINCIPAL)</option>
               </select>

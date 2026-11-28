@@ -20,6 +20,7 @@ import {
 import { eq, and } from "drizzle-orm";
 import {
   checkParentConsentStatus,
+  generateConsentChangeOtp,
   submitParentLoginConsent,
   submitConsentChange,
   raiseRightsRequest,
@@ -59,6 +60,7 @@ vi.mock("@/lib/auth", () => ({
         email: mockSessionUser.email,
         role: mockSessionUser.role,
         schoolId: mockSessionUser.schoolId,
+        phone: (mockSessionUser as any).phone,
       },
     };
   }),
@@ -85,6 +87,7 @@ vi.mock("@/lib/serverAuth", () => ({
         email: mockSessionUser.email,
         role: mockSessionUser.role,
         schoolId: mockSessionUser.schoolId,
+        phone: (mockSessionUser as any).phone,
       },
     };
   }),
@@ -265,13 +268,22 @@ describe("DPDP Act 2023 End-to-End Multi-Role CRUD Verification", () => {
       email: `parent.dpdp.${runId}@test.com`,
       role: "PARENT",
       schoolId,
-    };
+      phone: "9876543210",
+    } as any;
+
+    const { sendSMS } = await import("@/lib/sms");
+    (sendSMS as any).mockClear();
+    const otpRes = await generateConsentChangeOtp(studentId, "communications");
+    expect(otpRes, JSON.stringify(otpRes)).toMatchObject({ success: true });
+    const smsBody: string = (sendSMS as any).mock.calls[0]?.[1] || "";
+    const otpMatch = smsBody.match(/\b(\d{6})\b/);
+    expect(otpMatch).not.toBeNull();
 
     const toggleRes = await submitConsentChange({
       studentId,
       purposeId: "communications",
       granted: false,
-      otpCode: "123456",
+      otpCode: otpMatch![1]!,
       withdrawalReason: "Prefer email only",
     });
 

@@ -100,6 +100,13 @@ export interface HomeworkItem {
 export interface Student360Data {
   id: string;
   admissionNumber: string;
+  studentIdentifier?: string | null | undefined;
+  rollNumber?: string | null | undefined;
+  rollNumberStatus?: "PROVISIONAL" | "FINAL" | undefined;
+  penNumber?: string | null | undefined;
+  penStatus?: "MISSING" | "PENDING_SDMS_IMPORT" | "VERIFIED" | "DUPLICATE_FLAGGED" | undefined;
+  stateStudentCode?: string | null | undefined;
+  udiseEnrolledUnder?: string | null | undefined;
   fullName: string;
   isNameRecorded?: boolean;
   photoS3Key?: string | null;
@@ -108,7 +115,25 @@ export interface Student360Data {
   category: string;
   bloodGroup: string | null;
   aadhaarLast4: string | null;
+  aadhaarNameMatch?: boolean | null | undefined;
+  aadhaarDobMatch?: boolean | null | undefined;
+  aadhaarGenderMatch?: boolean | null | undefined;
   apaarId: string | null;
+  apaarIdStatus?:
+    | "NOT_REQUESTED"
+    | "PENDING"
+    | "CONSENT_PENDING"
+    | "CONSENT_REFUSED"
+    | "DEMOGRAPHIC_MISMATCH"
+    | "PENDING_UDISE"
+    | "GENERATED"
+    | "MANUAL_OVERRIDE"
+    | "NOGEN"
+    | "WITHDRAWN"
+    | "FAILED"
+    | undefined;
+  apaarConsentStatus?: "NOT_COLLECTED" | "GRANTED" | "OPTED_OUT" | undefined;
+  apaarNotes?: string | null | undefined;
   photoUrl: string | null;
   isActive: boolean;
   admissionDate: string;
@@ -152,6 +177,27 @@ export interface Student360Data {
     date: string;
     status: string;
     remarks: string | null;
+  }>;
+  boardHistory?: Array<{
+    id: string;
+    label: string;
+    status: string;
+    detail: string;
+  }>;
+  sdmsFacility?: {
+    cwsnImpairmentCode: string | null;
+    disabilityPercentage: number | null;
+    sldScreened: boolean;
+    asdScreened: boolean;
+    adhdScreened: boolean;
+    giftedIdentified: boolean;
+    nccScoutParticipated: boolean;
+    vocationalTradeSector: string | null;
+    vocationalJobRole: string | null;
+  } | null;
+  dpCoreProgress?: Array<{
+    component: string;
+    status: string;
   }>;
   // Fees
   canViewFees: boolean;
@@ -211,6 +257,41 @@ export interface Student360Data {
   examMarks: ExamMarkItem[];
   reportCards: ReportCardItem[];
   homeworkSubmissions: HomeworkItem[];
+  entryRecord?: {
+    isMidYear: boolean;
+    applicationId?: string;
+    applicationNumber?: string;
+    joiningDate: string | null;
+    effectiveFromDate: string | null;
+    previousSchoolName: string | null;
+    previousSchoolUdiseCode: string | null;
+    previousSchoolTcNumber: string | null;
+    previousSchoolBoard: string | null;
+    previousSchoolWorkingDays: number;
+    previousSchoolDaysPresent: number;
+    previousMarksPercentage: string | null;
+    previousTcVerificationMethod: string | null;
+    tcVerifiedAt: string | null;
+    previousTcPortalUrl: string | null;
+    sdmsDropboxStatus: string | null;
+    previousTcSignedUrl?: string | null;
+    previousReportCardSignedUrl?: string | null;
+  } | null;
+}
+
+function getSafeEntryUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:"
+      ? parsed.toString()
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export type StudentTabKey =
@@ -567,6 +648,15 @@ export function Student360Client({
               availableClasses={availableClasses}
               availableYears={availableYears}
             />
+            {canMutate && (
+              <Link
+                href={`/students/${data.id}/exit`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Exit / TC
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -719,10 +809,18 @@ export function Student360Client({
                 {humanStorySentence}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-white dark:bg-muted/60 border border-gray-200 dark:border-border/40 text-muted-foreground">
-                Roll #{data.admissionNumber}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-white dark:bg-muted/60 border border-gray-200 dark:border-border/40 text-muted-foreground font-mono">
+                Adm #{data.admissionNumber}
               </span>
+              <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-white dark:bg-muted/60 border border-gray-200 dark:border-border/40 text-muted-foreground">
+                Roll #{data.rollNumber || "Pending"} ({data.rollNumberStatus || "PROVISIONAL"})
+              </span>
+              {data.studentIdentifier && (
+                <span className="text-xs px-2.5 py-1 rounded-full font-bold font-mono bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300">
+                  {data.studentIdentifier}
+                </span>
+              )}
               {data.classId && (
                 <Link
                   href={`/academics/classes/${data.classId}?tab=roster`}
@@ -835,6 +933,43 @@ export function Student360Client({
                     {formatDisplayDate(data.admissionDate)}
                   </span>
                 </div>
+                <div>
+                  <span className="text-gray-400 block mb-0.5">Permanent Student ID</span>
+                  <span className="font-mono font-semibold text-foreground">
+                    {data.studentIdentifier || "Not Issued"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-gray-400 block mb-0.5">UDISE+ PEN</span>
+                  <span className="font-mono font-semibold text-foreground">
+                    {data.penNumber || "Not Recorded"}
+                  </span>
+                  {data.penStatus && (
+                    <span className="ml-1.5 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                      {data.penStatus}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <span className="text-gray-400 block mb-0.5">APAAR Status & Consent</span>
+                  <span className="font-mono font-semibold text-foreground">
+                    {data.apaarIdStatus || "NOT_REQUESTED"} &bull; {data.apaarConsentStatus || "NOT_COLLECTED"}
+                  </span>
+                  {(data.aadhaarNameMatch !== null ||
+                    data.aadhaarDobMatch !== null ||
+                    data.aadhaarGenderMatch !== null) && (
+                    <span className="block text-[10px] text-muted-foreground mt-0.5">
+                      Parity: Name {data.aadhaarNameMatch ? "✓" : "✗"} · DOB{" "}
+                      {data.aadhaarDobMatch ? "✓" : "✗"} · Gender{" "}
+                      {data.aadhaarGenderMatch ? "✓" : "✗"}
+                    </span>
+                  )}
+                  {data.apaarNotes && (
+                    <span className="block text-[11px] text-semantic-attention mt-0.5">
+                      {data.apaarNotes}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -898,6 +1033,111 @@ export function Student360Client({
               </div>
             </div>
           </div>
+
+          {data.entryRecord?.isMidYear && (
+            <div className="bg-card rounded-2xl p-5 border border-indigo-500/30 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-3">
+                <div>
+                  <h3 className="font-extrabold text-foreground text-sm">
+                    Entry record (Mid-Year Inter-School Transfer)
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Effective from{" "}
+                    <span className="font-mono font-semibold text-foreground">
+                      {data.entryRecord.effectiveFromDate ||
+                        data.entryRecord.joiningDate ||
+                        "N/A"}
+                    </span>{" "}
+                    {data.entryRecord.applicationNumber
+                      ? `• Application ${data.entryRecord.applicationNumber}`
+                      : ""}
+                  </p>
+                </div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25">
+                  {data.entryRecord.previousTcVerificationMethod || "VERIFIED"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <span className="text-muted-foreground block mb-0.5">
+                    Previous School
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {data.entryRecord.previousSchoolName || "N/A"}
+                    {data.entryRecord.previousSchoolUdiseCode
+                      ? ` (${data.entryRecord.previousSchoolUdiseCode})`
+                      : ""}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block mb-0.5">
+                    TC Number & Board
+                  </span>
+                  <span className="font-mono font-semibold text-foreground">
+                    {data.entryRecord.previousSchoolTcNumber || "N/A"} &bull;{" "}
+                    {data.entryRecord.previousSchoolBoard || "N/A"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block mb-0.5">
+                    Prior Attendance Carried Forward
+                  </span>
+                  <span className="font-mono font-semibold text-foreground">
+                    {data.entryRecord.previousSchoolDaysPresent} /{" "}
+                    {data.entryRecord.previousSchoolWorkingDays} days
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block mb-0.5">
+                    SDMS Dropbox & Marks
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {data.entryRecord.sdmsDropboxStatus || "N/A"}
+                    {data.entryRecord.previousMarksPercentage
+                      ? ` (${data.entryRecord.previousMarksPercentage}%)`
+                      : ""}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+                {getSafeEntryUrl(data.entryRecord.previousTcSignedUrl) && (
+                  <a
+                    href={getSafeEntryUrl(data.entryRecord.previousTcSignedUrl)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#007AFF] hover:underline"
+                  >
+                    <span>View Uploaded TC</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                {getSafeEntryUrl(data.entryRecord.previousReportCardSignedUrl) && (
+                  <a
+                    href={getSafeEntryUrl(data.entryRecord.previousReportCardSignedUrl)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#007AFF] hover:underline"
+                  >
+                    <span>View Report Card</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                {getSafeEntryUrl(data.entryRecord.previousTcPortalUrl) && (
+                  <a
+                    href={getSafeEntryUrl(data.entryRecord.previousTcPortalUrl)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-muted-foreground hover:text-foreground underline"
+                  >
+                    <span>TC Portal Link</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Chronological Activity Feed (Law L11, F2) */}
           <div className="bg-card rounded-2xl p-5 border border-border/40 shadow-xs space-y-4">
@@ -1850,6 +2090,78 @@ export function Student360Client({
                   {evt.description}
                 </div>
               </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {data.boardHistory && data.boardHistory.length > 0 && (
+        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <h3 className="text-sm font-semibold text-foreground mb-3">
+            Board History
+          </h3>
+          <div className="divide-y divide-border">
+            {data.boardHistory.map((item) => (
+              <div
+                key={item.id}
+                className="py-2.5 flex items-start justify-between gap-4 text-sm"
+              >
+                <div>
+                  <div className="font-medium text-foreground">{item.label}</div>
+                  {item.detail && (
+                    <div className="text-xs text-muted-foreground mt-0.5">{item.detail}</div>
+                  )}
+                </div>
+                <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground shrink-0">
+                  {item.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {data.sdmsFacility && (
+        <div className="rounded-xl border border-semantic-attention/40 bg-semantic-attention/5 p-5 shadow-sm">
+          <h3 className="text-sm font-semibold text-foreground mb-2">
+            Restricted Facility / CWSN / Vocational Profile (DPDP)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-foreground">
+            <div>
+              CWSN Code: <span className="font-medium">{data.sdmsFacility.cwsnImpairmentCode || "None"}</span>
+              {data.sdmsFacility.disabilityPercentage !== null &&
+                ` (${data.sdmsFacility.disabilityPercentage}%)`}
+            </div>
+            <div>
+              Screening:{" "}
+              {[
+                data.sdmsFacility.sldScreened ? "SLD" : null,
+                data.sdmsFacility.asdScreened ? "ASD" : null,
+                data.sdmsFacility.adhdScreened ? "ADHD" : null,
+                data.sdmsFacility.giftedIdentified ? "Gifted" : null,
+              ]
+                .filter(Boolean)
+                .join(", ") || "None"}
+            </div>
+            <div>
+              NCC/Scouts: {data.sdmsFacility.nccScoutParticipated ? "Yes" : "No"}
+              {data.sdmsFacility.vocationalTradeSector &&
+                ` · Vocational: ${data.sdmsFacility.vocationalTradeSector} (${data.sdmsFacility.vocationalJobRole || ""})`}
+            </div>
+          </div>
+        </div>
+      )}
+      {data.dpCoreProgress && data.dpCoreProgress.length > 0 && (
+        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <h3 className="text-sm font-semibold text-foreground mb-2">
+            IB DP Core Progress
+          </h3>
+          <div className="flex flex-wrap gap-3 text-xs">
+            {data.dpCoreProgress.map((dp) => (
+              <span
+                key={dp.component}
+                className="rounded-md border px-2.5 py-1 bg-muted"
+              >
+                {dp.component}: {dp.status}
+              </span>
             ))}
           </div>
         </div>

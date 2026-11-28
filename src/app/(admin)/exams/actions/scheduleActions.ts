@@ -21,9 +21,16 @@ import {
   checkScheduleConflicts,
   getAvailableInvigilators,
 } from "@/lib/timetableClashEngine";
+import { validateSectionRoom, normalizeRoomCode } from "@/lib/roomsService";
+import { withTenant } from "@/db";
 import { z } from "zod";
 
-const ADMIN_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const;
+const ADMIN_ROLES = [
+  "SUPER_ADMIN",
+  "SCHOOL_ADMIN",
+  "PRINCIPAL",
+  "EXAM_COORDINATOR",
+] as const;
 
 const CreateScheduleSchema = z.object({
   examId: z.string().uuid("Invalid exam ID"),
@@ -34,6 +41,7 @@ const CreateScheduleSchema = z.object({
   durationMinutes: z.number().positive().default(180),
   maxMarks: z.number().positive("Max marks must be positive"),
   passingMarks: z.number().positive("Passing marks must be positive"),
+  roomId: z.string().uuid().optional().nullable(),
   roomNumber: z.string().optional(),
   invigilatorId: z.string().uuid().optional().nullable(),
   overrideConflicts: z.boolean().optional(),
@@ -64,6 +72,7 @@ export async function createExamSchedule(data: z.infer<typeof CreateScheduleSche
     durationMinutes,
     maxMarks,
     passingMarks,
+    roomId,
     roomNumber,
     invigilatorId,
     overrideConflicts,
@@ -74,9 +83,49 @@ export async function createExamSchedule(data: z.infer<typeof CreateScheduleSche
     return { success: false, error: examVerification.error, message: examVerification.message };
   }
 
+  // WP8 Snapshot Freeze: Reject exam_schedules mutations while SUBMITTED_FOR_APPROVAL
+  const examStatusRow = await withTenant(school.id, (tx) =>
+    tx.query.exams.findFirst({
+      where: and(eq(exams.id, examId), eq(exams.schoolId, school.id)),
+      columns: { approvalStatus: true, isLocked: true },
+    }),
+  );
+  if (
+    examStatusRow &&
+    (examStatusRow.isLocked ||
+      examStatusRow.approvalStatus === "SUBMITTED_FOR_APPROVAL")
+  ) {
+    return {
+      success: false,
+      error: "SCHEDULE_FROZEN",
+      message:
+        "Exam schedule is frozen while awaiting Principal approval or locked.",
+    };
+  }
+
   const classVerification = await verifyClassOwnership(school.id, classId, ctx, "createExamSchedule");
   if (!classVerification.success) {
     return { success: false, error: classVerification.error, message: classVerification.message };
+  }
+
+  let resolvedRoomId: string | null = roomId ?? null;
+  let resolvedRoomNumber: string | null = roomNumber?.trim()
+    ? normalizeRoomCode(roomNumber)
+    : null;
+
+  if (resolvedRoomId) {
+    try {
+      const validRoom = await withTenant(school.id, (tx) =>
+        validateSectionRoom(tx, school.id, resolvedRoomId!),
+      );
+      resolvedRoomId = validRoom.id;
+      resolvedRoomNumber = validRoom.code;
+    } catch (roomErr: any) {
+      return {
+        success: false,
+        message: roomErr?.message || "Invalid room selected for this school.",
+      };
+    }
   }
 
   // S11 Layer 5: Timetable clash detection
@@ -88,7 +137,8 @@ export async function createExamSchedule(data: z.infer<typeof CreateScheduleSche
     examDate,
     startTime,
     durationMinutes,
-    roomNumber: roomNumber ?? null,
+    roomId: resolvedRoomId,
+    roomNumber: resolvedRoomNumber,
     invigilatorId: invigilatorId ?? null,
   });
 
@@ -117,7 +167,8 @@ export async function createExamSchedule(data: z.infer<typeof CreateScheduleSche
       durationMinutes,
       maxMarks: maxMarks.toFixed(2),
       passingMarks: passingMarks.toFixed(2),
-      roomNumber: roomNumber ?? null,
+      roomId: resolvedRoomId,
+      roomNumber: resolvedRoomNumber,
       invigilatorId: invigilatorId ?? null,
     })
     .returning();
@@ -347,6 +398,7 @@ export async function checkScheduleConflictsAction(data: {
   examDate: string;
   startTime: string;
   durationMinutes: number;
+  roomId?: string | null;
   roomNumber?: string | null;
   invigilatorId?: string | null;
 }) {

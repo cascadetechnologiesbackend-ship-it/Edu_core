@@ -25,6 +25,7 @@ import {
   FileText,
   ListOrdered,
   Sparkles,
+  Building2,
 } from "lucide-react";
 import ClassCreationWizard from "./ClassCreationWizard";
 import { deleteClass } from "../actions/class-setup.actions";
@@ -49,8 +50,18 @@ type Classroom = {
     name: string;
     capacity: number;
     classTeacherId: string | null;
+    roomId?: string | null | undefined;
     roomNumber: string | null;
   }>;
+};
+
+type RoomOption = {
+  id: string;
+  code: string;
+  name: string;
+  roomType: string;
+  capacity: number;
+  isExamUsable?: boolean | undefined;
 };
 
 const sortClassroomsCanonically = (list: Classroom[]) => {
@@ -102,6 +113,7 @@ export default function AmsHubClient({
   subjects,
   mappings,
   teachers,
+  rooms = [],
   pendingSubstitutionsCount,
   role,
   userId,
@@ -112,6 +124,7 @@ export default function AmsHubClient({
   subjects: Subject[];
   mappings: ClassSubject[];
   teachers: Teacher[];
+  rooms?: RoomOption[] | undefined;
   pendingSubstitutionsCount: number;
   role: string;
   userId: string;
@@ -246,6 +259,16 @@ export default function AmsHubClient({
               <Calendar className="w-3.5 h-3.5 text-amber-500" />
               Calendar
             </Link>
+            {isAdmin && (
+              <Link
+                href="/school/rooms"
+                prefetch={false}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-card border border-border/40 hover:bg-muted/40 text-foreground transition shadow-xs min-h-[40px]"
+              >
+                <Building2 className="w-3.5 h-3.5 text-[#00A3C4] dark:text-[#64D2FF]" />
+                Manage Rooms
+              </Link>
+            )}
 
             {/* Exactly ONE Primary Action Button (Law O3) */}
             {isAdmin && (
@@ -580,6 +603,7 @@ export default function AmsHubClient({
           existingSubjects={subjects}
           teachers={teachers}
           existingClassrooms={classList}
+          rooms={rooms}
           onCreated={({ classId, displayName }) => {
             setPostActionStrip({
               outcome: `Class "${displayName}" was created successfully.`,

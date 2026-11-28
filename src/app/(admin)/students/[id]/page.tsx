@@ -20,10 +20,13 @@ import {
   markEntries,
   resultSnapshots,
   assignmentSubmissions,
+  boardRegistrations,
+  studentSdmsFacilities,
+  dpCoreTracker,
 } from "@/db/schema";
 import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { getSignedDownloadUrl } from "@/lib/s3";
+import { BUCKET_NAME, getSignedDownloadUrl } from "@/lib/s3";
 import { notFound, redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { decryptData } from "@/lib/encryption";
@@ -425,12 +428,14 @@ export default async function StudentProfilePage({
     const timelineEvents: Student360Data["timelineEvents"] = [];
 
     // Admission application milestones
+    let linkedApplication: any = null;
     if (student.admissionApplicationId) {
       const app = await tx.query.admissionApplications.findFirst({
         where: eq(admissionApplications.id, student.admissionApplicationId),
         with: { workflowSteps: true },
       });
       if (app) {
+        linkedApplication = app;
         timelineEvents.push({
           id: `app-${app.id}`,
           date: app.createdAt ? new Date(app.createdAt).toISOString() : new Date().toISOString(),
@@ -553,6 +558,7 @@ export default async function StudentProfilePage({
 
     return {
       student,
+      linkedApplication,
       currentClass,
       currentSection,
       classTeacherUser,
@@ -602,6 +608,7 @@ export default async function StudentProfilePage({
 
   const {
     student,
+    linkedApplication,
     currentClass,
     currentSection,
     classTeacherUser,
@@ -630,13 +637,82 @@ export default async function StudentProfilePage({
     availableYears,
   } = result;
 
-  // Photo signed URL
+  // Photo signed URL + Mid-Year Entry Record signed docs
   const photoUrl = student.photoS3Key
     ? await getSignedDownloadUrl(
         student.photoS3Key,
         process.env.S3_BUCKET_NAME || "schoolmitra",
       )
     : null;
+
+  let entryRecord: Student360Data["entryRecord"] = null;
+  if (linkedApplication?.isMidYear) {
+    const tcDoc = documents.find((d: any) => d.documentType === "PREVIOUS_TC");
+    const rcDoc = documents.find(
+      (d: any) => d.documentType === "PREVIOUS_REPORT_CARD",
+    );
+    let previousTcSignedUrl: string | null = null;
+    let previousReportCardSignedUrl: string | null = null;
+    try {
+      if (tcDoc?.s3Key) {
+        previousTcSignedUrl = await getSignedDownloadUrl(
+          tcDoc.s3Key,
+          BUCKET_NAME,
+          900,
+          school.id,
+        );
+      }
+    } catch {
+      previousTcSignedUrl = null;
+    }
+    try {
+      if (rcDoc?.s3Key) {
+        previousReportCardSignedUrl = await getSignedDownloadUrl(
+          rcDoc.s3Key,
+          BUCKET_NAME,
+          900,
+          school.id,
+        );
+      }
+    } catch {
+      previousReportCardSignedUrl = null;
+    }
+
+    entryRecord = {
+      isMidYear: true,
+      applicationId: linkedApplication.id,
+      applicationNumber: linkedApplication.applicationNumber,
+      joiningDate: linkedApplication.joiningDate ?? null,
+      effectiveFromDate: student.effectiveFromDate
+        ? String(student.effectiveFromDate).slice(0, 10)
+        : null,
+      previousSchoolName:
+        linkedApplication.previousSchoolName ?? student.previousSchool ?? null,
+      previousSchoolUdiseCode:
+        linkedApplication.previousSchoolUdiseCode ?? null,
+      previousSchoolTcNumber: linkedApplication.previousSchoolTcNumber ?? null,
+      previousSchoolBoard: linkedApplication.previousSchoolBoard ?? null,
+      previousSchoolWorkingDays:
+        student.previousSchoolWorkingDays ??
+        linkedApplication.previousSchoolWorkingDays ??
+        0,
+      previousSchoolDaysPresent:
+        student.previousSchoolDaysPresent ??
+        linkedApplication.previousSchoolDaysPresent ??
+        0,
+      previousMarksPercentage:
+        linkedApplication.previousMarksPercentage ?? null,
+      previousTcVerificationMethod:
+        linkedApplication.previousTcVerificationMethod ?? null,
+      tcVerifiedAt: linkedApplication.tcVerifiedAt
+        ? new Date(linkedApplication.tcVerifiedAt).toISOString()
+        : null,
+      previousTcPortalUrl: linkedApplication.previousTcPortalUrl ?? null,
+      sdmsDropboxStatus: linkedApplication.sdmsDropboxStatus ?? null,
+      previousTcSignedUrl,
+      previousReportCardSignedUrl,
+    };
+  }
 
   const firstNameDecrypted = decryptData(student.firstNameEncrypted);
   const lastNameDecrypted = decryptData(student.lastNameEncrypted);
@@ -703,9 +779,71 @@ export default async function StudentProfilePage({
     };
   });
 
+  const canViewRestrictedFacilities = ["SCHOOL_ADMIN", "PRINCIPAL", "SUPER_ADMIN"].includes(
+    ctx.role,
+  );
+
+  const [boardRegRows, sdmsFacilityRow, dpCoreRows] = await withTenant(
+    student.schoolId,
+    async (tx) =>
+      Promise.all([
+        tx
+          .select()
+          .from(boardRegistrations)
+          .where(eq(boardRegistrations.studentId, student.id))
+          .orderBy(desc(boardRegistrations.createdAt)),
+        canViewRestrictedFacilities
+          ? tx.query.studentSdmsFacilities.findFirst({
+              where: and(
+                eq(studentSdmsFacilities.schoolId, student.schoolId),
+                eq(studentSdmsFacilities.studentId, student.id),
+              ),
+            })
+          : Promise.resolve(null),
+        tx.query.dpCoreTracker.findMany({
+          where: and(
+            eq(dpCoreTracker.schoolId, student.schoolId),
+            eq(dpCoreTracker.studentId, student.id),
+          ),
+        }),
+      ]),
+  );
+
+  const boardHistory: Student360Data["boardHistory"] = [
+    ...boardRegRows.map((reg) => ({
+      id: `reg-${reg.id}`,
+      label: `${reg.board} · ${reg.registrationType.replace(/_/g, " ")}`,
+      status: reg.status,
+      detail: [
+        reg.boardRollNumber ? `Roll: ${reg.boardRollNumber}` : null,
+        reg.penNumberSnapshot ? `PEN: ${reg.penNumberSnapshot}` : null,
+        reg.apaarReportingStatus !== "REFUSED"
+          ? `APAAR: ${reg.apaarReportingStatus}`
+          : "APAAR: Optional",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    })),
+    ...mappedHistory
+      .filter((h: any) => typeof h.notes === "string" && h.notes.includes("[Board Result "))
+      .map((h: any) => ({
+        id: `hist-${h.id}`,
+        label: `${h.academicYearName || "Board"} Result`,
+        status: h.status || "RECORDED",
+        detail: h.notes,
+      })),
+  ];
+
   const student360Data: Student360Data = {
     id: student.id,
     admissionNumber: student.admissionNumber,
+    studentIdentifier: student.studentIdentifier ?? null,
+    rollNumber: student.rollNumber ?? null,
+    rollNumberStatus: student.rollNumberStatus,
+    penNumber: student.penNumber ?? null,
+    penStatus: student.penStatus,
+    stateStudentCode: student.stateStudentCode ?? null,
+    udiseEnrolledUnder: student.udiseEnrolledUnder ?? null,
     fullName,
     isNameRecorded,
     dateOfBirth: student.dateOfBirth ? new Date(student.dateOfBirth).toISOString() : null,
@@ -713,7 +851,13 @@ export default async function StudentProfilePage({
     category: student.category,
     bloodGroup: student.bloodGroup,
     aadhaarLast4: student.aadhaarLast4,
+    aadhaarNameMatch: student.aadhaarNameMatch ?? null,
+    aadhaarDobMatch: student.aadhaarDobMatch ?? null,
+    aadhaarGenderMatch: student.aadhaarGenderMatch ?? null,
     apaarId: student.apaarId,
+    apaarIdStatus: student.apaarIdStatus,
+    apaarConsentStatus: student.apaarConsentStatus,
+    apaarNotes: student.apaarNotes ?? null,
     photoUrl,
     photoS3Key: student.photoS3Key,
     isActive: student.isActive,
@@ -793,6 +937,13 @@ export default async function StudentProfilePage({
     examMarks,
     reportCards,
     homeworkSubmissions,
+    entryRecord,
+    boardHistory,
+    sdmsFacility: canViewRestrictedFacilities ? sdmsFacilityRow ?? null : null,
+    dpCoreProgress: dpCoreRows.map((d) => ({
+      component: d.component,
+      status: d.status,
+    })),
   };
 
   return (

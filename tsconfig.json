@@ -2,7 +2,11 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["dom", "dom.iterable", "ES2022"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "ES2022"
+    ],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "preserve",
@@ -14,18 +18,43 @@
     ],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"],
-      "@/db": ["../database/src/index.ts"],
-      "@/db/*": ["../database/src/*"],
-      "@/lib/*": ["./src/lib/*", "../backend/src/lib/*"],
-      "@/server/*": ["../backend/src/server/*"],
-      "@/workers/*": ["../backend/src/workers/*"],
-      "@schoolmitra/database": ["../database/src/index.ts"],
-      "@schoolmitra/database/*": ["../database/src/*"],
-      "@schoolmitra/backend": ["../backend/src/server/root.ts"],
-      "@schoolmitra/backend/*": ["../backend/src/*"],
-      "@schoolmitra/entity-engine": ["../packages/entity-engine/src/index.ts"],
-      "@schoolmitra/entity-engine/*": ["../packages/entity-engine/src/*"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@/db": [
+        "../database/src/index.ts"
+      ],
+      "@/db/*": [
+        "../database/src/*"
+      ],
+      "@/lib/*": [
+        "./src/lib/*",
+        "../backend/src/lib/*"
+      ],
+      "@/server/*": [
+        "../backend/src/server/*"
+      ],
+      "@/workers/*": [
+        "../backend/src/workers/*"
+      ],
+      "@schoolmitra/database": [
+        "../database/src/index.ts"
+      ],
+      "@schoolmitra/database/*": [
+        "../database/src/*"
+      ],
+      "@schoolmitra/backend": [
+        "../backend/src/server/root.ts"
+      ],
+      "@schoolmitra/backend/*": [
+        "../backend/src/*"
+      ],
+      "@schoolmitra/entity-engine": [
+        "../packages/entity-engine/src/index.ts"
+      ],
+      "@schoolmitra/entity-engine/*": [
+        "../packages/entity-engine/src/*"
+      ]
     },
     "allowJs": true,
     "noEmit": true
@@ -36,7 +65,8 @@
     "src/**/*.tsx",
     ".next/types/**/*.ts",
     "../database/src/**/*.ts",
-    "../backend/src/**/*.ts"
+    "../backend/src/**/*.ts",
+    "build/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

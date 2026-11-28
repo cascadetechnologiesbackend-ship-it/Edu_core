@@ -22,6 +22,8 @@ import {
   computeLegacySearchHash,
 } from "@/lib/encryption";
 import { logFeeAuditEvent } from "@/lib/auditLogger";
+import { allocatePaymentToInstallmentsOldestFirst } from "@schoolmitra/backend/lib/feeHardeningService";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 import crypto from "crypto";
 import {
   assertAcademicYearNotLocked,
@@ -1066,6 +1068,13 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
           performedById: ctx.userId,
         });
 
+        await allocatePaymentToInstallmentsOldestFirst(
+          school.id,
+          invoice.id,
+          BigInt(itemAmountPaidPaise),
+          tx,
+        );
+
         receiptItems.push({
           feeHeadName: invoice.feeStructure?.feeHead?.name || "Fee Invoice",
           invoiceNumber: invoice.invoiceNumber,
@@ -1083,7 +1092,7 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
         studentDisplayInfo = await resolveStudentDisplayInfo(tx, school.id, resolvedStudentId);
       }
 
-      // 4. Resolve Chart of Accounts & Post Consolidated Credit Entry to General Ledger
+      // 4. Resolve Chart of Accounts & Post Idempotent Voucher to General Ledger
       const debitAccountId =
         bankAccountId && bankAccountId !== "CASH"
           ? await getBankAccountChartAccountId(school.id, bankAccountId, tx)
@@ -1092,20 +1101,33 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
 
       const formattedTotal = (totalAmountPaidPaise / 100).toFixed(2);
 
-      await tx.insert(accountLedgerTransactions).values({
-        schoolId: school.id,
-        transactionNumber: txNumber,
-        sourceType: "FEE_COLLECTION",
-        sourceId: primaryPaymentId,
-        bankAccountId: bankAccountId === "CASH" ? null : bankAccountId,
-        debitAccountId,
-        creditAccountId,
-        transactionType: "CREDIT",
-        amount: formattedTotal,
-        description: `Fee Collection Receipt #${baseReceiptNumber} (${paymentMethod})`,
-        transactionDate: new Date(),
-        createdById: ctx.userId,
-      });
+      if (primaryPaymentId && totalAmountPaidPaise > 0) {
+        await postSystemVoucher({
+          schoolId: school.id,
+          voucherType: "RECEIPT",
+          voucherDate: new Date(),
+          narration: `Fee Collection Receipt #${baseReceiptNumber} (${paymentMethod})`,
+          partyType: "STUDENT",
+          partyId: resolvedStudentId ?? null,
+          sourceType: "FEE_PAYMENT",
+          sourceId: primaryPaymentId,
+          bankAccountId: bankAccountId === "CASH" ? null : bankAccountId,
+          actorUserId: ctx.userId,
+          lines: [
+            {
+              accountId: debitAccountId,
+              debitAmount: formattedTotal,
+              particulars: `Receipt #${baseReceiptNumber} (${paymentMethod})`,
+            },
+            {
+              accountId: creditAccountId,
+              creditAmount: formattedTotal,
+              particulars: `Student Receivable #${baseReceiptNumber}`,
+            },
+          ],
+          tx,
+        });
+      }
 
       // 5. If deposited into bank account, increment current balance in integer paise
       if (bankAccountId && bankAccountId !== "CASH") {

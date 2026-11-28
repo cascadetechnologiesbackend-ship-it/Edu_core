@@ -7,11 +7,13 @@ import {
   feeInvoices,
   examAdmitCardSettings,
   examAdmitCardHolds,
+  hallTicketJobs,
   schools,
 } from "@/db/schema";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, desc, isNull } from "drizzle-orm";
 import { Metadata } from "next";
 import { requireAuth } from "@/lib/serverAuth";
+import { canCondoneExamAttendance } from "@/lib/examPermissions";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { withDataPhaseTiming } from "@/lib/serverTiming";
@@ -90,15 +92,23 @@ export default async function AdmitCardsAdminPage({
 
           if (!selectedExamId) {
             return {
-              examsList: examsList.map((e) => ({ id: e.id, name: e.name })),
+              examsList: examsList.map((e) => ({
+                id: e.id,
+                name: e.name,
+                isBoardExam: e.isBoardExam,
+              })),
               selectedExamId: "",
+              isBoardExam: false,
               classList: classList.map((c) => ({ id: c.id, displayName: c.displayName })),
               settings: null,
               studentsList: [],
+              jobsList: [],
             };
           }
 
-          const [settingsRecord, holdsRecords, rawStudents, rawInvoices] =
+          const selectedExamObj = examsList.find((e) => e.id === selectedExamId);
+
+          const [settingsRecord, holdsRecords, rawStudents, rawInvoices, jobsRecords] =
             await Promise.all([
               tx.query.examAdmitCardSettings.findFirst({
                 where: and(
@@ -129,6 +139,14 @@ export default async function AdmitCardsAdminPage({
                   balanceAmount: true,
                 },
               }),
+              tx.query.hallTicketJobs.findMany({
+                where: and(
+                  eq(hallTicketJobs.schoolId, schoolId),
+                  eq(hallTicketJobs.examId, selectedExamId),
+                ),
+                orderBy: [desc(hallTicketJobs.createdAt)],
+                limit: 15,
+              }),
             ]);
 
           // Build dues lookup
@@ -143,10 +161,18 @@ export default async function AdmitCardsAdminPage({
             }
           }
 
-          // Build holds lookup
-          const holdsMap = new Map<string, string>();
+          // Build holds lookup across multiple hold categories
+          const holdsMap = new Map<string, string[]>();
+          const holdDetailsMap = new Map<string, typeof holdsRecords>();
           for (const h of holdsRecords) {
-            holdsMap.set(h.studentId, h.reason);
+            const dets = holdDetailsMap.get(h.studentId) ?? [];
+            dets.push(h);
+            holdDetailsMap.set(h.studentId, dets);
+            if (!h.releasedAt) {
+              const reasons = holdsMap.get(h.studentId) ?? [];
+              reasons.push(`[${h.holdCategory}] ${h.reason}`);
+              holdsMap.set(h.studentId, reasons);
+            }
           }
 
           // Build class lookup
@@ -157,20 +183,26 @@ export default async function AdmitCardsAdminPage({
 
           const formattedSettings = settingsRecord
             ? {
-                ...(settingsRecord.id ? { id: settingsRecord.id } : {}),
-                isReleased: settingsRecord.isReleased,
-                availableFrom: settingsRecord.availableFrom
-                  ? settingsRecord.availableFrom.toISOString()
-                  : null,
-                availableUntil: settingsRecord.availableUntil
-                  ? settingsRecord.availableUntil.toISOString()
-                  : null,
-                instructions: settingsRecord.instructions,
-                examCentre: settingsRecord.examCentre,
-                reportingTime: settingsRecord.reportingTime,
-                feeLockMode: settingsRecord.feeLockMode as "OFF" | "SOFT" | "HARD",
-                feeLockThresholdAmount: settingsRecord.feeLockThresholdAmount || "0",
-              }
+              ...(settingsRecord.id ? { id: settingsRecord.id } : {}),
+              isReleased: settingsRecord.isReleased,
+              availableFrom: settingsRecord.availableFrom
+                ? settingsRecord.availableFrom.toISOString()
+                : null,
+              availableUntil: settingsRecord.availableUntil
+                ? settingsRecord.availableUntil.toISOString()
+                : null,
+              instructions: settingsRecord.instructions,
+              examCentre: settingsRecord.examCentre,
+              reportingTime: settingsRecord.reportingTime,
+              feeLockMode: settingsRecord.feeLockMode as "OFF" | "SOFT" | "HARD",
+              feeLockThresholdAmount: settingsRecord.feeLockThresholdAmount || "0",
+              attendanceLockMode: settingsRecord.attendanceLockMode as
+                | "OFF"
+                | "SOFT"
+                | "HARD",
+              minAttendancePct: settingsRecord.minAttendancePct || "75.00",
+              excludeHeldFromSeating: settingsRecord.excludeHeldFromSeating,
+            }
             : null;
 
           const studentsList = rawStudents.map((st) => {
@@ -178,8 +210,9 @@ export default async function AdmitCardsAdminPage({
             const last = decryptData(st.lastNameEncrypted) || "";
             const fullName = `${first} ${last}`.trim() || "Student";
             const due = studentDueMap.get(st.id) || 0;
-            const isHeld = holdsMap.has(st.id);
-            const holdReason = holdsMap.get(st.id) || null;
+            const activeReasons = holdsMap.get(st.id) ?? [];
+            const isHeld = activeReasons.length > 0;
+            const holdReason = isHeld ? activeReasons.join("; ") : null;
             const className = st.currentClassId
               ? classMap.get(st.currentClassId) || "Unassigned"
               : "Unassigned";
@@ -194,15 +227,40 @@ export default async function AdmitCardsAdminPage({
               dueAmount: due,
               isHeld,
               holdReason,
+              holds: (holdDetailsMap.get(st.id) ?? []).map((h) => ({
+                id: h.id,
+                holdCategory: h.holdCategory,
+                reason: h.reason,
+                attendancePercentage: h.attendancePercentage ?? null,
+                condonationStatus: h.condonationStatus,
+                condonationRef: h.condonationRef ?? null,
+                releasedAt: h.releasedAt ? h.releasedAt.toISOString() : null,
+              })),
             };
           });
 
           return {
-            examsList: examsList.map((e) => ({ id: e.id, name: e.name })),
+            examsList: examsList.map((e) => ({
+              id: e.id,
+              name: e.name,
+              isBoardExam: e.isBoardExam,
+            })),
             selectedExamId,
+            isBoardExam: Boolean(selectedExamObj?.isBoardExam),
             classList: classList.map((c) => ({ id: c.id, displayName: c.displayName })),
             settings: formattedSettings,
             studentsList,
+            jobsList: jobsRecords.map((j) => ({
+              id: j.id,
+              classId: j.classId,
+              status: j.status,
+              totalStudents: j.totalStudents,
+              processedCount: j.processedCount,
+              failedCount: j.failedCount,
+              zipS3Key: j.zipS3Key ?? null,
+              errorLog: j.errorLog,
+              createdAt: j.createdAt.toISOString(),
+            })),
           };
         });
       },
@@ -231,18 +289,30 @@ export default async function AdmitCardsAdminPage({
               </h1>
             </div>
             <p className="text-sm text-muted-foreground mt-1">
-              Configure download schedules, fee defaulter locks, and manage individual student holds
+              Configure download schedules, fee &amp; 75% attendance gates, bulk ZIP generation, and student holds
             </p>
           </div>
         </div>
+        {data.selectedExamId ? (
+          <Link
+            href={`/exams/${data.selectedExamId}/seating`}
+            prefetch={false}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-indigo-400/40 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 text-xs font-semibold shrink-0"
+          >
+            Room Seating &amp; Grids &rarr;
+          </Link>
+        ) : null}
       </div>
 
       <AdmitCardClient
         exams={data.examsList}
         selectedExamId={data.selectedExamId}
+        isBoardExam={Boolean(data.isBoardExam)}
+        isPrincipalOrSuperAdmin={canCondoneExamAttendance(ctx.role)}
         classes={data.classList}
         settings={data.settings}
         students={data.studentsList}
+        initialJobs={data.jobsList ?? []}
       />
     </div>
   );

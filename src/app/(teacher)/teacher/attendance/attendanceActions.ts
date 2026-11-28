@@ -33,6 +33,7 @@ import {
 import type { AttendanceMarkedPayload } from "@schoolmitra/domain-events";
 import { recordFirstAttendanceOnboarding } from "@/lib/northStarTelemetry";
 import { getClientRequestContext } from "@/lib/requestContext";
+import { isStudentEffectiveOnDate } from "@schoolmitra/validators";
 
 export type AttendanceStatus =
   | "PRESENT"
@@ -260,6 +261,9 @@ export async function getTeacherAttendanceRoster(
     let leaveCount = 0;
 
     const mappedStudents: WorkbenchStudent[] = rosterEntries
+      .filter((entry) =>
+        isStudentEffectiveOnDate((entry.student as any)?.effectiveFromDate, dateStr),
+      )
       .map((entry) => {
         const student = entry.student;
         const existingRecord = attendanceMap.get(student.id);
@@ -456,6 +460,25 @@ export async function saveTeacherAttendanceRoster(
     const endOfDay = new Date(new Date(dateStr).setHours(23, 59, 59, 999));
 
     const studentIds = records.map((r) => r.studentId);
+
+    // 3b. WP5 Effective-Date Guard: prevent attendance backfill before student joining date
+    if (studentIds.length > 0 && typeof (tx.query as any)?.students?.findMany === "function") {
+      const stuEffectiveRows = await tx.query.students.findMany({
+        where: and(
+          eq(students.schoolId, school.id),
+          inArray(students.id, studentIds),
+        ),
+        columns: { id: true, effectiveFromDate: true },
+      });
+      const ineffective = stuEffectiveRows.find(
+        (s: any) => !isStudentEffectiveOnDate(s.effectiveFromDate, dateStr),
+      );
+      if (ineffective) {
+        throw new Error(
+          `Cannot mark attendance for ${dateStr}: student joined on a later effective date (${ineffective.effectiveFromDate}).`,
+        );
+      }
+    }
 
     // 4. Assert DPDP consent in parallel
     await Promise.all(

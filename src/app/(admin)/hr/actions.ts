@@ -464,6 +464,7 @@ export async function createDesignation(
     const TENANT_ASSIGNABLE_ROLES = [
       "SCHOOL_ADMIN",
       "PRINCIPAL",
+      "EXAM_COORDINATOR",
       "HR_MANAGER",
       "HOD",
       "TEACHER",
@@ -717,6 +718,7 @@ export async function createStaff(input: z.infer<typeof CreateStaffSchema>) {
     const VALID_SYSTEM_ROLES = [
       "SCHOOL_ADMIN",
       "PRINCIPAL",
+      "EXAM_COORDINATOR",
       "HR_MANAGER",
       "HOD",
       "TEACHER",

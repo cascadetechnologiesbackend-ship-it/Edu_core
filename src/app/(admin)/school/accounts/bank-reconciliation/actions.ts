@@ -11,6 +11,7 @@ import {
   getBankAccountChartAccountId,
   getGatewayFeesExpenseChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 import crypto from "crypto";
 import { getCachedFinanceData, setCachedFinanceData } from "@/lib/financeCache";
 
@@ -551,20 +552,28 @@ export async function createAdjustingJournalVoucherAction(params: {
 
       if (updatedBank) finalBalance = updatedBank.currentBalance;
 
-      await tx.insert(accountLedgerTransactions).values({
+      await postSystemVoucher({
         schoolId: school.id,
-        transactionNumber: voucherNumber,
-        sourceType: "BRS_ADJUSTMENT",
+        voucherType: "JOURNAL",
+        voucherDate: entryDate,
+        narration: `BRS Adjusting Voucher: ${params.description} (Ref: ${params.refNumber || "N/A"})`,
+        sourceType: "ADJUSTMENT",
         sourceId: bank.id,
         bankAccountId: bank.id,
-        debitAccountId,
-        creditAccountId,
-        transactionType: txType,
-        amount: params.amount.toFixed(2),
-        balanceAfter: finalBalance,
-        description: `BRS Adjusting Voucher: ${params.description} (Ref: ${params.refNumber || "N/A"})`,
-        transactionDate: entryDate,
-        createdById: ctx.userId,
+        actorUserId: ctx.userId,
+        lines: [
+          {
+            accountId: debitAccountId,
+            debitAmount: params.amount.toFixed(2),
+            particulars: `BRS Adjustment (${txType})`,
+          },
+          {
+            accountId: creditAccountId,
+            creditAmount: params.amount.toFixed(2),
+            particulars: `BRS Offset (${params.refNumber || "N/A"})`,
+          },
+        ],
+        tx,
       });
 
       await logFeeAuditEvent(tx, {

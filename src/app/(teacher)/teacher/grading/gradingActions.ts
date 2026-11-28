@@ -12,6 +12,7 @@ import {
   classSubjects,
   sectionSubjectTeachers,
   exams,
+  examSchedules,
   examMarksLocks,
   markEntries,
   studentSubjectEnrollments,
@@ -33,6 +34,7 @@ import {
 } from "@/lib/teacherAuthGuards";
 import { revalidatePath } from "next/cache";
 import { formatFullName } from "@/lib/utils";
+import { isStudentEffectiveOnDate, normalizeEffectiveDateOnly } from "@schoolmitra/validators";
 import { resolveGradeRules, gradeToClassGroup } from "@/lib/gradeRuleResolver";
 import { calculateGrade } from "@/lib/gradeEngine";
 import { getClientRequestContext } from "@/lib/requestContext";
@@ -645,22 +647,39 @@ export async function getExamMarksRoster(
       ),
     });
 
-    let scopedStudents = enrolledStudents;
-    if (classSubj?.isElective && enrolledStudents.length > 0) {
+    const scheduleRow =
+      typeof (tx.query as any)?.examSchedules?.findFirst === "function"
+        ? await tx.query.examSchedules.findFirst({
+            where: and(
+              eq(examSchedules.schoolId, school.id),
+              eq(examSchedules.examId, examId),
+              eq(examSchedules.classId, classId),
+              eq(examSchedules.subjectId, subjectId),
+            ),
+            columns: { examDate: true },
+          })
+        : null;
+    const targetExamDateIso =
+      scheduleRow?.examDate ?? normalizeEffectiveDateOnly(exam?.startDate);
+
+    let scopedStudents = enrolledStudents.filter((st: any) =>
+      isStudentEffectiveOnDate(st.effectiveFromDate, targetExamDateIso),
+    );
+    if (classSubj?.isElective && scopedStudents.length > 0) {
       const electiveEnrollments = await tx.query.studentSubjectEnrollments.findMany({
         where: and(
           eq(studentSubjectEnrollments.schoolId, school.id),
           eq(studentSubjectEnrollments.classSubjectId, classSubj.id),
           inArray(
             studentSubjectEnrollments.studentId,
-            enrolledStudents.map((s: any) => s.id)
+            scopedStudents.map((s: any) => s.id)
           ),
           eq(studentSubjectEnrollments.enrollmentStatus, "ACTIVE"),
           eq(studentSubjectEnrollments.isElectiveTaken, true)
         ),
       });
       const enrolledSet = new Set(electiveEnrollments.map((e: any) => e.studentId));
-      scopedStudents = enrolledStudents.filter((s: any) => enrolledSet.has(s.id));
+      scopedStudents = scopedStudents.filter((s: any) => enrolledSet.has(s.id));
     }
 
     // 4. Query Existing Mark Entries
@@ -809,6 +828,48 @@ export async function saveExamMarks(payload: {
         423,
         "MARKS_WINDOW_LOCKED"
       );
+    }
+
+    // 3a. Enforce effectiveFromDate on marks submission
+    if (
+      payload.entries.length > 0 &&
+      typeof (tx.query as any)?.students?.findMany === "function"
+    ) {
+      const saveSchedule =
+        typeof (tx.query as any)?.examSchedules?.findFirst === "function"
+          ? await tx.query.examSchedules.findFirst({
+              where: and(
+                eq(examSchedules.schoolId, school.id),
+                eq(examSchedules.examId, payload.examId),
+                eq(examSchedules.classId, payload.classId),
+                eq(examSchedules.subjectId, payload.subjectId),
+              ),
+              columns: { examDate: true },
+            })
+          : null;
+      const targetSaveExamDate =
+        saveSchedule?.examDate ?? normalizeEffectiveDateOnly(exam?.startDate);
+      if (targetSaveExamDate) {
+        const entryStudents = await tx.query.students.findMany({
+          where: and(
+            eq(students.schoolId, school.id),
+            inArray(
+              students.id,
+              payload.entries.map((e) => e.studentId),
+            ),
+          ),
+          columns: { id: true, effectiveFromDate: true },
+        });
+        const preJoin = entryStudents.find(
+          (st: any) =>
+            !isStudentEffectiveOnDate(st.effectiveFromDate, targetSaveExamDate),
+        );
+        if (preJoin) {
+          throw new Error(
+            `STUDENT_NOT_EFFECTIVE_ON_EXAM_DATE: Student '${preJoin.id}' joined after exam date (${targetSaveExamDate}).`,
+          );
+        }
+      }
     }
 
     // 3b. Validate maxMarks & Resolve Grade Rules

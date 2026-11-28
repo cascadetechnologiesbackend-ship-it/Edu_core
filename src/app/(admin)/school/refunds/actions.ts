@@ -17,6 +17,7 @@ import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { logFeeAuditEvent } from "@/lib/auditLogger";
 import { decryptData } from "@/lib/encryption";
 import crypto from "crypto";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 import {
   assertAcademicYearNotLocked,
   getBankAccountChartAccountId,
@@ -450,21 +451,30 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
         ? await getBankAccountChartAccountId(school.id, resolvedBankId, tx)
         : await getCashMainChartAccountId(school.id, tx);
 
-      const txNumber = `RFD-TX-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-      await tx.insert(accountLedgerTransactions).values({
+      const postedRefund = await postSystemVoucher({
         schoolId: school.id,
-        transactionNumber: txNumber,
-        sourceType: "FEE_COLLECTION",
+        voucherType: "PAYMENT",
+        voucherDate: now,
+        narration: `Fee Refund Payout for Receipt #${payment.receiptNumber} - ${refund.reason}`,
+        partyType: "STUDENT",
+        partyId: payment.studentId,
+        sourceType: "REFUND",
         sourceId: refund.id,
         bankAccountId: resolvedBankId,
-        debitAccountId,
-        creditAccountId,
-        transactionType: "DEBIT",
-        amount: refundAmountNum.toFixed(2),
-        balanceAfter: bankBalanceAfter,
-        description: `Fee Refund Payout for Receipt #${payment.receiptNumber} - ${refund.reason}`,
-        transactionDate: now,
-        createdById: ctx.userId,
+        actorUserId: ctx.userId,
+        lines: [
+          {
+            accountId: debitAccountId,
+            debitAmount: refundAmountNum.toFixed(2),
+            particulars: `Refund Receivable Restore #${payment.receiptNumber}`,
+          },
+          {
+            accountId: creditAccountId,
+            creditAmount: refundAmountNum.toFixed(2),
+            particulars: `Refund Payout #${payment.receiptNumber}`,
+          },
+        ],
+        tx,
       });
 
       // 5. Immutable audit log
@@ -480,7 +490,7 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
           feePaymentId: payment.id,
           receiptNumber: payment.receiptNumber,
           feeInvoiceId: invoice.id,
-          reversalLedgerTx: txNumber,
+          reversalLedgerTx: postedRefund.voucher.voucherNumber,
           bankAccountId: resolvedBankId,
           refundAmount: refundAmountNum.toFixed(2),
           status: "PROCESSED",

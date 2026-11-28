@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { admissionApplications } from "@/db/schema";
-import { desc, count, eq, and } from "drizzle-orm";
+import { desc, eq, and, sql } from "drizzle-orm";
 import Link from "next/link";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { decryptData } from "@/lib/encryption";
@@ -9,7 +9,11 @@ import { assertRouteAccess } from "@/lib/routeGuards";
 import { withDataPhaseTiming } from "@/lib/serverTiming";
 import { assertQueryBudget } from "@schoolmitra/database";
 
-export default async function AdmissionsDashboard() {
+export default async function AdmissionsDashboard({
+  searchParams,
+}: {
+  searchParams?: { filter?: string };
+}) {
   const ctx = await requireAuth();
   const access = assertRouteAccess(ctx.role, "/admissions", { id: ctx.userId, email: ctx.email });
   if (!access.allowed) {
@@ -17,45 +21,59 @@ export default async function AdmissionsDashboard() {
   }
 
   const school = await requireSchool(ctx);
+  const activeFilter =
+    searchParams?.filter === "mid-year" || searchParams?.filter === "dropbox-pending"
+      ? searchParams.filter
+      : "all";
 
-  const [applications, [totalResult], [rteResult]] = await withDataPhaseTiming(
+  const whereClause =
+    activeFilter === "mid-year"
+      ? and(
+          eq(admissionApplications.schoolId, school.id),
+          eq(admissionApplications.isMidYear, true),
+        )
+      : activeFilter === "dropbox-pending"
+        ? and(
+            eq(admissionApplications.schoolId, school.id),
+            eq(admissionApplications.isMidYear, true),
+            eq(
+              admissionApplications.sdmsDropboxStatus,
+              "PENDING_PREVIOUS_SCHOOL_RELEASE",
+            ),
+          )
+        : eq(admissionApplications.schoolId, school.id);
+
+  const [applications, [statsResult]] = await withDataPhaseTiming(
     "/admissions",
     () =>
       assertQueryBudget(
         async () => {
           const applicationsPromise = db.query.admissionApplications.findMany({
-            where: eq(admissionApplications.schoolId, school.id),
+            where: whereClause,
             orderBy: [desc(admissionApplications.createdAt)],
             limit: 50,
           });
 
-          const totalPromise = db
-            .select({ value: count() })
+          const statsPromise = db
+            .select({
+              total: sql<number>`COUNT(*)::int`,
+              rte: sql<number>`COUNT(*) FILTER (WHERE ${admissionApplications.isRteApplicant} = true)::int`,
+              midYear: sql<number>`COUNT(*) FILTER (WHERE ${admissionApplications.isMidYear} = true)::int`,
+              dropboxPending: sql<number>`COUNT(*) FILTER (WHERE ${admissionApplications.isMidYear} = true AND ${admissionApplications.sdmsDropboxStatus} = 'PENDING_PREVIOUS_SCHOOL_RELEASE')::int`,
+            })
             .from(admissionApplications)
             .where(eq(admissionApplications.schoolId, school.id));
 
-          const rtePromise = db
-            .select({ value: count() })
-            .from(admissionApplications)
-            .where(
-              and(
-                eq(admissionApplications.schoolId, school.id),
-                eq(admissionApplications.isRteApplicant, true)
-              )
-            );
-
-          return Promise.all([
-            applicationsPromise,
-            totalPromise,
-            rtePromise,
-          ]);
+          return Promise.all([applicationsPromise, statsPromise]);
         },
         { maxQueries: 5, label: "Admissions Dashboard" },
       ),
   );
 
-  const totalApps = totalResult?.value ?? 0;
-  const rteApps = rteResult?.value ?? 0;
+  const totalApps = statsResult?.total ?? 0;
+  const rteApps = statsResult?.rte ?? 0;
+  const midYearApps = statsResult?.midYear ?? 0;
+  const dropboxPendingApps = statsResult?.dropboxPending ?? 0;
   const rtePercentage =
     totalApps > 0 ? Math.round((rteApps / totalApps) * 100) : 0;
 
@@ -70,10 +88,59 @@ export default async function AdmissionsDashboard() {
             Manage student applications and enrolments.
           </p>
         </div>
-        <Link href="/admissions/new" className="w-full sm:w-auto">
-          <button className="w-full sm:w-auto min-h-[44px] bg-[#007AFF] dark:bg-[#0A84FF] hover:bg-[#0068DB] dark:hover:bg-[#0071E3] text-white font-semibold py-2.5 px-5 rounded-xl shadow-sm transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer">
-            + New Admission
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <Link href="/admissions/waitlist" prefetch={false} className="w-full sm:w-auto">
+            <button className="w-full sm:w-auto min-h-[44px] bg-card hover:bg-muted/60 text-foreground font-semibold py-2.5 px-4 rounded-xl border border-border/60 shadow-xs transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer">
+              Manage Waitlist
+            </button>
+          </Link>
+          <Link href="/admissions/mid-year/new" prefetch={false} className="w-full sm:w-auto">
+            <button className="w-full sm:w-auto min-h-[44px] bg-card hover:bg-muted/60 text-foreground font-semibold py-2.5 px-4 rounded-xl border border-border/60 shadow-xs transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer">
+              + Mid-Year Transfer
+            </button>
+          </Link>
+          <Link href="/admissions/new" className="w-full sm:w-auto">
+            <button className="w-full sm:w-auto min-h-[44px] bg-[#007AFF] dark:bg-[#0A84FF] hover:bg-[#0068DB] dark:hover:bg-[#0071E3] text-white font-semibold py-2.5 px-5 rounded-xl shadow-sm transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer">
+              + New Admission
+            </button>
+          </Link>
+        </div>
+      </div>
+
+      {/* Quick Filters */}
+      <div className="flex flex-wrap items-center gap-2" role="navigation" aria-label="Application Filters">
+        <Link
+          href="/admissions"
+          prefetch={false}
+          className={`min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+            activeFilter === "all"
+              ? "bg-[#007AFF] text-white border-[#007AFF]"
+              : "bg-card text-foreground border-border/60 hover:bg-muted/60"
+          }`}
+        >
+          All Applications ({totalApps})
+        </Link>
+        <Link
+          href="/admissions?filter=mid-year"
+          prefetch={false}
+          className={`min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+            activeFilter === "mid-year"
+              ? "bg-[#007AFF] text-white border-[#007AFF]"
+              : "bg-card text-foreground border-border/60 hover:bg-muted/60"
+          }`}
+        >
+          Mid-year ({midYearApps})
+        </Link>
+        <Link
+          href="/admissions?filter=dropbox-pending"
+          prefetch={false}
+          className={`min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+            activeFilter === "dropbox-pending"
+              ? "bg-amber-600 text-white border-amber-600"
+              : "bg-card text-foreground border-border/60 hover:bg-muted/60"
+          }`}
+        >
+          SDMS Dropbox Pending ({dropboxPendingApps})
         </Link>
       </div>
 
@@ -140,12 +207,20 @@ export default async function AdmissionsDashboard() {
                     className="hover:bg-muted/30 transition-colors"
                   >
                     <td className="px-6 py-4 font-medium">
-                      <Link
-                        href={`/admissions/${app.id}`}
-                        className="text-[#007AFF] dark:text-[#0A84FF] hover:underline font-semibold font-mono"
-                      >
-                        {app.applicationNumber}
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href={`/admissions/${app.id}`}
+                          prefetch={false}
+                          className="text-[#007AFF] dark:text-[#0A84FF] hover:underline font-semibold font-mono"
+                        >
+                          {app.applicationNumber}
+                        </Link>
+                        {app.isMidYear && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25">
+                            Mid-Year
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-6 py-4 text-foreground font-medium">
                       {decryptData(app.applicantNameEncrypted)}
@@ -160,9 +235,32 @@ export default async function AdmissionsDashboard() {
                       {app.createdAt?.toLocaleDateString()}
                     </td>
                     <td className="px-6 py-4">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border border-yellow-500/25">
-                        {app.status}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border border-yellow-500/25">
+                          {app.status}
+                        </span>
+                        {app.isMidYear && (
+                          <Link
+                            href={`/admissions/${app.id}/tc-verification`}
+                            prefetch={false}
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                              app.previousTcVerificationMethod !== "UNVERIFIED"
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
+                                : "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/25 hover:underline"
+                            }`}
+                          >
+                            {app.previousTcVerificationMethod !== "UNVERIFIED"
+                              ? "TC Verified"
+                              : "Verify TC"}
+                          </Link>
+                        )}
+                        {app.sdmsDropboxStatus ===
+                          "PENDING_PREVIOUS_SCHOOL_RELEASE" && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25">
+                            Dropbox Pending
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -201,16 +299,38 @@ export default async function AdmissionsDashboard() {
                   <span className="px-2 py-0.5 rounded-md bg-muted text-foreground font-medium">
                     Grade: {app.gradeAppliedFor.replace("_", " ")}
                   </span>
+                  {app.isMidYear && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25">
+                      Mid-Year
+                    </span>
+                  )}
+                  {app.sdmsDropboxStatus === "PENDING_PREVIOUS_SCHOOL_RELEASE" && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25">
+                      Dropbox Pending
+                    </span>
+                  )}
                   <span>Contact: {decryptData(app.primaryContactMobileEncrypted)}</span>
                   <span>{app.createdAt?.toLocaleDateString()}</span>
                 </div>
 
-                <Link
-                  href={`/admissions/${app.id}`}
-                  className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#007AFF] dark:bg-[#0A84FF] hover:bg-[#0068DB] dark:hover:bg-[#0071E3] text-white font-semibold text-xs transition-all active:scale-95 shadow-sm mt-1"
-                >
-                  Review Application →
-                </Link>
+                <div className="flex gap-2 mt-1">
+                  <Link
+                    href={`/admissions/${app.id}`}
+                    prefetch={false}
+                    className="flex-1 min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#007AFF] dark:bg-[#0A84FF] hover:bg-[#0068DB] dark:hover:bg-[#0071E3] text-white font-semibold text-xs transition-all active:scale-95 shadow-sm"
+                  >
+                    Review Application →
+                  </Link>
+                  {app.isMidYear && (
+                    <Link
+                      href={`/admissions/${app.id}/tc-verification`}
+                      prefetch={false}
+                      className="min-h-[44px] px-3 flex items-center justify-center rounded-xl border border-border/60 bg-card text-foreground font-semibold text-xs"
+                    >
+                      Verify TC
+                    </Link>
+                  )}
+                </div>
               </div>
             ))
           )}

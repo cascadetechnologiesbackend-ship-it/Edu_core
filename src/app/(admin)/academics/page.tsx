@@ -10,8 +10,9 @@ import {
   users,
   timetableSubstitutions,
   schools,
+  rooms,
 } from "@/db/schema";
-import { eq, and, count, isNull } from "drizzle-orm";
+import { eq, and, count, isNull, asc } from "drizzle-orm";
 import { getActiveAcademicYear } from "./actions/auth-helper";
 import { getCanonicalTeachingStaff } from "../hr/teachingStaff";
 import AmsHubClient from "./components/AmsHubClient";
@@ -113,11 +114,29 @@ export default async function AcademicsPage() {
                 )
                 .catch(() => [{ c: 0 }]);
 
+              const roomsList = await tx.query.rooms.findMany({
+                where: and(
+                  eq(rooms.schoolId, schoolId),
+                  eq(rooms.isActive, true),
+                  isNull(rooms.deletedAt),
+                ),
+                columns: {
+                  id: true,
+                  code: true,
+                  name: true,
+                  roomType: true,
+                  capacity: true,
+                  isExamUsable: true,
+                },
+                orderBy: [asc(rooms.building), asc(rooms.floor), asc(rooms.code)],
+              });
+
               return {
                 classroomsList,
                 subjectsList,
                 mappingsList,
                 pendingSubsResult,
+                roomsList,
               };
             })
           : {
@@ -125,6 +144,7 @@ export default async function AcademicsPage() {
               subjectsList: [],
               mappingsList: [],
               pendingSubsResult: [{ c: 0 }],
+              roomsList: [],
             };
 
         return {
@@ -133,7 +153,7 @@ export default async function AcademicsPage() {
           ...tenantData,
         };
       },
-      { maxQueries: 12, label: "Academics Hub" }
+      { maxQueries: 14, label: "Academics Hub" }
     );
   });
 
@@ -153,6 +173,7 @@ export default async function AcademicsPage() {
         subjects={data.subjectsList as any}
         mappings={filteredMappings as any}
         teachers={data.teachersList as any}
+        rooms={data.roomsList as any}
         pendingSubstitutionsCount={Number(data.pendingSubsResult[0]?.c ?? 0)}
         role={role}
         userId={userId}

@@ -205,13 +205,13 @@ export function PrincipalDashboardClient({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <Link
               href="/school/fees"
-              className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted font-medium text-foreground transition"
+              className="inline-flex items-center min-h-[38px] px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted font-medium text-foreground transition"
             >
               Concessions Pending: {initialApprovalQueue.pendingFeeConcessionsCount}
             </Link>
             <Link
               href="/school/due-fees"
-              className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted font-medium text-foreground transition"
+              className="inline-flex items-center min-h-[38px] px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted font-medium text-foreground transition"
             >
               Refunds Pending: {initialApprovalQueue.pendingFeeRefundsCount} (
               {formatInr(initialApprovalQueue.pendingFeeRefundsAmount)})
@@ -249,7 +249,7 @@ export function PrincipalDashboardClient({
                 </h3>
                 <Link
                   href="/exams"
-                  className="text-xs font-medium text-semantic-interactive hover:underline"
+                  className="inline-flex items-center min-h-[38px] text-xs font-medium text-semantic-interactive hover:underline"
                 >
                   Open Exam Console
                 </Link>
@@ -277,7 +277,7 @@ export function PrincipalDashboardClient({
                             type="button"
                             disabled={isPending}
                             onClick={() => handleApproveMark(item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-semantic-interactive text-semantic-interactive-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                            className="inline-flex items-center min-h-[38px] gap-1 px-2.5 py-1.5 rounded-lg bg-semantic-interactive text-semantic-interactive-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" /> Approve
                           </button>
@@ -288,7 +288,7 @@ export function PrincipalDashboardClient({
                               setReturningMarkId(returningMarkId === item.id ? null : item.id);
                               setMarkReturnReason("");
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-background text-foreground text-xs font-medium hover:bg-muted disabled:opacity-50"
+                            className="inline-flex items-center min-h-[38px] gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-background text-foreground text-xs font-medium hover:bg-muted disabled:opacity-50"
                           >
                             <RotateCcw className="w-3.5 h-3.5" /> Return
                           </button>
@@ -328,7 +328,7 @@ export function PrincipalDashboardClient({
                 </h3>
                 <Link
                   href="/hr"
-                  className="text-xs font-medium text-semantic-interactive hover:underline"
+                  className="inline-flex items-center min-h-[38px] text-xs font-medium text-semantic-interactive hover:underline"
                 >
                   Staff HR
                 </Link>
@@ -359,7 +359,7 @@ export function PrincipalDashboardClient({
                               type="button"
                               disabled={isPending}
                               onClick={() => handleStaffLeaveDecision(lr.id, "APPROVE")}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-semantic-money-in text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                              className="inline-flex items-center min-h-[38px] gap-1 px-2.5 py-1.5 rounded-lg bg-semantic-money-in text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50"
                             >
                               Approve
                             </button>
@@ -370,7 +370,7 @@ export function PrincipalDashboardClient({
                                 setRejectingLeaveKey(rejectingLeaveKey === key ? null : key);
                                 setLeaveRejectReason("");
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-background text-semantic-money-owed-foreground text-xs font-medium hover:bg-muted disabled:opacity-50"
+                              className="inline-flex items-center min-h-[38px] gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-background text-semantic-money-owed-foreground text-xs font-medium hover:bg-muted disabled:opacity-50"
                             >
                               <XCircle className="w-3.5 h-3.5" /> Reject
                             </button>
@@ -423,7 +423,7 @@ export function PrincipalDashboardClient({
                               type="button"
                               disabled={isPending}
                               onClick={() => handleStudentLeaveDecision(sl.id, "APPROVE")}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-semantic-money-in text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                              className="inline-flex items-center min-h-[38px] gap-1 px-2.5 py-1.5 rounded-lg bg-semantic-money-in text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50"
                             >
                               Approve
                             </button>
@@ -434,7 +434,7 @@ export function PrincipalDashboardClient({
                                 setRejectingLeaveKey(rejectingLeaveKey === key ? null : key);
                                 setLeaveRejectReason("");
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-background text-semantic-money-owed-foreground text-xs font-medium hover:bg-muted disabled:opacity-50"
+                              className="inline-flex items-center min-h-[38px] gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-background text-semantic-money-owed-foreground text-xs font-medium hover:bg-muted disabled:opacity-50"
                             >
                               <XCircle className="w-3.5 h-3.5" /> Reject
                             </button>
@@ -482,7 +482,7 @@ export function PrincipalDashboardClient({
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <Award className="w-4 h-4 text-semantic-exam" /> Exam Progress &amp; Lock Status
             </h3>
-            <Link href="/exams/reports" className="text-xs font-medium text-semantic-interactive hover:underline">
+            <Link href="/exams/reports" className="inline-flex items-center min-h-[38px] text-xs font-medium text-semantic-interactive hover:underline">
               Result Reports
             </Link>
           </div>
@@ -521,7 +521,7 @@ export function PrincipalDashboardClient({
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-semantic-attention" /> Attendance Exceptions Today
             </h3>
-            <Link href="/attendance" className="text-xs font-medium text-semantic-interactive hover:underline">
+            <Link href="/attendance" className="inline-flex items-center min-h-[38px] text-xs font-medium text-semantic-interactive hover:underline">
               Attendance Register
             </Link>
           </div>
@@ -569,7 +569,7 @@ export function PrincipalDashboardClient({
             </h3>
             <Link
               href="/academics/mapping"
-              className="text-xs font-medium text-semantic-interactive hover:underline"
+              className="inline-flex items-center min-h-[38px] text-xs font-medium text-semantic-interactive hover:underline"
             >
               Assign Coverage
             </Link>
@@ -614,7 +614,7 @@ export function PrincipalDashboardClient({
             </h3>
             <Link
               href="/school/due-fees"
-              className="text-xs font-medium text-semantic-interactive hover:underline"
+              className="inline-flex items-center min-h-[38px] text-xs font-medium text-semantic-interactive hover:underline"
             >
               Due Fees Ledger
             </Link>
@@ -669,16 +669,16 @@ export function PrincipalDashboardClient({
             <span className="inline-flex items-center gap-1 text-muted-foreground font-medium">
               <FileSpreadsheet className="w-3.5 h-3.5" /> Exports &amp; Registers:
             </span>
-            <Link href="/exams/reports" className="text-semantic-interactive hover:underline">
+            <Link href="/exams/reports" className="inline-flex items-center min-h-[38px] text-semantic-interactive hover:underline">
               Marksheets &amp; Results
             </Link>
-            <Link href="/attendance" className="text-semantic-interactive hover:underline">
+            <Link href="/attendance" className="inline-flex items-center min-h-[38px] text-semantic-interactive hover:underline">
               Daily Attendance
             </Link>
-            <Link href="/school/due-fees" className="text-semantic-interactive hover:underline">
+            <Link href="/school/due-fees" className="inline-flex items-center min-h-[38px] text-semantic-interactive hover:underline">
               Dues Aging
             </Link>
-            <Link href="/academics/mapping" className="text-semantic-interactive hover:underline">
+            <Link href="/academics/mapping" className="inline-flex items-center min-h-[38px] text-semantic-interactive hover:underline">
               Workload &amp; Coverage
             </Link>
           </div>
@@ -692,7 +692,7 @@ export function PrincipalDashboardClient({
             </h3>
             <Link
               href="/academics/curriculum"
-              className="text-xs font-medium text-semantic-interactive hover:underline"
+              className="inline-flex items-center min-h-[38px] text-xs font-medium text-semantic-interactive hover:underline"
             >
               Curriculum Overview
             </Link>

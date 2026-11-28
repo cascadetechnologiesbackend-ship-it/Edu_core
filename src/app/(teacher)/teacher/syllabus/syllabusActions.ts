@@ -15,6 +15,38 @@ import {
 } from "@/db/schema";
 import { eq, and, asc, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { upsertIbUnitPlanner } from "@schoolmitra/backend/lib/ibIgcseService";
+import { upsertIbUnitPlannerSchema } from "@schoolmitra/validators";
+
+export async function saveIbUnitPlannerAction(input: {
+  id?: string;
+  classId: string;
+  subjectId: string;
+  statementOfInquiry: string;
+  keyConcepts: string[];
+  relatedConcepts?: string | null;
+  globalContext?: string | null;
+  atlSkills: string[];
+  learningOutcomes?: string | null;
+  resources?: string | null;
+  status: "DRAFT" | "COLLABORATED" | "REFLECTED";
+}) {
+  const ctx = await requireAuth([
+    "SUPER_ADMIN",
+    "SCHOOL_ADMIN",
+    "PRINCIPAL",
+    "TEACHER",
+  ] as const);
+  const school = await requireSchool(ctx);
+  const parsed = upsertIbUnitPlannerSchema.parse(input);
+  const saved = await upsertIbUnitPlanner(school.id, parsed, {
+    userId: ctx.userId,
+    email: ctx.email || "teacher@schoolmitra.internal",
+    role: ctx.role,
+  });
+  revalidatePath("/teacher/syllabus");
+  return saved;
+}
 
 export interface SyllabusTopicItem {
   id: string;

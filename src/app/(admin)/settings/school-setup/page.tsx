@@ -151,7 +151,7 @@ export default function SchoolSetupPage() {
           principalName: formData.principalName,
           establishedYear: Number(formData.establishedYear),
           board: formData.board as any,
-          udiseCode: formData.udiseCode,
+          udiseCode: formData.udiseCode.trim() || null,
           website: formData.website || null,
           motto: formData.motto || null,
           about: formData.about || null,
@@ -1051,16 +1051,15 @@ export default function SchoolSetupPage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">
-                    UDISE+ Code *
+                    UDISE+ Code (11 Digits)
                   </label>
                   <input
                     type="text"
                     name="udiseCode"
-                    required
                     maxLength={11}
                     value={formData.udiseCode}
                     onChange={handleInputChange}
-                    placeholder="11-digit national UDISE code"
+                    placeholder="Optional 11-digit national UDISE code"
                     className="w-full px-3.5 py-2 text-sm font-mono rounded-xl border border-border/40 bg-white dark:bg-muted/60 text-foreground focus:ring-2 focus:ring-[#007AFF] dark:focus:ring-[#0A84FF]"
                   />
                 </div>

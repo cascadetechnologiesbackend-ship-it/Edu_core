@@ -55,6 +55,7 @@ type Section = {
   name: string;
   capacity: number;
   classTeacherId: string | null;
+  roomId?: string | null | undefined;
   roomNumber: string | null;
   classTeacher?: {
     id: string;
@@ -62,6 +63,15 @@ type Section = {
     name?: string;
     displayName?: string;
   } | null;
+};
+
+type RoomOption = {
+  id: string;
+  code: string;
+  name: string;
+  roomType: string;
+  capacity: number;
+  isExamUsable?: boolean | undefined;
 };
 
 type ClassSubject = {
@@ -148,6 +158,7 @@ export default function ClassHubClient({
   bellPeriods,
   allSubjects,
   allTeachers,
+  rooms = [],
   teachersError,
   diagnostics,
   initialTimetable,
@@ -185,6 +196,7 @@ export default function ClassHubClient({
     employeeCode?: string;
     designationName?: string;
   }>;
+  rooms?: RoomOption[] | undefined;
   teachersError?: string | null;
   diagnostics?: {
     activeStaffCount: number;
@@ -248,6 +260,7 @@ export default function ClassHubClient({
   const [sectionName, setSectionName] = useState("");
   const [sectionCapacity, setSectionCapacity] = useState(40);
   const [sectionTeacherId, setSectionTeacherId] = useState("");
+  const [sectionRoomId, setSectionRoomId] = useState("");
   const [sectionRoom, setSectionRoom] = useState("");
 
   // Edit Section Modal State (S15-F01)
@@ -257,17 +270,26 @@ export default function ClassHubClient({
     name: string;
     capacity: number;
     classTeacherId: string;
+    roomId: string;
     roomNumber: string;
   } | null>(null);
   const [assignmentConflict, setAssignmentConflict] = useState<any | null>(null);
 
   const handleOpenEditSection = (sec: any) => {
+    const matchedRoom =
+      rooms.find((r) => r.id === sec.roomId) ||
+      rooms.find(
+        (r) =>
+          sec.roomNumber &&
+          r.code.toUpperCase() === sec.roomNumber.trim().toUpperCase(),
+      );
     setEditingSection({
       id: sec.id,
       name: sec.name,
       capacity: sec.capacity || 40,
       classTeacherId: sec.classTeacherId || sec.classTeacher?.id || "",
-      roomNumber: sec.roomNumber || "",
+      roomId: matchedRoom?.id || sec.roomId || "",
+      roomNumber: matchedRoom?.code || sec.roomNumber || "",
     });
     setAssignmentConflict(null);
     setShowEditSectionModal(true);
@@ -285,6 +307,7 @@ export default function ClassHubClient({
           name: editingSection.name.trim(),
           capacity: Number(editingSection.capacity) || 40,
           classTeacherId: editingSection.classTeacherId || null,
+          roomId: editingSection.roomId || null,
           roomNumber: editingSection.roomNumber?.trim() || null,
           forceTransfer,
         });
@@ -543,11 +566,14 @@ export default function ClassHubClient({
           name: sectionName,
           capacity: sectionCapacity,
           classTeacherId: sectionTeacherId || null,
+          roomId: sectionRoomId || null,
           roomNumber: sectionRoom || null,
         });
         toast.success(`Section ${sectionName} created`);
         setShowSectionModal(false);
         setSectionName("");
+        setSectionRoomId("");
+        setSectionRoom("");
         router.refresh();
       } catch (err: any) {
         setErrorMsg(err?.message || "Failed to create section");
@@ -1275,6 +1301,7 @@ export default function ClassHubClient({
             sections={cls.sections}
             classSubjects={cls.classSubjects}
             teachers={allTeachers}
+            rooms={rooms}
             bellPeriods={bellPeriods}
             timetable={initialTimetable as any}
             isAdmin={isAdmin}
@@ -1673,7 +1700,20 @@ export default function ClassHubClient({
                         )}
                       </div>
                       <div>
-                        <strong>Room Number:</strong> {sec.roomNumber || "Not set"}
+                        <strong>Room:</strong>{" "}
+                        {(() => {
+                          const matched =
+                            rooms.find((r) => r.id === sec.roomId) ||
+                            rooms.find(
+                              (r) =>
+                                sec.roomNumber &&
+                                r.code.toUpperCase() === sec.roomNumber.trim().toUpperCase(),
+                            );
+                          if (matched) {
+                            return `${matched.code} — ${matched.name} (Cap: ${matched.capacity})`;
+                          }
+                          return sec.roomNumber || "Not set";
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -1789,16 +1829,30 @@ export default function ClassHubClient({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-400 uppercase mb-1">
-              Room Number
+            <label
+              htmlFor="add-section-room-select"
+              className="block text-xs font-bold text-gray-400 uppercase mb-1"
+            >
+              Room / कमरा
             </label>
-            <input
-              type="text"
-              value={sectionRoom}
-              onChange={(e) => setSectionRoom(e.target.value)}
-              placeholder="e.g. 101"
+            <select
+              id="add-section-room-select"
+              value={sectionRoomId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                const matched = rooms.find((r) => r.id === nextId);
+                setSectionRoomId(nextId);
+                setSectionRoom(matched ? matched.code : "");
+              }}
               className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
-            />
+            >
+              <option value="">Unassigned / आवंटित नहीं</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.code} — {r.name} ({r.roomType}, Cap: {r.capacity})
+                </option>
+              ))}
+            </select>
           </div>
         </form>
       </AppModal>
@@ -1943,21 +1997,38 @@ export default function ClassHubClient({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-400 uppercase mb-1">
-                Room Number
+              <label
+                htmlFor="edit-section-room-select"
+                className="block text-xs font-bold text-gray-400 uppercase mb-1"
+              >
+                Room / कमरा
               </label>
-              <input
-                type="text"
-                value={editingSection.roomNumber}
-                onChange={(e) =>
+              <select
+                id="edit-section-room-select"
+                value={editingSection.roomId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  const matched = rooms.find((r) => r.id === nextId);
                   setEditingSection({
                     ...editingSection,
-                    roomNumber: e.target.value,
-                  })
-                }
-                placeholder="e.g. 101"
+                    roomId: nextId,
+                    roomNumber: matched ? matched.code : "",
+                  });
+                }}
                 className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
-              />
+              >
+                <option value="">Unassigned / आवंटित नहीं</option>
+                {!editingSection.roomId && editingSection.roomNumber && (
+                  <option value="" disabled>
+                    Legacy: {editingSection.roomNumber}
+                  </option>
+                )}
+                {rooms.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.code} — {r.name} ({r.roomType}, Cap: {r.capacity})
+                  </option>
+                ))}
+              </select>
             </div>
           </form>
         )}

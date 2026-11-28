@@ -11,6 +11,7 @@ import {
   getBankAccountChartAccountId,
   getOpeningBalanceEquityChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 
 export async function createBankAccount(formData: FormData) {
   // bank_accounts_manage: SUPER_ADMIN, SCHOOL_ADMIN (ACCOUNTANT receives 403 / auth error)
@@ -62,19 +63,28 @@ export async function createBankAccount(formData: FormData) {
       const debitAccountId = await getBankAccountChartAccountId(school.id, created.id, tx);
       const creditAccountId = await getOpeningBalanceEquityChartAccountId(school.id, tx);
 
-      await tx.insert(accountLedgerTransactions).values({
+      await postSystemVoucher({
         schoolId: school.id,
-        transactionNumber: `OB-${Date.now().toString().slice(-6)}`,
-        sourceType: "OPENING_BALANCE",
+        voucherType: "JOURNAL",
+        voucherDate: new Date(),
+        narration: `Opening balance configured for ${bankName} (${accountNumber})`,
+        sourceType: "ADJUSTMENT",
         sourceId: created.id,
         bankAccountId: created.id,
-        debitAccountId,
-        creditAccountId,
-        transactionType: "CREDIT",
-        amount: parsedOpening.toFixed(2),
-        balanceAfter: parsedOpening.toFixed(2),
-        description: `Opening balance configured for ${bankName} (${accountNumber})`,
-        createdById: ctx.userId,
+        actorUserId: ctx.userId,
+        lines: [
+          {
+            accountId: debitAccountId,
+            debitAmount: parsedOpening.toFixed(2),
+            particulars: `Opening Balance ${bankName}`,
+          },
+          {
+            accountId: creditAccountId,
+            creditAmount: parsedOpening.toFixed(2),
+            particulars: "Opening Balance Equity",
+          },
+        ],
+        tx,
       });
     }
 

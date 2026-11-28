@@ -9,12 +9,15 @@ import {
   examSchedules,
   examAdmitCardSettings,
   examAdmitCardHolds,
+  examRoomAllocations,
+  examSeatings,
   feeInvoices,
   auditLogs,
 } from "@/db/schema";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, inArray, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { decryptData } from "@/lib/encryption";
+import { evaluateHallTicketEligibility } from "@/lib/hallTicketEligibility";
 import { getClientRequestContext } from "@/lib/requestContext";
 import Link from "next/link";
 import { FileCheck2 } from "lucide-react";
@@ -227,13 +230,55 @@ export default async function ParentPortalAdmitCardsPage({
       });
 
       // Holds
-      const hold = await db.query.examAdmitCardHolds.findFirst({
-        where: and(
-          eq(examAdmitCardHolds.schoolId, st.schoolId),
-          eq(examAdmitCardHolds.examId, ex.id),
-          eq(examAdmitCardHolds.studentId, st.id),
-        ),
-      });
+      const [activeHolds, eligibility, publishedAllocs, studentSeats] =
+        await Promise.all([
+          db.query.examAdmitCardHolds.findMany({
+            where: and(
+              eq(examAdmitCardHolds.schoolId, st.schoolId),
+              eq(examAdmitCardHolds.examId, ex.id),
+              eq(examAdmitCardHolds.studentId, st.id),
+              isNull(examAdmitCardHolds.releasedAt),
+            ),
+          }),
+          evaluateHallTicketEligibility(st.schoolId, st.id, ex.id, {
+            persistHolds: false,
+          }).catch(() => null),
+          db.query.examRoomAllocations.findMany({
+            where: and(
+              eq(examRoomAllocations.schoolId, st.schoolId),
+              eq(examRoomAllocations.examId, ex.id),
+              eq(examRoomAllocations.isCurrent, true),
+              eq(examRoomAllocations.status, "PUBLISHED"),
+            ),
+            columns: { scheduleId: true, roomId: true },
+          }),
+          db.query.examSeatings.findMany({
+            where: and(
+              eq(examSeatings.schoolId, st.schoolId),
+              eq(examSeatings.examId, ex.id),
+              eq(examSeatings.studentId, st.id),
+              eq(examSeatings.isCurrent, true),
+            ),
+            with: { room: true },
+          }),
+        ]);
+      const hold = activeHolds[0] ?? null;
+      const publishedKeys = new Set(
+        publishedAllocs.map((a) => `${a.scheduleId}:${a.roomId}`),
+      );
+      const seatBySchedule = new Map<
+        string,
+        { roomCode: string; seatNumber: string; hallTicketNumber: string }
+      >();
+      for (const s of studentSeats) {
+        if (!publishedKeys.has(`${s.scheduleId}:${s.roomId}`)) continue;
+        seatBySchedule.set(s.scheduleId, {
+          roomCode: s.room?.code || "Room",
+          seatNumber: s.seatNumber,
+          hallTicketNumber: s.hallTicketNumber,
+        });
+      }
+      const hasPublishedSeating = seatBySchedule.size > 0;
 
       // Schedules for student's class
       let schedulesList: StudentAdmitCardData["schedules"] = [];
@@ -250,15 +295,29 @@ export default async function ParentPortalAdmitCardsPage({
           orderBy: (t, { asc }) => [asc(t.examDate), asc(t.startTime)],
         });
 
-        schedulesList = rawSchedules.map((sc) => ({
-          subjectName: sc.subject?.name || "Subject",
-          subjectCode: sc.subject?.code || "",
-          date: sc.examDate,
-          startTime: sc.startTime,
-          endTime: sc.durationMinutes ? `${Math.floor(sc.durationMinutes / 60)}h ${sc.durationMinutes % 60}m` : "",
-          room: sc.roomNumber,
-        }));
+        schedulesList = rawSchedules.map((sc) => {
+          const seat = seatBySchedule.get(sc.id);
+          return {
+            subjectName: sc.subject?.name || "Subject",
+            subjectCode: sc.subject?.code || "",
+            date: sc.examDate,
+            startTime: sc.startTime,
+            endTime: sc.durationMinutes
+              ? `${Math.floor(sc.durationMinutes / 60)}h ${sc.durationMinutes % 60}m`
+              : "",
+            room: seat?.roomCode || sc.roomNumber,
+            seatNumber: seat?.seatNumber ?? null,
+            hallTicketNumber: seat?.hallTicketNumber ?? null,
+          };
+        });
       }
+
+      const effectiveBlocked = eligibility
+        ? !eligibility.eligible
+        : Boolean(hold);
+      const effectiveHoldReason = eligibility
+        ? eligibility.blockedReasons.join("; ") || hold?.reason || null
+        : hold?.reason || null;
 
       cards.push({
         student: {
@@ -291,9 +350,13 @@ export default async function ParentPortalAdmitCardsPage({
               reportingTime: settings.reportingTime,
             }
           : null,
-        isHeld: !!hold,
-        holdReason: hold?.reason || null,
+        isHeld: effectiveBlocked,
+        holdReason: effectiveHoldReason,
         dueAmount,
+        attendancePercentage: eligibility?.attendancePercentage ?? null,
+        watermarkTexts: eligibility?.watermarkTexts ?? [],
+        hasPublishedSeating,
+        pdfDownloadUrl: `/api/admit-cards/${st.id}/${ex.id}/pdf`,
         schedules: schedulesList,
       });
     }

@@ -50,6 +50,10 @@ export interface StudentAdmitCardData {
   isHeld: boolean;
   holdReason: string | null;
   dueAmount: number;
+  attendancePercentage?: number | null;
+  watermarkTexts?: string[];
+  hasPublishedSeating?: boolean;
+  pdfDownloadUrl?: string;
   schedules: Array<{
     subjectName: string;
     subjectCode: string;
@@ -57,6 +61,8 @@ export interface StudentAdmitCardData {
     startTime: string;
     endTime: string;
     room: string | null;
+    seatNumber?: string | null;
+    hallTicketNumber?: string | null;
   }>;
 }
 
@@ -229,6 +235,21 @@ export function PortalAdmitCardView({
                   <Printer className="w-4 h-4" />
                   <span>View &amp; Print Hall Ticket</span>
                 </button>
+                {isDownloadable && card.hasPublishedSeating && card.pdfDownloadUrl ? (
+                  <a
+                    href={card.pdfDownloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition shadow-md bg-emerald-600 hover:bg-emerald-500 text-white"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download PDF</span>
+                  </a>
+                ) : isDownloadable && !card.hasPublishedSeating ? (
+                  <span className="text-[11px] text-amber-300 font-medium px-2">
+                    Seating Not Published Yet
+                  </span>
+                ) : null}
               </div>
             </div>
           );
@@ -371,6 +392,7 @@ export function PortalAdmitCardView({
                             </td>
                             <td className="py-2 px-3 text-slate-400 print:text-black">
                               {sc.room || "Assigned Hall"}
+                              {sc.seatNumber ? ` (${sc.seatNumber})` : ""}
                             </td>
                           </tr>
                         ))
