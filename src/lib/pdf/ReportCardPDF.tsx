@@ -19,14 +19,31 @@ import {
   Class9to10Template,
   type Class9to10ReportData,
 } from "./templates/Class9to10Template";
+import {
+  ParakhHpcTemplate,
+  type ParakhHpcData,
+} from "./templates/ParakhHpcTemplate";
+
+export type ReportCardTemplateKey =
+  | "CBSE_9PT_COSCHOLASTIC"
+  | "ICSE_PERCENTAGE_PROJECT"
+  | "STATE_MARKS_DIVISION"
+  | "IGCSE_GRADES_COURSEWORK"
+  | "IB_CRITERION_DP"
+  | "PARAKH_HPC"
+  | "CUSTOM";
 
 export type ReportCardData =
-  | { classGroup: "NURSERY_UKG"; data: NurseryReportCardData }
-  | { classGroup: "CLASS_1_5"; data: Class1to5ReportData }
-  | { classGroup: "CLASS_6_8"; data: Class6to8ReportData }
-  | { classGroup: "CLASS_9_10"; data: Class9to10ReportData };
+  | { classGroup: "NURSERY_UKG"; templateKey?: ReportCardTemplateKey; data: NurseryReportCardData }
+  | { classGroup: "CLASS_1_5"; templateKey?: ReportCardTemplateKey; data: Class1to5ReportData }
+  | { classGroup: "CLASS_6_8"; templateKey?: ReportCardTemplateKey; data: Class6to8ReportData }
+  | { classGroup: "CLASS_9_10"; templateKey?: ReportCardTemplateKey; data: Class9to10ReportData }
+  | { templateKey: "PARAKH_HPC"; classGroup?: ClassGroup; data: ParakhHpcData };
 
 export function ReportCardPDF({ payload }: { payload: ReportCardData }) {
+  if (payload.templateKey === "PARAKH_HPC") {
+    return <ParakhHpcTemplate data={payload.data as ParakhHpcData} />;
+  }
   switch (payload.classGroup) {
     case "NURSERY_UKG":
       return <NurseryTemplate data={payload.data} />;

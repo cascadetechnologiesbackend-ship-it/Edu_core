@@ -14,6 +14,7 @@ import {
   NORTH_STAR_TARGETS,
 } from "../northStarTelemetry";
 import { seedIsolationSchools, ISOLATION_IDS } from "../isolationFixtures";
+import { withTenant } from "../tenant";
 
 describe("Charter Phase D0: North Star Telemetry Engine", () => {
   const schoolId = ISOLATION_IDS.schoolA.id;
@@ -22,8 +23,10 @@ describe("Charter Phase D0: North Star Telemetry Engine", () => {
 
   beforeAll(async () => {
     await seedIsolationSchools();
-    // Clean prior telemetry events for isolation school
-    await db.delete(usageEvents).where(eq(usageEvents.schoolId, schoolId));
+    // Clean prior telemetry events for isolation school under FORCE RLS
+    await withTenant(schoolId, async (tx) => {
+      await tx.delete(usageEvents).where(eq(usageEvents.schoolId, schoolId));
+    });
   });
 
   describe("1. Zero-PII Enforcement", () => {

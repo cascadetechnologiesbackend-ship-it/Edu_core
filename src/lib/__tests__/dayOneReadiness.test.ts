@@ -104,10 +104,13 @@ describe("Phase D1-L2: Day One Readiness Cockpit & Telemetry Verification", () =
 
   beforeEach(async () => {
     // Reset School A & B transactional tables before each test under withTenant
-    await db.delete(usageEvents).where(eq(usageEvents.schoolId, schoolA.id));
-    await db.delete(usageEvents).where(eq(usageEvents.schoolId, schoolB.id));
+    await withTenant(schoolB.id, async (tx) => {
+      await tx.delete(usageEvents).where(eq(usageEvents.schoolId, schoolB.id));
+      await tx.delete(academicYears).where(eq(academicYears.schoolId, schoolB.id));
+    });
 
     await withTenant(schoolA.id, async (tx) => {
+      await tx.delete(usageEvents).where(eq(usageEvents.schoolId, schoolA.id));
       await tx.delete(timetablePeriods).where(eq(timetablePeriods.schoolId, schoolA.id));
       await tx.delete(feeInvoices).where(eq(feeInvoices.schoolId, schoolA.id));
       await tx.delete(feeStructures).where(eq(feeStructures.schoolId, schoolA.id));
@@ -124,10 +127,6 @@ describe("Phase D1-L2: Day One Readiness Cockpit & Telemetry Verification", () =
       await tx.delete(users).where(
         and(eq(users.schoolId, schoolA.id), ne(users.id, schoolA.adminUserId))
       );
-    });
-
-    await withTenant(schoolB.id, async (tx) => {
-      await tx.delete(academicYears).where(eq(academicYears.schoolId, schoolB.id));
     });
   });
 
@@ -466,16 +465,18 @@ describe("Phase D1-L2: Day One Readiness Cockpit & Telemetry Verification", () =
     expect(telemetryRes.event).toBeDefined();
 
     // Verify written event in database
-    const [savedEvent] = await db
-      .select()
-      .from(usageEvents)
-      .where(
-        and(
-          eq(usageEvents.schoolId, schoolA.id),
-          eq(usageEvents.elementId, "north_star_journey_completion"),
-          eq(usageEvents.action, "journey_finished")
+    const [savedEvent] = await withTenant(schoolA.id, async (tx) =>
+      tx
+        .select()
+        .from(usageEvents)
+        .where(
+          and(
+            eq(usageEvents.schoolId, schoolA.id),
+            eq(usageEvents.elementId, "north_star_journey_completion"),
+            eq(usageEvents.action, "journey_finished")
+          )
         )
-      );
+    );
 
     expect(savedEvent).toBeDefined();
     expect(savedEvent?.elementLabel).toBeDefined();

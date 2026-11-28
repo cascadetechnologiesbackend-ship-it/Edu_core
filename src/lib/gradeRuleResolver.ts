@@ -1,11 +1,17 @@
 import { db as defaultDb } from "@/db";
-import { gradeRules, classes } from "@/db/schema";
+import { gradeRules, classes, classBoards, boardProfiles, schools } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import {
   type GradeRule,
   type ClassGroup,
   getCBSEDefaultRules,
 } from "./gradeEngine";
+import {
+  getBlueprint,
+  GROUP_TO_CATEGORY,
+  resolveGradeRulesForCategory,
+  type SchoolBoard,
+} from "./examBoardBlueprints";
 
 /**
  * Maps a class grade level string (e.g. "Class 10", "10", "UKG") to a ClassGroup enum value.
@@ -87,6 +93,43 @@ export async function resolveGradeRules(
     }
   }
 
-  // 3. Fallback to CBSE default rules
+  // 3. Resolved board blueprint default (class_boards override -> active board_profiles -> schools.board)
+  let resolvedBoard: SchoolBoard | null = null;
+  if (classId && dbOrTx.query?.classBoards?.findFirst) {
+    const cb = await dbOrTx.query.classBoards.findFirst({
+      where: and(
+        eq(classBoards.schoolId, schoolId),
+        eq(classBoards.classId, classId),
+        eq(classBoards.isActive, true),
+      ),
+    });
+    if (cb?.board) resolvedBoard = cb.board as SchoolBoard;
+  }
+
+  if (!resolvedBoard && dbOrTx.query?.boardProfiles?.findFirst) {
+    const bp = await dbOrTx.query.boardProfiles.findFirst({
+      where: and(
+        eq(boardProfiles.schoolId, schoolId),
+        eq(boardProfiles.isActive, true),
+      ),
+    });
+    if (bp?.board) resolvedBoard = bp.board as SchoolBoard;
+  }
+
+  if (!resolvedBoard && dbOrTx.query?.schools?.findFirst) {
+    const sch = await dbOrTx.query.schools.findFirst({
+      where: eq(schools.id, schoolId),
+      columns: { board: true },
+    });
+    if (sch?.board) resolvedBoard = sch.board as SchoolBoard;
+  }
+
+  if (resolvedBoard) {
+    const blueprint = getBlueprint(resolvedBoard);
+    const category = classGroup ? GROUP_TO_CATEGORY[classGroup] : "SECONDARY";
+    return resolveGradeRulesForCategory(blueprint, category);
+  }
+
+  // 4. Fallback to CBSE default rules
   return getCBSEDefaultRules();
 }

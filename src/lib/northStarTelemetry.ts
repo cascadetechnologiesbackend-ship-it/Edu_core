@@ -181,9 +181,14 @@ export async function emitNorthStarEvent(params: {
     userId,
   };
 
-  const client = txDb || db;
-  const [inserted] = await client.insert(usageEvents).values(row).returning();
-  return inserted;
+  if (txDb) {
+    const [inserted] = await txDb.insert(usageEvents).values(row).returning();
+    return inserted;
+  }
+  return withTenant(schoolId, async (tx) => {
+    const [inserted] = await tx.insert(usageEvents).values(row).returning();
+    return inserted;
+  });
 }
 
 // ============================================================================
@@ -389,60 +394,63 @@ export interface FirstAttendanceOnboardingParams {
  */
 export async function recordFirstAttendanceOnboarding(params: FirstAttendanceOnboardingParams) {
   const { schoolId, userId, role = "TEACHER", txDb } = params;
-  const client = txDb || db;
+  const run = async (client: any) => {
+    // 1. Idempotency check: Exit immediately if already recorded for this tenant
+    const existingOnboardingEvent = await client.query.usageEvents.findFirst({
+      where: and(
+        eq(usageEvents.schoolId, schoolId),
+        eq(usageEvents.elementId, "north_star_onboarding_duration")
+      ),
+      columns: { id: true },
+    });
 
-  // 1. Idempotency check: Exit immediately if already recorded for this tenant
-  const existingOnboardingEvent = await client.query.usageEvents.findFirst({
-    where: and(
-      eq(usageEvents.schoolId, schoolId),
-      eq(usageEvents.elementId, "north_star_onboarding_duration")
-    ),
-    columns: { id: true },
-  });
+    if (existingOnboardingEvent) {
+      return null;
+    }
 
-  if (existingOnboardingEvent) {
-    return null;
-  }
+    // 2. Fetch school tenant creation timestamp
+    const school = await client.query.schools.findFirst({
+      where: eq(schools.id, schoolId),
+      columns: { id: true, name: true, createdAt: true },
+    });
 
-  // 2. Fetch school tenant creation timestamp
-  const school = await client.query.schools.findFirst({
-    where: eq(schools.id, schoolId),
-    columns: { id: true, name: true, createdAt: true },
-  });
+    const createdAt = school?.createdAt || new Date();
+    const now = new Date();
+    const workingDaysElapsed = calculateElapsedWorkingDays(createdAt, now);
 
-  const createdAt = school?.createdAt || new Date();
-  const now = new Date();
-  const workingDaysElapsed = calculateElapsedWorkingDays(createdAt, now);
+    // 3. Emit north_star_onboarding_duration
+    const onboardingEvent = await recordOnboardingDays(
+      {
+        schoolId,
+        userId,
+        role: role || "SUPER_ADMIN",
+        tenantId: schoolId,
+        workingDaysElapsed,
+        firstAttendanceMarked: true,
+      },
+      client
+    );
 
-  // 3. Emit north_star_onboarding_duration
-  const onboardingEvent = await recordOnboardingDays(
-    {
-      schoolId,
-      userId,
-      role: role || "SUPER_ADMIN",
-      tenantId: schoolId,
-      workingDaysElapsed,
-      firstAttendanceMarked: true,
-    },
-    client
-  );
+    // 4. Emit J10 journey completion (finished state per spec J10 row)
+    const durationMs = Math.max(0, now.getTime() - createdAt.getTime());
+    const journeyEvent = await recordJourneyCompletion(
+      {
+        schoolId,
+        userId,
+        role: role || "SUPER_ADMIN",
+        journeyId: "J10_school_onboarding",
+        durationMs,
+        completed: true,
+        finishedState: "A new school opens on day one and takes attendance with real data.",
+      },
+      client
+    );
 
-  // 4. Emit J10 journey completion (finished state per spec J10 row)
-  const durationMs = Math.max(0, now.getTime() - createdAt.getTime());
-  const journeyEvent = await recordJourneyCompletion(
-    {
-      schoolId,
-      userId,
-      role: role || "SUPER_ADMIN",
-      journeyId: "J10_school_onboarding",
-      durationMs,
-      completed: true,
-      finishedState: "A new school opens on day one and takes attendance with real data.",
-    },
-    client
-  );
+    return { onboardingEvent, journeyEvent, workingDaysElapsed };
+  };
 
-  return { onboardingEvent, journeyEvent, workingDaysElapsed };
+  if (txDb) return run(txDb);
+  return withTenant(schoolId, run);
 }
 
 // ============================================================================

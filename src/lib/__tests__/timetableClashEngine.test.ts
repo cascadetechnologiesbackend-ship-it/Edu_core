@@ -8,13 +8,14 @@ import {
   getDayOfWeek,
 } from "../timetableClashEngine";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import {
   exams,
   examSchedules,
   timetablePeriods,
   sections,
   subjects,
+  rooms,
 } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
@@ -39,75 +40,77 @@ describe("S11 Layer 5: Timetable-Aware Scheduling & Clash Detection Engine", () 
 
     const runId = Math.random().toString(36).substring(2, 7);
 
-    // 1. Create section in School A for timetable periods
-    const [sec] = await db
-      .insert(sections)
-      .values({
-        schoolId: schoolA,
-        classId: ISOLATION_IDS.schoolA.classId,
-        name: `Sec_${runId}`,
-        capacity: 40,
-      })
-      .returning();
-    testSectionAId = sec!.id;
+    await withTenant(schoolA, async (tx) => {
+      // 1. Create section in School A for timetable periods
+      const [sec] = await tx
+        .insert(sections)
+        .values({
+          schoolId: schoolA,
+          classId: ISOLATION_IDS.schoolA.classId,
+          name: `Sec_${runId}`,
+          capacity: 40,
+        })
+        .returning();
+      testSectionAId = sec!.id;
 
-    // 2. Create subject 2 for School A
-    const [sub2] = await db
-      .insert(subjects)
-      .values({
-        schoolId: schoolA,
-        name: `History ${runId}`,
-        code: `HIST_${runId}`,
-        subjectType: "THEORY",
-      })
-      .returning();
-    testSubject2Id = sub2!.id;
+      // 2. Create subject 2 for School A
+      const [sub2] = await tx
+        .insert(subjects)
+        .values({
+          schoolId: schoolA,
+          name: `History ${runId}`,
+          code: `HIST_${runId}`,
+          subjectType: "THEORY",
+        })
+        .returning();
+      testSubject2Id = sub2!.id;
 
-    // 3. Create test exam for School A
-    const [exam] = await db
-      .insert(exams)
-      .values({
+      // 3. Create test exam for School A
+      const [exam] = await tx
+        .insert(exams)
+        .values({
+          schoolId: schoolA,
+          academicYearId: ISOLATION_IDS.schoolA.academicYearId,
+          examTypeId: ISOLATION_IDS.schoolA.examTypeId,
+          name: `S11 Layer 5 Clash Exam ${runId}`,
+          startDate: new Date("2026-12-01"),
+          endDate: new Date("2026-12-15"),
+        })
+        .returning();
+      testExamAId = exam!.id;
+
+      // 4. Create an existing exam schedule on Monday Dec 7: 09:00 - 12:00 in Room "Hall-1", Invigilator: teacherA1
+      const [sched1] = await tx
+        .insert(examSchedules)
+        .values({
+          schoolId: schoolA,
+          examId: testExamAId,
+          classId: ISOLATION_IDS.schoolA.classId,
+          subjectId: ISOLATION_IDS.schoolA.subjectId,
+          examDate: testDate,
+          startTime: "09:00:00",
+          durationMinutes: 180, // ends at 12:00
+          roomNumber: "Hall-1",
+          invigilatorId: ISOLATION_IDS.schoolA.teacherA1UserId,
+          maxMarks: "100.00",
+          passingMarks: "33.00",
+        })
+        .returning();
+      existingScheduleA1Id = sched1!.id;
+
+      // 5. Create a regular timetable period on MONDAY: Period 1 (08:30 - 09:30) in Room "Lab-A", Teacher: teacherA2
+      await tx.insert(timetablePeriods).values({
         schoolId: schoolA,
+        sectionId: testSectionAId,
         academicYearId: ISOLATION_IDS.schoolA.academicYearId,
-        examTypeId: ISOLATION_IDS.schoolA.examTypeId,
-        name: `S11 Layer 5 Clash Exam ${runId}`,
-        startDate: new Date("2026-12-01"),
-        endDate: new Date("2026-12-15"),
-      })
-      .returning();
-    testExamAId = exam!.id;
-
-    // 4. Create an existing exam schedule on Monday Dec 7: 09:00 - 12:00 in Room "Hall-1", Invigilator: teacherA1
-    const [sched1] = await db
-      .insert(examSchedules)
-      .values({
-        schoolId: schoolA,
-        examId: testExamAId,
-        classId: ISOLATION_IDS.schoolA.classId,
+        dayOfWeek: "MONDAY",
+        periodNumber: 1,
+        startTime: "08:30:00",
+        endTime: "09:30:00",
+        roomNumber: "Lab-A",
+        teacherId: ISOLATION_IDS.schoolA.teacherA2UserId,
         subjectId: ISOLATION_IDS.schoolA.subjectId,
-        examDate: testDate,
-        startTime: "09:00:00",
-        durationMinutes: 180, // ends at 12:00
-        roomNumber: "Hall-1",
-        invigilatorId: ISOLATION_IDS.schoolA.teacherA1UserId,
-        maxMarks: "100.00",
-        passingMarks: "33.00",
-      })
-      .returning();
-    existingScheduleA1Id = sched1!.id;
-
-    // 5. Create a regular timetable period on MONDAY: Period 1 (08:30 - 09:30) in Room "Lab-A", Teacher: teacherA2
-    await db.insert(timetablePeriods).values({
-      schoolId: schoolA,
-      sectionId: testSectionAId,
-      academicYearId: ISOLATION_IDS.schoolA.academicYearId,
-      dayOfWeek: "MONDAY",
-      periodNumber: 1,
-      startTime: "08:30:00",
-      endTime: "09:30:00",
-      roomNumber: "Lab-A",
-      teacherId: ISOLATION_IDS.schoolA.teacherA2UserId,
-      subjectId: ISOLATION_IDS.schoolA.subjectId,
+      });
     });
   });
 
@@ -283,5 +286,93 @@ describe("S11 Layer 5: Timetable-Aware Scheduling & Clash Detection Engine", () 
 
     expect(reportB.hasConflict).toBe(false);
     expect(reportB.conflicts.length).toBe(0);
+  });
+
+  it("5.9: WP1 Room master resolution: detects collision by roomId even without display string match", async () => {
+    const code = `R12-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+    const { masterRoom, period } = await withTenant(schoolA, async (tx) => {
+      const [masterRoom] = await tx
+        .insert(rooms)
+        .values({
+          schoolId: schoolA,
+          code,
+          name: `Room ${code}`,
+          capacity: 40,
+          roomType: "CLASSROOM",
+          isExamUsable: true,
+          isActive: true,
+        })
+        .returning();
+
+      const [period] = await tx
+        .insert(timetablePeriods)
+        .values({
+          schoolId: schoolA,
+          sectionId: testSectionAId,
+          academicYearId: ISOLATION_IDS.schoolA.academicYearId,
+          dayOfWeek: "WEDNESDAY",
+          periodNumber: 2,
+          startTime: "10:00:00",
+          endTime: "11:00:00",
+          roomId: masterRoom!.id,
+          roomNumber: code,
+          teacherId: ISOLATION_IDS.schoolA.teacherA2UserId,
+          subjectId: ISOLATION_IDS.schoolA.subjectId,
+        })
+        .returning();
+
+      return { masterRoom: masterRoom!, period: period! };
+    });
+
+    try {
+      // Wednesday 2026-12-09 at 10:15 - 11:15 checking by roomId only
+      const reportById = await checkScheduleConflicts({
+        schoolId: schoolA,
+        examId: testExamAId,
+        classId: ISOLATION_IDS.schoolA.classId,
+        subjectId: testSubject2Id,
+        examDate: "2026-12-09",
+        startTime: "10:15:00",
+        durationMinutes: 60,
+        roomId: masterRoom.id,
+      });
+
+      expect(reportById.hasConflict).toBe(true);
+      expect(reportById.conflicts.some((c) => c.type === "ROOM")).toBe(true);
+
+      // Canonicalization test: legacy lowercase/padded string " r12-... " conflicts with uppercase master code
+      const reportByLowercase = await checkScheduleConflicts({
+        schoolId: schoolA,
+        examId: testExamAId,
+        classId: ISOLATION_IDS.schoolA.classId,
+        subjectId: testSubject2Id,
+        examDate: "2026-12-09",
+        startTime: "10:15:00",
+        durationMinutes: 60,
+        roomNumber: `  ${code.toLowerCase()} `,
+      });
+
+      expect(reportByLowercase.hasConflict).toBe(true);
+      expect(reportByLowercase.conflicts.some((c) => c.type === "ROOM")).toBe(true);
+
+      // Cross-tenant roomId in School B must fail closed as a ROOM error
+      const crossTenantRoom = await checkScheduleConflicts({
+        schoolId: schoolB,
+        examId: testExamAId,
+        classId: ISOLATION_IDS.schoolB.classId,
+        subjectId: ISOLATION_IDS.schoolB.subjectId,
+        examDate: "2026-12-09",
+        startTime: "10:15:00",
+        durationMinutes: 60,
+        roomId: masterRoom.id,
+      });
+      expect(crossTenantRoom.hasConflict).toBe(true);
+      expect(crossTenantRoom.conflicts[0]?.message).toContain("another school");
+    } finally {
+      await withTenant(schoolA, async (tx) => {
+        await tx.delete(timetablePeriods).where(eq(timetablePeriods.id, period.id));
+        await tx.delete(rooms).where(eq(rooms.id, masterRoom.id));
+      });
+    }
   });
 });

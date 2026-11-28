@@ -23,6 +23,7 @@ import {
   GROUP_TO_CATEGORY,
   ALL_CLASS_GROUPS,
   deriveClassGroupsFromClasses,
+  BLUEPRINT_VERSION,
   type SchoolBoard,
   type GradingScale,
   type ClassGroup,
@@ -145,6 +146,26 @@ export async function seedExamBoardDefaults(
       insertedCocurricular++;
     } else {
       skipped++;
+    }
+  }
+
+  if (client.query?.schools?.findFirst && client.update) {
+    const schoolRow = await client.query.schools.findFirst({
+      where: eq(schools.id, schoolId),
+      columns: { provisioningManifest: true },
+    });
+    if (schoolRow) {
+      const currentManifest =
+        (schoolRow.provisioningManifest as Record<string, unknown>) || {};
+      await client
+        .update(schools)
+        .set({
+          provisioningManifest: {
+            ...currentManifest,
+            blueprintVersion: BLUEPRINT_VERSION,
+          },
+        })
+        .where(eq(schools.id, schoolId));
     }
   }
 

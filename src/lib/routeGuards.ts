@@ -1,162 +1,24 @@
 /**
- * Route Guards & Role-Module Access Control Matrix
- * Single authoritative source of truth for (admin)/* route access.
- * Enforces fail-closed module isolation across all ERP roles.
+ * Route Guards & Role-Module Access Control Matrix (Backend)
+ * Re-exports canonical ROLE_MODULE_ACCESS_MATRIX and canRoleAccessRoute derived from
+ * @schoolmitra/validators/roleConfig (single source of truth).
  */
 
-import { type UserRole, ROLE_CONFIGS } from "./roleConfig";
+import {
+  ROLE_MODULE_ACCESS_MATRIX,
+  FULL_STUDENT_PROFILE_ALLOWED_ROLES,
+  ADMIN_ROUTE_ROLES,
+  canRoleAccessRoute,
+  ROLE_CONFIGS,
+  type UserRole,
+} from "@schoolmitra/validators";
 
-export const ROLE_MODULE_ACCESS_MATRIX: Record<UserRole, readonly string[]> = {
-  ACCOUNTANT: [
-    "/profile",
-    "/school/fees-dashboard",
-    "/school/collect-fees",
-    "/school/due-fees",
-    "/school/transactions",
-    "/school/accounting/dashboard",
-    "/school/fees-discount",
-    "/school/refunds",
-    "/school/fee-structures",
-    "/school/accounting/reports/concessions",
-    "/school/accounts/bank-reconciliation",
-  ],
-  PRINCIPAL: [
-    "/profile",
-    "/principal/dashboard",
-    "/admin/day-one",
-    "/settings/school-setup",
-    "/school/fees-dashboard",
-    "/school/due-fees",
-    "/school/accounting/reports/concessions",
-    "/students",
-    "/academics",
-    "/attendance",
-    "/exams",
-    "/admissions",
-    "/hr",
-  ],
-  HR_MANAGER: [
-    "/profile",
-    "/hr",
-    "/hr/dashboard",
-    "/hr/payroll",
-    "/dpdp",
-    "/attendance",
-  ],
-  LIBRARIAN: [
-    "/profile",
-    "/library",
-    "/librarian/dashboard",
-  ],
-  TRANSPORT_MANAGER: [
-    "/profile",
-    "/transport",
-    "/transport/dashboard",
-  ],
-  TEACHER: [
-    "/profile",
-    "/teacher",
-    "/teacher/dashboard",
-    "/teacher/attendance",
-    "/teacher/grading",
-    "/teacher/classes",
-    "/teacher/payroll",
-    "/academics",
-    "/attendance",
-    "/exams",
-  ],
-  SCHOOL_ADMIN: [
-    "/profile",
-    "/dashboard",
-    "/admin/day-one",
-    "/admissions",
-    "/students",
-    "/academics",
-    "/exams",
-    "/attendance",
-    "/school/fees-dashboard",
-    "/school/collect-fees",
-    "/school/due-fees",
-    "/school/transactions",
-    "/school/accounting/dashboard",
-    "/school/fees-discount",
-    "/school/refunds",
-    "/school/fee-structures",
-    "/school/accounting/reports",
-    "/school/accounts",
-    "/school/fee-challans",
-    "/school/fee-groups",
-    "/school/fee-types",
-    "/school/generate-due-slip",
-    "/school/due-slip-history",
-    "/school/fees-carry-forward",
-    "/school/import-center",
-    "/school/fee-audit",
-    "/school/online-payments",
-    "/school/assign-fees",
-    "/hr",
-    "/library",
-    "/transport",
-    "/communication",
-    "/inventory",
-    "/hostel",
-    "/dpdp",
-    "/settings",
-    "/settings/school-setup",
-    "/settings/roles",
-    "/analytics",
-  ],
-  SUPER_ADMIN: [
-    "/profile",
-    "/super-admin",
-    "/dashboard",
-    "/admin/day-one",
-    "/admissions",
-    "/students",
-    "/academics",
-    "/exams",
-    "/attendance",
-    "/school",
-    "/hr",
-    "/library",
-    "/transport",
-    "/communication",
-    "/inventory",
-    "/hostel",
-    "/dpdp",
-    "/settings",
-    "/settings/school-setup",
-    "/settings/roles",
-    "/analytics",
-  ],
-  PARENT: ["/profile", "/portal", "/parent/dashboard", "/parent"],
-  STUDENT: ["/profile", "/portal", "/student/dashboard", "/student"],
-  DRIVER: ["/profile", "/driver/dashboard", "/driver"],
+export {
+  ROLE_MODULE_ACCESS_MATRIX,
+  FULL_STUDENT_PROFILE_ALLOWED_ROLES,
+  ADMIN_ROUTE_ROLES,
+  canRoleAccessRoute,
 };
-
-/** Full student profile (/students/[id]) allowed roles */
-export const FULL_STUDENT_PROFILE_ALLOWED_ROLES: readonly UserRole[] = [
-  "SUPER_ADMIN",
-  "SCHOOL_ADMIN",
-  "PRINCIPAL",
-  "TEACHER",
-];
-
-/**
- * Inverted mapping from route prefix to allowed UserRoles.
- * Generated from ROLE_MODULE_ACCESS_MATRIX for quick O(1) route validation.
- */
-export const ADMIN_ROUTE_ROLES: Record<string, readonly UserRole[]> = Object.entries(
-  ROLE_MODULE_ACCESS_MATRIX
-).reduce((acc, [role, routes]) => {
-  for (const r of routes) {
-    if (!acc[r]) acc[r] = [];
-    if (!acc[r].includes(role as UserRole)) {
-      acc[r].push(role as UserRole);
-    }
-  }
-  return acc;
-}, {} as Record<string, UserRole[]>);
 
 export interface RouteAccessAuditRecord {
   route: string;
@@ -168,41 +30,6 @@ export interface RouteAccessAuditRecord {
 
 // In-memory audit trail for testing & runtime tracing
 export const securityAuditLogs: RouteAccessAuditRecord[] = [];
-
-/**
- * Checks whether a given role is allowed to access the specified pathname.
- * Semantics: Fail-closed (GT-03). Unlisted routes or undefined roles => DENY.
- */
-export function canRoleAccessRoute(role: string | undefined | null, pathname: string): boolean {
-  if (!role) return false;
-
-  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-  const cleanPath =
-    basePath && pathname.startsWith(basePath)
-      ? pathname.slice(basePath.length) || "/"
-      : pathname;
-
-  // SUPER_ADMIN has platform-wide access
-  if (role === "SUPER_ADMIN") return true;
-
-  const validRole = role as UserRole;
-  const allowedPrefixes = ROLE_MODULE_ACCESS_MATRIX[validRole];
-  if (!allowedPrefixes || allowedPrefixes.length === 0) return false;
-
-  // Special check: Student full profile (/students/[id])
-  if (cleanPath.startsWith("/students/")) {
-    return FULL_STUDENT_PROFILE_ALLOWED_ROLES.includes(validRole);
-  }
-
-  // Exact or prefix matching
-  const hasAccess = allowedPrefixes.some((prefix) => {
-    if (cleanPath === prefix) return true;
-    if (cleanPath.startsWith(prefix + "/") || cleanPath.startsWith(prefix + "?")) return true;
-    return false;
-  });
-
-  return hasAccess;
-}
 
 /**
  * Persists an UNAUTHORIZED_ROUTE_ATTEMPT event to the append-only audit_logs table (GT-03 / OPEN-8).
@@ -217,19 +44,31 @@ export async function persistUnauthorizedRouteAudit(params: {
   try {
     const { db } = await import("@/db");
     const { auditLogs } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
     const now = new Date();
 
     const isUuid = (val?: string | null) =>
-      typeof val === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+      typeof val === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
-    let safeUserId = isUuid(params.userId) ? params.userId! : "00000000-0000-0000-0000-000000000000";
-    let safeSchoolId = isUuid(params.schoolId) ? params.schoolId! : "00000000-0000-0000-0000-000000000000";
+    const safeUserId = isUuid(params.userId)
+      ? params.userId!
+      : "00000000-0000-0000-0000-000000000000";
+    let safeSchoolId = isUuid(params.schoolId)
+      ? params.schoolId!
+      : "00000000-0000-0000-0000-000000000000";
 
-    if (safeSchoolId === "00000000-0000-0000-0000-000000000000" && safeUserId !== "00000000-0000-0000-0000-000000000000") {
+    if (
+      safeSchoolId === "00000000-0000-0000-0000-000000000000" &&
+      safeUserId !== "00000000-0000-0000-0000-000000000000"
+    ) {
       try {
         const { users } = await import("@/db/schema");
-        const { eq } = await import("drizzle-orm");
-        const [u] = await db.select({ schoolId: users.schoolId }).from(users).where(eq(users.id, safeUserId)).limit(1);
+        const [u] = await db
+          .select({ schoolId: users.schoolId })
+          .from(users)
+          .where(eq(users.id, safeUserId))
+          .limit(1);
         if (u?.schoolId) safeSchoolId = u.schoolId;
       } catch {}
     }
@@ -265,7 +104,7 @@ export async function persistUnauthorizedRouteAudit(params: {
 export function assertRouteAccess(
   role: string | undefined | null,
   pathname: string,
-  user?: { id?: string; email?: string; schoolId?: string }
+  user?: { id?: string; email?: string; schoolId?: string },
 ): { allowed: boolean; redirectUrl?: string } {
   const allowed = canRoleAccessRoute(role, pathname);
 
@@ -283,10 +122,9 @@ export function assertRouteAccess(
     securityAuditLogs.push(auditRecord);
 
     console.warn(
-      `[SECURITY AUDIT] UNAUTHORIZED_ROUTE_ATTEMPT: route=${pathname} actor=${actor} role=${userRole} timestamp=${auditRecord.timestamp}`
+      `[SECURITY AUDIT] UNAUTHORIZED_ROUTE_ATTEMPT: route=${pathname} actor=${actor} role=${userRole} timestamp=${auditRecord.timestamp}`,
     );
 
-    // Persist UNAUTHORIZED_ROUTE_ATTEMPT to audit_logs (append-only) (closes OPEN-8)
     if (typeof window === "undefined") {
       persistUnauthorizedRouteAudit({
         userId: user?.id,

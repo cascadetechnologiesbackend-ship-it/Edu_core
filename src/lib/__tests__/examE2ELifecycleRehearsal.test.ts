@@ -137,7 +137,9 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
   });
 
   it("Stage 1: Seeds CBSE defaults and provisions Term 1 Exam with 80/20 component split", async () => {
-    const seedResult = await seedExamBoardDefaults(schoolA.id, "CBSE", "CBSE_9_POINT", db);
+    const seedResult = await withTenant(schoolA.id, (tx) =>
+      seedExamBoardDefaults(schoolA.id, "CBSE", "CBSE_9_POINT", tx),
+    );
     expect(seedResult).toBeDefined();
 
     const createdExam = await withTenant(schoolA.id, async (tx) => {

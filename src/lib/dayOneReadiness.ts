@@ -854,61 +854,64 @@ export async function emitDayOneJourneyFinishedIfReady(params: {
   txDb?: any;
 }): Promise<{ emitted: boolean; event?: any }> {
   const { schoolId, userId, role = "SCHOOL_ADMIN", txDb } = params;
-  const client = txDb || db;
-
-  const report = params.report || (await getDayOneReadiness(schoolId, client));
-  if (!report.isReadyForDayOne || !report.finishedStateMessage) {
-    return { emitted: false };
-  }
-
-  // Idempotency: verify whether journey_finished for J10 was already emitted
-  const existingFinishedEvents = await client
-    .select({ id: usageEvents.id, elementLabel: usageEvents.elementLabel })
-    .from(usageEvents)
-    .where(
-      and(
-        eq(usageEvents.schoolId, schoolId),
-        eq(usageEvents.elementId, "north_star_journey_completion"),
-        eq(usageEvents.action, "journey_finished")
-      )
-    )
-    .limit(50);
-
-  const alreadyEmitted = existingFinishedEvents.some((ev: { id: string; elementLabel: string }) => {
-    try {
-      const parsed = JSON.parse(ev.elementLabel);
-      return parsed.journeyId === "J10_school_onboarding" && parsed.completed === true;
-    } catch {
-      return false;
+  const run = async (client: any): Promise<{ emitted: boolean; event?: any }> => {
+    const report = params.report || (await getDayOneReadiness(schoolId, client));
+    if (!report.isReadyForDayOne || !report.finishedStateMessage) {
+      return { emitted: false };
     }
-  });
 
-  if (alreadyEmitted) {
-    return { emitted: false };
-  }
+    // Idempotency: verify whether journey_finished for J10 was already emitted
+    const existingFinishedEvents = await client
+      .select({ id: usageEvents.id, elementLabel: usageEvents.elementLabel })
+      .from(usageEvents)
+      .where(
+        and(
+          eq(usageEvents.schoolId, schoolId),
+          eq(usageEvents.elementId, "north_star_journey_completion"),
+          eq(usageEvents.action, "journey_finished")
+        )
+      )
+      .limit(50);
 
-  // Calculate elapsed time from school tenant creation
-  const [school] = await client
-    .select({ createdAt: schools.createdAt })
-    .from(schools)
-    .where(eq(schools.id, schoolId))
-    .limit(1);
+    const alreadyEmitted = existingFinishedEvents.some((ev: { id: string; elementLabel: string }) => {
+      try {
+        const parsed = JSON.parse(ev.elementLabel);
+        return parsed.journeyId === "J10_school_onboarding" && parsed.completed === true;
+      } catch {
+        return false;
+      }
+    });
 
-  const createdAt = school?.createdAt || new Date();
-  const durationMs = Math.max(0, Date.now() - createdAt.getTime());
+    if (alreadyEmitted) {
+      return { emitted: false };
+    }
 
-  const event = await recordJourneyCompletion(
-    {
-      schoolId,
-      userId,
-      role,
-      journeyId: "J10_school_onboarding",
-      durationMs,
-      completed: true,
-      finishedState: report.finishedStateMessage,
-    },
-    client
-  );
+    // Calculate elapsed time from school tenant creation
+    const [school] = await client
+      .select({ createdAt: schools.createdAt })
+      .from(schools)
+      .where(eq(schools.id, schoolId))
+      .limit(1);
 
-  return { emitted: true, event };
+    const createdAt = school?.createdAt || new Date();
+    const durationMs = Math.max(0, Date.now() - createdAt.getTime());
+
+    const event = await recordJourneyCompletion(
+      {
+        schoolId,
+        userId,
+        role,
+        journeyId: "J10_school_onboarding",
+        durationMs,
+        completed: true,
+        finishedState: report.finishedStateMessage,
+      },
+      client
+    );
+
+    return { emitted: true, event };
+  };
+
+  if (txDb) return run(txDb);
+  return withTenant(schoolId, run);
 }

@@ -120,11 +120,13 @@ export const authConfig: NextAuthConfig = {
         return true;
       }
 
-      // Public pages accessible without login (Landing page & Tenant Onboarding)
+      // Public pages accessible without login (Landing page, Tenant Onboarding & Public TC Verification)
       const isPublicRoute =
         pathname === "/" ||
         pathname.startsWith("/onboard") ||
-        pathname.startsWith("/api/onboard");
+        pathname.startsWith("/api/onboard") ||
+        pathname.startsWith("/verify-tc") ||
+        pathname.startsWith("/api/verify-tc");
 
       if (isPublicRoute) {
         return true;

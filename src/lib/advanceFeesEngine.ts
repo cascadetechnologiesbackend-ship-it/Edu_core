@@ -23,6 +23,7 @@ import {
   getBankAccountChartAccountId,
   getCashMainChartAccountId,
 } from "./chartOfAccountsEngine";
+import { postSystemVoucher } from "./voucherPostingService";
 import { logFeeAuditEvent } from "./auditLogger";
 
 export interface RecordAdvancePaymentParams {
@@ -132,22 +133,31 @@ export async function recordAdvancePayment(
       })
       .returning();
 
-    // 5. Post General Ledger Entry: Dr Asset, Cr Student Fee Advances (2110)
-    const txNumber = `GL-${advanceNumber}`;
-    await tx.insert(accountLedgerTransactions).values({
+    // 5. Post General Ledger Entry via postSystemVoucher: Dr Asset, Cr Student Fee Advances (2110)
+    await postSystemVoucher({
       schoolId: params.schoolId,
-      transactionNumber: txNumber,
-      sourceType: "FEE_COLLECTION",
+      voucherType: "RECEIPT",
+      voucherDate: effectiveDate,
+      narration: `Advance Fee Collection - Ref: ${advanceNumber}`,
+      partyType: "STUDENT",
+      partyId: params.studentId,
+      sourceType: "FEE_PAYMENT",
       sourceId: advance.id,
       bankAccountId: params.bankAccountId || null,
-      debitAccountId: assetChartAccountId,
-      creditAccountId: advanceLiabilityAccountId,
-      transactionType: "CREDIT",
-      amount: params.amount.toFixed(2),
-      balanceAfter: updatedBalance,
-      description: `Advance Fee Collection - Ref: ${advanceNumber}`,
-      transactionDate: effectiveDate,
-      createdById: params.createdById || "00000000-0000-0000-0000-000000000000",
+      actorUserId: params.createdById || null,
+      lines: [
+        {
+          accountId: assetChartAccountId,
+          debitAmount: params.amount.toFixed(2),
+          particulars: `Advance Deposit ${advanceNumber}`,
+        },
+        {
+          accountId: advanceLiabilityAccountId,
+          creditAmount: params.amount.toFixed(2),
+          particulars: `Student Fee Advance ${advanceNumber}`,
+        },
+      ],
+      tx,
     });
 
     // 6. Audit Logging
@@ -282,24 +292,32 @@ export async function allocateAdvanceToInvoices(
           })
           .where(eq(feeInvoices.id, invoice.id));
 
-        // Post Double Entry: Dr Student Fee Advances (2110), Cr Student Receivable (1200)
-        const allocTxNumber = `GL-ALC-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-        const [ledgerTx] = await tx
-          .insert(accountLedgerTransactions)
-          .values({
-            schoolId: params.schoolId,
-            transactionNumber: allocTxNumber,
-            sourceType: "FEE_COLLECTION",
-            sourceId: advance.id,
-            debitAccountId: advanceLiabilityAccountId,
-            creditAccountId: studentReceivableAccountId,
-            transactionType: "CREDIT",
-            amount: allocAmount.toFixed(2),
-            description: `Advance Allocation from ${advance.advanceNumber} to Invoice ${invoice.invoiceNumber}`,
-            transactionDate: new Date(),
-            createdById: params.createdById || "00000000-0000-0000-0000-000000000000",
-          })
-          .returning();
+        // Post Double Entry via postSystemVoucher: Dr Student Fee Advances (2110), Cr Student Receivable (1200)
+        const postedAlloc = await postSystemVoucher({
+          schoolId: params.schoolId,
+          voucherType: "JOURNAL",
+          voucherDate: new Date(),
+          narration: `Advance Allocation from ${advance.advanceNumber} to Invoice ${invoice.invoiceNumber}`,
+          partyType: "STUDENT",
+          partyId: params.studentId,
+          sourceType: "ADJUSTMENT",
+          sourceId: invoice.id,
+          actorUserId: params.createdById || null,
+          lines: [
+            {
+              accountId: advanceLiabilityAccountId,
+              debitAmount: allocAmount.toFixed(2),
+              particulars: `Advance ${advance.advanceNumber} Applied`,
+            },
+            {
+              accountId: studentReceivableAccountId,
+              creditAmount: allocAmount.toFixed(2),
+              particulars: `Invoice ${invoice.invoiceNumber} Settled`,
+            },
+          ],
+          tx,
+        });
+        const ledgerTx = { id: postedAlloc.voucher.ledgerTransactionId ?? null };
 
         // Record Allocation Row
         await tx.insert(studentFeeAdvanceAllocations).values({
@@ -423,22 +441,31 @@ export async function refundAdvancePayment(
       if (updatedBank) updatedBalance = updatedBank.currentBalance;
     }
 
-    // 3. Post Double Entry: Dr Student Fee Advances (2110), Cr Bank/Cash
-    const refTxNumber = `GL-RFD-ADV-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-    await tx.insert(accountLedgerTransactions).values({
+    // 3. Post Double Entry via postSystemVoucher: Dr Student Fee Advances (2110), Cr Bank/Cash
+    await postSystemVoucher({
       schoolId: params.schoolId,
-      transactionNumber: refTxNumber,
-      sourceType: "MANUAL_ADJUSTMENT",
+      voucherType: "PAYMENT",
+      voucherDate: new Date(),
+      narration: `Refund of Unallocated Advance #${advance.advanceNumber}: ${params.reason}`,
+      partyType: "STUDENT",
+      partyId: advance.studentId,
+      sourceType: "REFUND",
       sourceId: advance.id,
       bankAccountId: params.bankAccountId || null,
-      debitAccountId: advanceLiabilityAccountId,
-      creditAccountId: assetChartAccountId,
-      transactionType: "DEBIT",
-      amount: params.refundAmount.toFixed(2),
-      balanceAfter: updatedBalance,
-      description: `Refund of Unallocated Advance #${advance.advanceNumber}: ${params.reason}`,
-      transactionDate: new Date(),
-      createdById: params.approvedById || "00000000-0000-0000-0000-000000000000",
+      actorUserId: params.approvedById || null,
+      lines: [
+        {
+          accountId: advanceLiabilityAccountId,
+          debitAmount: params.refundAmount.toFixed(2),
+          particulars: `Advance Refund #${advance.advanceNumber}`,
+        },
+        {
+          accountId: assetChartAccountId,
+          creditAmount: params.refundAmount.toFixed(2),
+          particulars: `Bank/Cash Payout #${advance.advanceNumber}`,
+        },
+      ],
+      tx,
     });
 
     // 4. Update Advance balance and status

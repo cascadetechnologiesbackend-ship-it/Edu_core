@@ -18,6 +18,28 @@ vi.mock("../auditLogger", () => ({
   logFeeAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
+let insertedLedgerRef: any[] = [];
+vi.mock("../voucherPostingService", () => ({
+  postSystemVoucher: vi.fn(async (params: any) => {
+    const debitLine = params.lines.find((l: any) => Number(l.debitAmount || 0) > 0);
+    const creditLine = params.lines.find((l: any) => Number(l.creditAmount || 0) > 0);
+    insertedLedgerRef.push({
+      debitAccountId: debitLine?.accountId,
+      creditAccountId: creditLine?.accountId,
+      amount: debitLine?.debitAmount || creditLine?.creditAmount,
+      description: params.narration,
+    });
+    return {
+      voucher: {
+        id: "v-mock-adv",
+        voucherNumber: "JV-MOCK-1",
+        status: "POSTED",
+        ledgerTransactionId: "gl-mock-adv-1",
+      },
+    };
+  }),
+}));
+
 describe("Phase B1 AZ-05: Student Fee Advances Engine & Double-Entry Invariants", () => {
   const schoolId = "school-test-uuid";
   const studentId = "student-test-uuid";
@@ -33,6 +55,7 @@ describe("Phase B1 AZ-05: Student Fee Advances Engine & Double-Entry Invariants"
 
   beforeEach(() => {
     insertedLedgerTx = [];
+    insertedLedgerRef = insertedLedgerTx;
     insertedAdvances = [];
     insertedAllocations = [];
     updatedInvoices = [];

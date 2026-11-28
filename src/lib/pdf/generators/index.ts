@@ -11,3 +11,4 @@ export * from "./TransportReportPDF";
 export * from "./StudentIdCardPDF";
 export * from "./StaffIdCardPDF";
 export * from "./AdmissionApplicationFormPDF";
+export * from "../HallTicketPDF";

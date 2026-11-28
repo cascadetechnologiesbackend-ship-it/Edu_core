@@ -21,6 +21,7 @@ import {
   getBankAccountChartAccountId,
   getOpeningBalanceEquityChartAccountId,
 } from "./chartOfAccountsEngine";
+import { postSystemVoucher } from "./voucherPostingService";
 
 export interface MigrationAuditResult {
   expected: string[];
@@ -252,27 +253,31 @@ export async function postBankAccountOpeningBalance(
       })
       .where(and(eq(bankAccounts.id, bankAccountId), eq(bankAccounts.schoolId, schoolId)));
 
-    // Post double entry: Dr Bank 1010, Cr Opening Balance Equity 3000
-    const [glTx] = await tx
-      .insert(accountLedgerTransactions)
-      .values({
-        schoolId,
-        transactionNumber: `OB-${bankAccountId.slice(0, 8).toUpperCase()}`,
-        sourceType: "OPENING_BALANCE",
-        sourceId: bankAccountId,
-        bankAccountId,
-        debitAccountId: bankChartAccountId,
-        creditAccountId: equityAccountId,
-        transactionType: "CREDIT",
-        amount: openingBalance.toFixed(2),
-        balanceAfter: openingBalance.toFixed(2),
-        description: "Initial Bank Opening Balance posted via Opening Balance Equity",
-        transactionDate: new Date(),
-        createdById: "00000000-0000-0000-0000-000000000000",
-      })
-      .returning();
+    // Post double entry via postSystemVoucher: Dr Bank 1010, Cr Opening Balance Equity 3000
+    const posted = await postSystemVoucher({
+      schoolId,
+      voucherType: "JOURNAL",
+      voucherDate: new Date(),
+      narration: "Initial Bank Opening Balance posted via Opening Balance Equity",
+      sourceType: "ADJUSTMENT",
+      sourceId: bankAccountId,
+      bankAccountId,
+      lines: [
+        {
+          accountId: bankChartAccountId,
+          debitAmount: openingBalance.toFixed(2),
+          particulars: "Bank Opening Balance",
+        },
+        {
+          accountId: equityAccountId,
+          creditAmount: openingBalance.toFixed(2),
+          particulars: "Opening Balance Equity",
+        },
+      ],
+      tx,
+    });
 
-    return glTx;
+    return posted.voucher;
   });
 }
 

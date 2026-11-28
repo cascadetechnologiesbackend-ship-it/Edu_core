@@ -13,6 +13,7 @@ import {
   getCashMainChartAccountId,
   getStudentReceivableChartAccountId,
 } from "@/lib/chartOfAccountsEngine";
+import { postSystemVoucher } from "@/lib/voucherPostingService";
 
 export interface RecordFeePaymentInput {
   schoolId: string;
@@ -138,27 +139,33 @@ export class FinanceDomainService {
         performedById: actorId,
       });
 
-      // 5. Post double-entry ledger transaction
+      // 5. Post double-entry voucher via single ledger write path
       const debitAccountId = await getCashMainChartAccountId(schoolId, tx);
       const creditAccountId = await getStudentReceivableChartAccountId(schoolId, tx);
-      const txNumber = `TX-${new Date().getFullYear()}-${crypto
-        .randomBytes(3)
-        .toString("hex")
-        .toUpperCase()}`;
 
-      await tx.insert(accountLedgerTransactions).values({
+      await postSystemVoucher({
         schoolId,
-        transactionNumber: txNumber,
-        sourceType: "FEE_COLLECTION",
+        voucherType: "RECEIPT",
+        voucherDate: new Date(),
+        narration: `Fee Collection Receipt #${receiptNumber} (${paymentMethod})`,
+        partyType: "STUDENT",
+        partyId: studentId,
+        sourceType: "FEE_PAYMENT",
         sourceId: payment.id,
-        bankAccountId: null,
-        debitAccountId,
-        creditAccountId,
-        transactionType: "CREDIT",
-        amount: amountFormatted,
-        description: `Fee Collection Receipt #${receiptNumber} (${paymentMethod})`,
-        transactionDate: new Date(),
-        createdById: actorId,
+        actorUserId: actorId,
+        lines: [
+          {
+            accountId: debitAccountId,
+            debitAmount: amountFormatted,
+            particulars: `Fee Receipt #${receiptNumber}`,
+          },
+          {
+            accountId: creditAccountId,
+            creditAmount: amountFormatted,
+            particulars: `Student Receivable #${receiptNumber}`,
+          },
+        ],
+        tx,
       });
 
       // 6. Insert durable outbox domain event

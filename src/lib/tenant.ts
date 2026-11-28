@@ -178,16 +178,20 @@ export async function withTenant<T>(
 
       if (isSecurityGateAvailable === null) {
         try {
+          await tx.execute(sql`SAVEPOINT sp_check_sec_gate`);
           const checkRes = await tx.execute(sql`SELECT to_regprocedure('security.set_verified_tenant_context(uuid,text,text,bigint,text)') as proc`);
+          await tx.execute(sql`RELEASE SAVEPOINT sp_check_sec_gate`);
           const row = (checkRes as any).rows?.[0] || (checkRes as any)[0];
           isSecurityGateAvailable = row?.proc !== null && row?.proc !== undefined;
         } catch {
+          await tx.execute(sql`ROLLBACK TO SAVEPOINT sp_check_sec_gate`).catch(() => {});
           isSecurityGateAvailable = false;
         }
       }
 
       if (isSecurityGateAvailable) {
         try {
+          await tx.execute(sql`SAVEPOINT sp_set_sec_gate`);
           await tx.execute(sql`SELECT security.set_verified_tenant_context(
             ${capability.schoolId}::uuid,
             ${capability.actorId},
@@ -195,8 +199,11 @@ export async function withTenant<T>(
             ${capability.expiresAt}::bigint,
             ${capability.token}
           )`);
+          await tx.execute(sql`RELEASE SAVEPOINT sp_set_sec_gate`);
         } catch {
-          // Non-fatal if HMAC procedure throws; app.current_school_id is already set
+          // Roll back savepoint so the outer transaction does not enter 25P02 aborted state;
+          // app.current_school_id is already set for this transaction.
+          await tx.execute(sql`ROLLBACK TO SAVEPOINT sp_set_sec_gate`).catch(() => {});
         }
       }
     }
