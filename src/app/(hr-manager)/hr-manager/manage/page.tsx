@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { auth } from "@/auth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 
 export default async function HrManagerManagePage() {
-  await assertRouteAccess("/hr-manager/manage");
+  const session = await auth();
+  assertRouteAccess("/hr-manager/manage", (session?.user as any)?.role);
   redirect("/hr");
 }

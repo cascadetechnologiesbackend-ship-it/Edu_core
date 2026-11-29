@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { auth } from "@/auth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 
 export default async function ParentRightsRedirectPage() {
-  await assertRouteAccess("/parent/rights");
+  const session = await auth();
+  assertRouteAccess("/parent/rights", (session?.user as any)?.role);
   redirect("/portal/rights");
 }

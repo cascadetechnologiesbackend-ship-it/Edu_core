@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { auth } from "@/auth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 
 export default async function TransportManagerManagePage() {
-  await assertRouteAccess("/transport-manager/manage");
+  const session = await auth();
+  assertRouteAccess("/transport-manager/manage", (session?.user as any)?.role);
   redirect("/transport");
 }

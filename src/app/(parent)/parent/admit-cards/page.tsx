@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { auth } from "@/auth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 
 export default async function ParentAdmitCardsRedirectPage() {
-  await assertRouteAccess("/parent/admit-cards");
+  const session = await auth();
+  assertRouteAccess("/parent/admit-cards", (session?.user as any)?.role);
   redirect("/portal/admit-cards");
 }
