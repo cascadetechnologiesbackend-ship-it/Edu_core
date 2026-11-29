@@ -9,6 +9,8 @@ describe("TenantSecurityService HMAC Security", () => {
   it("throws fatal error in production when DATABASE_TENANT_HMAC_KEY is missing", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("DATABASE_TENANT_HMAC_KEY", "");
+    vi.stubEnv("ENCRYPTION_KEY", "");
+    vi.stubEnv("AUTH_SECRET", "");
 
     expect(() => TenantSecurityService.getSigningSecret()).toThrow(
       /DATABASE_TENANT_HMAC_KEY/

@@ -571,9 +571,11 @@ export async function requeueFailedRows(
   jobId: string,
   schoolId: string,
 ): Promise<BulkRunResult> {
-  const job = await db.query.reportCardJobs.findFirst({
-    where: and(eq(reportCardJobs.id, jobId), eq(reportCardJobs.schoolId, schoolId)),
-  });
+  const job = await withTenant(schoolId, async (tx) =>
+    tx.query.reportCardJobs.findFirst({
+      where: and(eq(reportCardJobs.id, jobId), eq(reportCardJobs.schoolId, schoolId)),
+    })
+  );
 
   if (!job) {
     throw new Error(`Report card job ${jobId} not found in school ${schoolId}`);

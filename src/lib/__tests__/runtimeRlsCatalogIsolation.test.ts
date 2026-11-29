@@ -60,7 +60,12 @@ describe("Runtime RLS & System Catalog Verification (SEC-RLS-CATALOG)", () => {
       const studentPolicies = policies.filter((p: any) => p.tablename === 'students');
       expect(studentPolicies.length).toBeGreaterThan(0);
       for (const p of studentPolicies) {
-        expect(p.qual || p.with_check).toContain("app.current_school_id");
+        const policyBody = (p.qual ?? "") + (p.with_check ?? "");
+        expect(
+          policyBody.includes("app.current_school_id") ||
+            policyBody.includes("security.is_tenant_verified") ||
+            policyBody.includes("current_verified_school_id")
+        ).toBe(true);
       }
     });
   });

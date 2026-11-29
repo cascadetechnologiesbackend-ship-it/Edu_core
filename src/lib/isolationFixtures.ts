@@ -247,6 +247,16 @@ export async function seedIsolationSchools() {
       };
 
       await client.query(
+        `UPDATE result_snapshots
+         SET is_current = false
+         WHERE school_id = $1::uuid
+           AND student_id = $2::uuid
+           AND setup_id <> $3::uuid
+           AND is_current = true`,
+        [s.id, s.studentId, s.setupId],
+      );
+
+      await client.query(
         `INSERT INTO result_snapshots (id, school_id, setup_id, student_id, version, payload, frozen_at, frozen_by_id, is_current, published_at)
          VALUES ($1, $2, $3, $4, 1, $5, NOW(), $6, true, NOW())
          ON CONFLICT (setup_id, student_id, version) DO UPDATE SET is_current = true`,

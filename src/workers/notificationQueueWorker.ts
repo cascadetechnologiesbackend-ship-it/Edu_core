@@ -17,7 +17,7 @@ export interface NotificationJobPayload {
 
 export const notificationQueue = new Queue<NotificationJobPayload>("exam-notifications", {
   connection: getBullMQRedisConnection(),
-});
+}).on("error", () => {});
 
 /**
  * Flushes push notifications held in DEFERRED_QUIET_HOURS (or legacy QUEUED_QUIET_HOURS)

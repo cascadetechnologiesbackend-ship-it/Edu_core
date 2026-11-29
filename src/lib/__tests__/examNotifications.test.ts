@@ -132,11 +132,15 @@ describe("S11 Layer 3 & S12 Layer 4: Examination Lifecycle Communication & Push 
   });
 
   it("3.1: notifyResultReleased creates in-app notice, push notification log, and contains ZERO marks or PII", async () => {
-    const res = await notifyResultReleased({
-      schoolId: schoolA,
-      setupId: testSetupAId,
-      triggeredById: ISOLATION_IDS.schoolA.adminUserId,
-    });
+    const res = await notifyResultReleased(
+      {
+        schoolId: schoolA,
+        setupId: testSetupAId,
+        triggeredById: ISOLATION_IDS.schoolA.adminUserId,
+      },
+      undefined,
+      () => false,
+    );
 
     expect(res.success).toBe(true);
     expect(res.inAppNoticeId).toBeDefined();
@@ -191,11 +195,15 @@ describe("S11 Layer 3 & S12 Layer 4: Examination Lifecycle Communication & Push 
     });
 
     // Verify parentAUserId has NO web push subscription currently
-    const res = await notifyResultReleased({
-      schoolId: schoolA,
-      setupId: testSetupAId,
-      triggeredById: ISOLATION_IDS.schoolA.adminUserId,
-    });
+    const res = await notifyResultReleased(
+      {
+        schoolId: schoolA,
+        setupId: testSetupAId,
+        triggeredById: ISOLATION_IDS.schoolA.adminUserId,
+      },
+      undefined,
+      () => false,
+    );
 
     expect(res.success).toBe(true);
     expect(res.smsQueuedCount).toBeGreaterThanOrEqual(1);
@@ -230,11 +238,15 @@ describe("S11 Layer 3 & S12 Layer 4: Examination Lifecycle Communication & Push 
         .onConflictDoNothing();
     });
 
-    const res = await notifyAdmitCardsReleased({
-      schoolId: schoolA,
-      examId: testExamAId,
-      triggeredById: ISOLATION_IDS.schoolA.adminUserId,
-    });
+    const res = await notifyAdmitCardsReleased(
+      {
+        schoolId: schoolA,
+        examId: testExamAId,
+        triggeredById: ISOLATION_IDS.schoolA.adminUserId,
+      },
+      undefined,
+      () => false,
+    );
 
     expect(res.success).toBe(true);
     expect(res.inAppNoticeId).toBeDefined();
@@ -300,11 +312,15 @@ describe("S11 Layer 3 & S12 Layer 4: Examination Lifecycle Communication & Push 
     const schoolBParentUserId = ISOLATION_IDS.schoolB.parentUserId;
 
     // Trigger School A result release
-    await notifyResultReleased({
-      schoolId: schoolA,
-      setupId: testSetupAId,
-      triggeredById: ISOLATION_IDS.schoolA.adminUserId,
-    });
+    await notifyResultReleased(
+      {
+        schoolId: schoolA,
+        setupId: testSetupAId,
+        triggeredById: ISOLATION_IDS.schoolA.adminUserId,
+      },
+      undefined,
+      () => false,
+    );
 
     // Probe under School A tenant: School B parent user MUST have zero push or sms logs
     await withTenant(schoolA, async (tx) => {
@@ -397,11 +413,15 @@ describe("S11 Layer 3 & S12 Layer 4: Examination Lifecycle Communication & Push 
       scopedSetupId = scopedSetup!.id;
     });
 
-    const res = await notifyResultReleased({
-      schoolId: schoolA,
-      setupId: scopedSetupId!,
-      triggeredById: ISOLATION_IDS.schoolA.adminUserId,
-    });
+    const res = await notifyResultReleased(
+      {
+        schoolId: schoolA,
+        setupId: scopedSetupId!,
+        triggeredById: ISOLATION_IDS.schoolA.adminUserId,
+      },
+      undefined,
+      () => false,
+    );
 
     expect(res.success).toBe(true);
     expect(res.pushSentCount).toBeGreaterThanOrEqual(1);

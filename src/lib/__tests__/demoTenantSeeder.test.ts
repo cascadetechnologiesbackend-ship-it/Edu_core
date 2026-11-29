@@ -135,6 +135,8 @@ describe("Phase D1-L5: The 900-Student Demo Tenant Seeder (Delhi Public Academy 
         const invoices = await tenantDb
           .select({
             id: feeInvoices.id,
+            studentId: feeInvoices.studentId,
+            feeStructureId: feeInvoices.feeStructureId,
             status: feeInvoices.status,
             netAmount: feeInvoices.netAmount,
             paidAmount: feeInvoices.paidAmount,
@@ -162,12 +164,8 @@ describe("Phase D1-L5: The 900-Student Demo Tenant Seeder (Delhi Public Academy 
         const structClassMap = new Map(feeStructs.map((fs) => [fs.id, fs.classId]));
         const studentClassMap = new Map(enrolledStudents.map((st) => [st.id, schoolSections.find((s) => s.id === st.sectionId)?.classId]));
         for (const inv of invoices) {
-          const invFull = await tenantDb.query.feeInvoices.findFirst({
-            where: eq(feeInvoices.id, inv.id),
-            columns: { studentId: true, feeStructureId: true },
-          });
-          const studentClassId = studentClassMap.get(invFull!.studentId);
-          const structClassId = structClassMap.get(invFull!.feeStructureId!);
+          const studentClassId = studentClassMap.get(inv.studentId);
+          const structClassId = structClassMap.get(inv.feeStructureId!);
           expect(structClassId).toBe(studentClassId);
         }
 
@@ -178,6 +176,7 @@ describe("Phase D1-L5: The 900-Student Demo Tenant Seeder (Delhi Public Academy 
         expect(payments.length).toBe(720);
 
         // 6. 45 Days Classroom Attendance & Realistic Absentees (~94% presence)
+        await tenantDb.execute(sql`SET LOCAL statement_timeout = 15000`);
         const [attCountRes] = await tenantDb
           .select({ count: sql<number>`count(*)` })
           .from(studentAttendance)
@@ -282,6 +281,7 @@ describe("Phase D1-L5: The 900-Student Demo Tenant Seeder (Delhi Public Academy 
           .where(eq(feeInvoices.schoolId, reRunResult.schoolId));
         expect(Number(totalInvoices?.count)).toBe(900);
 
+        await tenantDb.execute(sql`SET LOCAL statement_timeout = 15000`);
         const [totalAttendance] = await tenantDb
           .select({ count: sql<number>`count(*)` })
           .from(studentAttendance)

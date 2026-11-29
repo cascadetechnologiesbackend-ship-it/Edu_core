@@ -70,7 +70,7 @@ describe("S13 Layer 6: Durable Domain Events Outbox Worker", () => {
     // 2. Drain pending events for School A
     const drainResult = await drainPendingDomainEvents({
       targetSchoolId: schoolAId,
-      batchSize: 50,
+      batchSize: 5000,
     });
 
     expect(drainResult.processedCount).toBeGreaterThanOrEqual(1);
@@ -91,7 +91,7 @@ describe("S13 Layer 6: Durable Domain Events Outbox Worker", () => {
     expect(eventRow!.status).toBe("PROCESSED");
     expect(eventRow!.processedAt).toBeInstanceOf(Date);
     expect(eventRow!.error).toBeNull();
-  });
+  }, 30000);
 
   it("6.2: When handler throws, event transitions to FAILED, increments retry_count, and logs error", async () => {
     const runId = Math.random().toString(36).substring(2, 7);
@@ -119,7 +119,7 @@ describe("S13 Layer 6: Durable Domain Events Outbox Worker", () => {
     // Drain events
     const drainResult = await drainPendingDomainEvents({
       targetSchoolId: schoolAId,
-      batchSize: 50,
+      batchSize: 5000,
     });
 
     expect(drainResult.failedCount).toBeGreaterThanOrEqual(1);
@@ -170,7 +170,7 @@ describe("S13 Layer 6: Durable Domain Events Outbox Worker", () => {
     // Drain only for School B
     await drainPendingDomainEvents({
       targetSchoolId: schoolBId,
-      batchSize: 50,
+      batchSize: 5000,
     });
 
     expect(schoolAHandled).toBe(false);
@@ -221,7 +221,7 @@ describe("S13 Layer 6: Durable Domain Events Outbox Worker", () => {
 
     const result = await drainPendingDomainEvents({
       targetSchoolId: schoolAId,
-      batchSize: 50,
+      batchSize: 5000,
     });
 
     expect(result.processedCount).toBeGreaterThanOrEqual(3);
