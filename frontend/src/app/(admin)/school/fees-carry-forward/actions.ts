@@ -1,12 +1,13 @@
 "use server";
 
 import { withTenant } from "@/db";
-import { feeInvoices, feeCarryForwards } from "@/db/schema";
-import { eq, and, gt, inArray } from "drizzle-orm";
+import { feeInvoices } from "@/db/schema";
+import { eq, and, gt, inArray, isNull } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { logFeeAuditEvent } from "@/lib/auditLogger";
-import { revalidatePath } from "next/cache";
-import crypto from "crypto";
+import { createCarryForwardEntryAndInvoice } from "@schoolmitra/backend/lib/feeCarryForwardService";
+import { invalidateFinanceOnPayment } from "@/lib/financeCache";
+import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
 
 function toPaise(val: number | string | null | undefined): number {
   const n = typeof val === "string" ? parseFloat(val) : Number(val ?? 0);
@@ -37,6 +38,7 @@ export async function processFeesCarryForward(payload: {
   }
 
   let processedCount = 0;
+  const createdInvoiceIds: string[] = [];
 
   await withTenant(school.id, async (tx) => {
     const pendingInvoices = await tx.query.feeInvoices.findMany({
@@ -44,7 +46,8 @@ export async function processFeesCarryForward(payload: {
         eq(feeInvoices.schoolId, school.id),
         eq(feeInvoices.academicYearId, fromAcademicYearId),
         gt(feeInvoices.balanceAmount, "0"),
-        inArray(feeInvoices.studentId, studentIds)
+        inArray(feeInvoices.studentId, studentIds),
+        isNull(feeInvoices.deletedAt),
       ),
     });
 
@@ -59,61 +62,38 @@ export async function processFeesCarryForward(payload: {
       }
     }
 
-    for (const studentId of studentIds) {
+    for (const studentId of Array.from(new Set(studentIds))) {
       const duePaise = studentDuesPaiseMap.get(studentId) || 0;
       if (duePaise <= 0) continue;
 
+      const cfRes = await createCarryForwardEntryAndInvoice({
+        schoolId: school.id,
+        studentId,
+        fromAcademicYearId,
+        toAcademicYearId,
+        duePaise,
+        actorUserId: ctx.userId,
+        tx,
+      });
+
+      if (!cfRes.created || !cfRes.carryRecord) continue;
+
+      if (cfRes.openingInvoice?.id) {
+        createdInvoiceIds.push(cfRes.openingInvoice.id);
+      }
+
       const dueAmountStr = fromPaise(duePaise);
-
-      // 1. Record fee_carry_forwards row
-      const [carryRecord] = await tx
-        .insert(feeCarryForwards)
-        .values({
-          schoolId: school.id,
-          fromAcademicYearId,
-          toAcademicYearId,
-          studentId,
-          previousDueAmount: dueAmountStr,
-          carriedAmount: dueAmountStr,
-          status: "APPLIED",
-          appliedById: ctx.userId,
-        })
-        .returning();
-
-      if (!carryRecord) continue;
-
-      // 2. Generate opening due invoice (AUTO-09) in toAcademicYearId
-      const randSuffix = crypto.randomBytes(2).toString("hex").toUpperCase();
-      const invNumber = `CF-${Date.now().toString().slice(-6)}-${randSuffix}`;
-
-      const [openingInvoice] = await tx
-        .insert(feeInvoices)
-        .values({
-          schoolId: school.id,
-          studentId,
-          academicYearId: toAcademicYearId,
-          invoiceNumber: invNumber,
-          term: "ANNUAL",
-          grossAmount: dueAmountStr,
-          discountAmount: "0.00",
-          lateFeeAmount: "0.00",
-          taxAmount: "0.00",
-          netAmount: dueAmountStr,
-          paidAmount: "0.00",
-          balanceAmount: dueAmountStr,
-          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-          status: "PENDING",
-        })
-        .returning();
-
-      // 3. Immutable audit log
       await logFeeAuditEvent(tx, {
         schoolId: school.id,
         action: "FEE_CARRIED_FORWARD",
         entityType: "FEE_CARRY_FORWARD",
-        entityId: carryRecord.id,
+        entityId: cfRes.carryRecord.id,
         previousData: { dueAmount: dueAmountStr, fromAcademicYearId },
-        newData: { openingInvoiceId: openingInvoice?.id, invNumber, toAcademicYearId },
+        newData: {
+          openingInvoiceId: cfRes.openingInvoice?.id,
+          invNumber: cfRes.openingInvoice?.invoiceNumber,
+          toAcademicYearId,
+        },
         reason: `Rolled forward pending balance ₹${dueAmountStr} from session ${fromAcademicYearId} to ${toAcademicYearId}`,
         performedById: ctx.userId,
       });
@@ -122,8 +102,7 @@ export async function processFeesCarryForward(payload: {
     }
   });
 
-  revalidatePath("/school/fees-carry-forward");
-  revalidatePath("/school/due-fees");
-  revalidatePath("/school/fee-audit");
+  await invalidateFinanceOnPayment(school.id, createdInvoiceIds);
+  safeRevalidateFinancePaths();
   return { success: true, count: processedCount };
 }

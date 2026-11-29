@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import Script from "next/script";
+import { useRouter } from "next/navigation";
+import { loadRazorpaySdk } from "@/lib/razorpayClientSdk";
 import {
   CreditCard,
   Search,
@@ -79,14 +80,20 @@ export function CounterCollectionClient({
   schoolName,
   schoolAddress,
   schoolPhone,
+  initialStudentId,
+  initialInvoiceId,
 }: {
   initialStudents: StudentSearchResult[];
   bankAccounts: BankAccountOption[];
   schoolName: string;
   schoolAddress?: string | undefined;
   schoolPhone?: string | undefined;
+  initialStudentId?: string | undefined;
+  initialInvoiceId?: string | undefined;
 }) {
+  const router = useRouter();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const autoLoadedStudentIdRef = useRef<string | null>(null);
 
   // Search State
   const [searchTerm, setSearchTerm] = useState("");
@@ -198,65 +205,122 @@ export function CounterCollectionClient({
   };
 
   // Load consolidated fee summary & pending invoices when a student is selected
-  const handleSelectStudent = useCallback(async (stu: StudentSearchResult) => {
-    setSelectedStudent(stu);
-    setLoadingInvoices(true);
-    setSelectedItems({});
-    setStudentSummary(null);
-    setStudentConcessions([]);
-    setShowPaymentHistory(false);
-    setCashTendered("");
-    setUpiQrUrl(null);
+  const handleSelectStudent = useCallback(
+    async (stu: StudentSearchResult, focusInvoiceId?: string) => {
+      setSelectedStudent(stu);
+      setLoadingInvoices(true);
+      setSelectedItems({});
+      setStudentSummary(null);
+      setStudentConcessions([]);
+      setShowPaymentHistory(false);
+      setCashTendered("");
+      setUpiQrUrl(null);
 
-    // Save to recents
-    setRecentStudents((prev) => {
-      const filtered = prev.filter((p) => p.id !== stu.id);
-      const updated = [stu, ...filtered].slice(0, 5);
-      try {
-        localStorage.setItem("edu_counter_recent_students", JSON.stringify(updated));
-      } catch (e) {}
-      return updated;
-    });
-
-    const [invRes, cardRes] = await Promise.all([
-      getStudentInvoicesAction(stu.id),
-      getStudentFeeCardAction(stu.id),
-    ]);
-    setLoadingInvoices(false);
-
-    if (cardRes.success && cardRes.summary) {
-      setStudentSummary(cardRes.summary);
-      setStudentConcessions(cardRes.feeCard?.concessions || []);
-      if (cardRes.feeCard) {
-        setSelectedStudent((prev) =>
-          prev
-            ? {
-                ...prev,
-                className: cardRes.feeCard!.className,
-                sectionName: cardRes.feeCard!.sectionName,
-              }
-            : prev,
-        );
+      // Save to recents (deferred update with resolved name below when auto-loaded)
+      if (stu.name && stu.name !== "Loading student...") {
+        setRecentStudents((prev) => {
+          const filtered = prev.filter((p) => p.id !== stu.id);
+          const updated = [stu, ...filtered].slice(0, 5);
+          try {
+            localStorage.setItem("edu_counter_recent_students", JSON.stringify(updated));
+          } catch (e) {}
+          return updated;
+        });
       }
-    }
 
-    if (invRes.success && invRes.invoices) {
-      setStudentInvoices(invRes.invoices);
-      // Default: select ALL pending invoices with full balance amount
-      const initialMap: Record<string, SelectedInvoiceItem> = {};
-      invRes.invoices.forEach((inv) => {
-        initialMap[inv.id] = {
-          invoiceId: inv.id,
-          amountToPay: inv.balanceAmount,
-          discountAdjustment: 0,
-          lateFeeAdjustment: inv.suggestedLateFee > 0 ? inv.suggestedLateFee : 0,
-        };
-      });
-      setSelectedItems(initialMap);
-    } else {
-      toast.error(invRes.message || "Failed to load student dues");
-    }
-  }, []);
+      const [invRes, cardRes] = await Promise.all([
+        getStudentInvoicesAction(stu.id),
+        getStudentFeeCardAction(stu.id),
+      ]);
+      setLoadingInvoices(false);
+
+      if (cardRes.success && cardRes.summary) {
+        setStudentSummary(cardRes.summary);
+        setStudentConcessions(cardRes.feeCard?.concessions || []);
+        if (cardRes.feeCard) {
+          const card = cardRes.feeCard;
+          const hydrated: StudentSearchResult = {
+            ...stu,
+            admissionNumber: card.admissionNumber || stu.admissionNumber,
+            fullName: card.fullName || card.name || stu.name,
+            name: card.name || card.fullName || stu.name,
+            className: card.className,
+            sectionName: card.sectionName,
+            totalDue: cardRes.summary.totalOutstanding,
+            pendingInvoiceCount:
+              card.pendingInvoiceCount ??
+              card.invoices?.filter((inv) =>
+                ["PENDING", "PARTIAL", "OVERDUE"].includes(inv.status),
+              ).length ??
+              0,
+          };
+          setSelectedStudent(hydrated);
+          setRecentStudents((prev) => {
+            const filtered = prev.filter((p) => p.id !== hydrated.id);
+            const updated = [hydrated, ...filtered].slice(0, 5);
+            try {
+              localStorage.setItem("edu_counter_recent_students", JSON.stringify(updated));
+            } catch (e) {}
+            return updated;
+          });
+        }
+      }
+
+      if (invRes.success && invRes.invoices) {
+        setStudentInvoices(invRes.invoices);
+        const initialMap: Record<string, SelectedInvoiceItem> = {};
+        const matchedTarget =
+          focusInvoiceId && invRes.invoices.some((inv) => inv.id === focusInvoiceId)
+            ? focusInvoiceId
+            : null;
+        const invoicesToCheck = matchedTarget
+          ? invRes.invoices.filter((inv) => inv.id === matchedTarget)
+          : invRes.invoices;
+
+        invoicesToCheck.forEach((inv) => {
+          initialMap[inv.id] = {
+            invoiceId: inv.id,
+            amountToPay: inv.balanceAmount,
+            discountAdjustment: 0,
+            lateFeeAdjustment: inv.suggestedLateFee > 0 ? inv.suggestedLateFee : 0,
+          };
+        });
+        setSelectedItems(initialMap);
+      } else {
+        toast.error(invRes.message || "Failed to load student dues");
+      }
+    },
+    [],
+  );
+
+  // Auto-load student & target invoice when navigated via ?studentId=...&invoiceId=...
+  useEffect(() => {
+    if (!initialStudentId) return;
+    const loadKey = `${initialStudentId}:${initialInvoiceId || ""}`;
+    if (autoLoadedStudentIdRef.current === loadKey) return;
+    autoLoadedStudentIdRef.current = loadKey;
+
+    const matchFromList =
+      searchResults.find((s) => s.id === initialStudentId) ||
+      initialStudents.find((s) => s.id === initialStudentId);
+
+    const seed: StudentSearchResult = matchFromList || {
+      id: initialStudentId,
+      admissionNumber: "",
+      fullName: "Loading student...",
+      name: "Loading student...",
+      className: "Loading...",
+      sectionName: null,
+      creditBalance: 0,
+      advanceBalance: 0,
+      invoices: [],
+      payments: [],
+      concessions: [],
+      reminders: [],
+    };
+
+    void handleSelectStudent(seed, initialInvoiceId);
+  }, [initialStudentId, initialInvoiceId, initialStudents, searchResults, handleSelectStudent]);
 
   // Toggle invoice inclusion
   const toggleInvoice = (inv: InvoiceDetail) => {
@@ -359,11 +423,19 @@ export function CounterCollectionClient({
 
     setIsOpeningRzp(true);
     try {
+      const RazorpayCtor = await loadRazorpaySdk();
+
       const res = await fetch("/api/razorpay/order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           invoiceId: firstInvoice,
+          invoiceIds: itemsToSubmit.map((it) => it.invoiceId),
+          allocations: itemsToSubmit.map((it) => ({
+            invoiceId: it.invoiceId,
+            amount: it.amountToPay,
+          })),
+          bankAccountId: bankAccountId === "CASH" ? undefined : bankAccountId,
           amount: grandTotalPayable,
         }),
       });
@@ -375,6 +447,8 @@ export function CounterCollectionClient({
         return;
       }
 
+      const selectedBank = bankAccounts.find((b) => b.id === bankAccountId);
+
       const options = {
         key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "rzp_test_TlW4pDX3FlFmRx",
         amount: order.amount,
@@ -384,44 +458,69 @@ export function CounterCollectionClient({
         order_id: order.id,
         handler: async function (response: any) {
           toast.loading("Verifying online counter collection with bank...", { id: "rzp-counter-verify" });
-          const verifyRes = await fetch("/api/razorpay/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            }),
-          });
-          const verifyData = await verifyRes.json();
-          toast.dismiss("rzp-counter-verify");
+          try {
+            const verifyRes = await fetch("/api/razorpay/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            toast.dismiss("rzp-counter-verify");
 
-          if (verifyRes.ok && verifyData.success) {
-            toast.success(`Online Payment verified! Receipt #${verifyData.receiptNumber}`);
-            setTransactionReference(response.razorpay_payment_id);
+            if (verifyRes.ok && verifyData.success) {
+              toast.success(`Online Payment verified! Receipt #${verifyData.receiptNumber}`);
+              setTransactionReference(response.razorpay_payment_id);
 
-            // Record multi-invoice collection
-            const payload: MultiInvoiceCollectionPayload = {
-              studentId: selectedStudent.id,
-              items: itemsToSubmit.map((it) => ({
-                invoiceId: it.invoiceId,
-                amountPaid: it.amountToPay,
-                discountAdjustment: it.discountAdjustment > 0 ? it.discountAdjustment : undefined,
-                lateFeeAdjustment: it.lateFeeAdjustment > 0 ? it.lateFeeAdjustment : undefined,
-              })),
-              paymentMethod: "ONLINE",
-              bankAccountId: bankAccountId === "CASH" ? null : bankAccountId,
-              transactionReference: response.razorpay_payment_id,
-              remarks: remarks.trim() || `Razorpay Counter Settlement: ${response.razorpay_payment_id}`,
-            };
-            const colRes = await processCounterCollection(payload);
-            if (colRes.success && colRes.receiptNumber) {
-              setReceiptData(colRes.receiptData as any);
+              // /api/razorpay/verify already settled all selected invoices, installments,
+              // fee audit logs, double-entry RECEIPT voucher, and bank balance atomically.
+              const settledItems = itemsToSubmit.map((it) => {
+                const inv = studentInvoices.find((row) => row.id === it.invoiceId);
+                const prevBalance = inv ? inv.balanceAmount : it.amountToPay;
+                return {
+                  feeHeadName: inv?.feeHeadName || "School Fee",
+                  invoiceNumber: inv?.invoiceNumber || it.invoiceId,
+                  term: inv?.term || "Current Term",
+                  grossAmount: inv?.grossAmount ?? it.amountToPay,
+                  discountAmount: inv?.discountAmount,
+                  lateFeeAmount: inv?.lateFeeAmount,
+                  amountPaid: it.amountToPay,
+                  balanceRemaining: Math.max(0, Math.round((prevBalance - it.amountToPay) * 100) / 100),
+                };
+              });
+
+              setReceiptData({
+                schoolName,
+                schoolAddress,
+                schoolPhone,
+                receiptNumber: verifyData.receiptNumber || "RECORDED",
+                date: new Date().toLocaleString("en-IN"),
+                student: {
+                  name: selectedStudent.name,
+                  admissionNumber: selectedStudent.admissionNumber,
+                  className: selectedStudent.className,
+                },
+                items: settledItems,
+                totalAmountPaid: grandTotalPayable,
+                paymentMethod: "ONLINE",
+                bankName: selectedBank ? `${selectedBank.bankName} - ${selectedBank.accountName}` : undefined,
+                transactionReference: response.razorpay_payment_id,
+                remarks: remarks.trim() || `Razorpay Counter Settlement: ${response.razorpay_payment_id}`,
+                paymentId: verifyData.paymentId || "",
+              });
               setReceiptModalOpen(true);
               handleNextStudent();
+            } else {
+              toast.error("Signature verification failed: " + (verifyData.error || "Unknown error"));
             }
-          } else {
-            toast.error("Signature verification failed: " + (verifyData.error || "Unknown error"));
+          } catch (verifyErr: any) {
+            toast.dismiss("rzp-counter-verify");
+            toast.error("Verification failed: " + (verifyErr?.message || "Connection error"));
+          } finally {
+            setIsOpeningRzp(false);
           }
         },
         prefill: {
@@ -438,15 +537,16 @@ export function CounterCollectionClient({
         },
       };
 
-      if (typeof window !== "undefined" && (window as any).Razorpay) {
-        const rzp = new (window as any).Razorpay(options);
-        rzp.open();
-      } else {
-        toast.error("Razorpay SDK is loading, please try again in a moment.");
+      const rzp = new RazorpayCtor(options);
+      if (typeof rzp.on === "function") {
+        rzp.on("payment.failed", (failureResp: any) => {
+          setIsOpeningRzp(false);
+          toast.error(failureResp?.error?.description || "Gateway payment failed.");
+        });
       }
+      rzp.open();
     } catch (err: any) {
       toast.error("Gateway error: " + err.message);
-    } finally {
       setIsOpeningRzp(false);
     }
   };
@@ -514,6 +614,7 @@ export function CounterCollectionClient({
       );
 
       setReceiptModalOpen(true);
+      router.refresh();
     } else {
       toast.error(res.message || "Failed to process collection.");
     }
@@ -532,6 +633,9 @@ export function CounterCollectionClient({
     setTransactionReference("");
     setRemarks("");
     setUpiQrUrl(null);
+    if (typeof window !== "undefined" && window.location.search) {
+      window.history.replaceState(null, "", "/school/collect-fees");
+    }
     setTimeout(() => searchInputRef.current?.focus(), 150);
   };
 
@@ -1298,7 +1402,6 @@ export function CounterCollectionClient({
         data={receiptData}
         onCollectNext={handleNextStudent}
       />
-      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
     </>
   );
 }

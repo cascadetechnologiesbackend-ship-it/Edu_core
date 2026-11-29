@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRight, RefreshCw, AlertCircle, CheckCircle2, User, ChevronRight } from "lucide-react";
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowRight, RefreshCw, AlertCircle, CheckCircle2, User, ChevronRight, CreditCard } from "lucide-react";
 import { processFeesCarryForward } from "./actions";
 
 interface StudentPendingDue {
@@ -15,6 +17,7 @@ interface StudentPendingDue {
 
 interface CarryForwardClientProps {
   academicYears: { id: string; name: string; isActive: boolean }[];
+  initialFromYearId?: string;
   studentsWithDues: StudentPendingDue[];
   previousMigrations: {
     id: string;
@@ -29,14 +32,27 @@ interface CarryForwardClientProps {
 
 export function CarryForwardClient({
   academicYears,
+  initialFromYearId,
   studentsWithDues,
   previousMigrations,
 }: CarryForwardClientProps) {
-  const [fromYearId, setFromYearId] = useState(academicYears[0]?.id || "");
-  const [toYearId, setToYearId] = useState(academicYears[1]?.id || "");
+  const router = useRouter();
+  const [fromYearId, setFromYearId] = useState(
+    initialFromYearId || academicYears[0]?.id || "",
+  );
+  const [toYearId, setToYearId] = useState(() => {
+    const active = academicYears.find((y) => y.isActive && y.id !== (initialFromYearId || academicYears[0]?.id));
+    if (active) return active.id;
+    const alt = academicYears.find((y) => y.id !== (initialFromYearId || academicYears[0]?.id));
+    return alt?.id || academicYears[1]?.id || "";
+  });
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>(
     studentsWithDues.map((s) => s.studentId)
   );
+
+  useEffect(() => {
+    setSelectedStudentIds(studentsWithDues.map((s) => s.studentId));
+  }, [studentsWithDues]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: "success" | "error"; message: string } | null>(
     null
@@ -93,6 +109,7 @@ export function CarryForwardClient({
           message: `Successfully carried forward dues for ${res.count} student(s) into the new academic year!`,
         });
         setSelectedStudentIds([]);
+        router.refresh();
       }
     } catch (err: any) {
       setStatusMsg({
@@ -142,7 +159,13 @@ export function CarryForwardClient({
             </label>
             <select
               value={fromYearId}
-              onChange={(e) => setFromYearId(e.target.value)}
+              onChange={(e) => {
+                const nextFrom = e.target.value;
+                setFromYearId(nextFrom);
+                router.push(
+                  `/school/fees-carry-forward?fromYearId=${encodeURIComponent(nextFrom)}` as any,
+                );
+              }}
               className="w-full text-sm rounded-xl border border-border/40 bg-card px-3 py-2.5 text-foreground focus:outline-none focus:ring-2 focus:ring-[#248A3D] dark:focus:ring-[#30D158]"
             >
               {academicYears.map((ay) => (
@@ -269,9 +292,17 @@ export function CarryForwardClient({
                         ₹{s.pendingDue.toLocaleString("en-IN")}
                       </td>
                       <td className="py-3 px-4 text-center text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] bg-muted/60 text-foreground">
-                          Create Opening Invoice <ChevronRight className="w-3 h-3" />
-                        </span>
+                        <div className="inline-flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] bg-muted/60 text-foreground">
+                            Create Opening Invoice <ChevronRight className="w-3 h-3" />
+                          </span>
+                          <Link
+                            href={`/school/collect-fees?studentId=${encodeURIComponent(s.studentId)}` as any}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#248A3D] hover:bg-[#1f7232] text-white text-[11px] font-semibold transition"
+                          >
+                            <CreditCard className="w-3 h-3" /> Collect
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

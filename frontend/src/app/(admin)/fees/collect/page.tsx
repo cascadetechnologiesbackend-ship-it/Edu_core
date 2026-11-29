@@ -3,10 +3,11 @@ import { redirect } from "next/navigation";
 export default function FeeCollectPage({
   searchParams,
 }: {
-  searchParams?: { studentId?: string };
+  searchParams?: { studentId?: string; invoiceId?: string };
 }) {
-  const target = searchParams?.studentId
-    ? `/school/collect-fees?studentId=${searchParams.studentId}`
-    : "/school/collect-fees";
-  redirect(target);
+  const qs = new URLSearchParams();
+  if (searchParams?.studentId) qs.set("studentId", searchParams.studentId);
+  if (searchParams?.invoiceId) qs.set("invoiceId", searchParams.invoiceId);
+  const query = qs.toString();
+  redirect(query ? `/school/collect-fees?${query}` : "/school/collect-fees");
 }

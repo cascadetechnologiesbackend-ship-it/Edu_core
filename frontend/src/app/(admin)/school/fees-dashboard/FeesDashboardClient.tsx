@@ -560,7 +560,7 @@ export function FeesDashboardClient({
                       </td>
                       <td className="py-3 px-4 text-right">
                         <Link
-                          href={`/school/collect-fees` as any}
+                          href={`/school/collect-fees?studentId=${encodeURIComponent(item.studentId)}` as any}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-semantic-interactive hover:bg-semantic-interactive/90 text-white font-semibold text-[11px] shadow-xs transition active:scale-95"
                         >
                           <CreditCard className="w-3.5 h-3.5" /> Collect
@@ -617,7 +617,7 @@ export function FeesDashboardClient({
                     </div>
 
                     <Link
-                      href={`/school/collect-fees` as any}
+                      href={`/school/collect-fees?studentId=${encodeURIComponent(item.studentId)}` as any}
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-semantic-interactive hover:bg-semantic-interactive/90 text-white font-bold text-xs shadow-xs transition active:scale-95"
                     >
                       <CreditCard className="w-4 h-4" /> Collect Fee

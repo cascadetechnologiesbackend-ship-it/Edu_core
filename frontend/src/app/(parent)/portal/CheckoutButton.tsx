@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Script from "next/script";
 import { CreditCard, Loader2, CheckCircle2, Download } from "lucide-react";
 import { toast } from "sonner";
+import { loadRazorpaySdk } from "@/lib/razorpayClientSdk";
 
 export interface RazorpayPaymentSuccessData {
   paymentId: string;
@@ -11,8 +11,15 @@ export interface RazorpayPaymentSuccessData {
   downloadUrl?: string;
 }
 
+export interface RazorpayPaymentAllocation {
+  invoiceId: string;
+  amount: number;
+}
+
 export interface RazorpayPaymentButtonProps {
   invoiceId: string;
+  invoiceIds?: string[];
+  allocations?: RazorpayPaymentAllocation[];
   amount: number;
   studentName?: string;
   parentEmail?: string;
@@ -24,6 +31,8 @@ export interface RazorpayPaymentButtonProps {
 
 export function CheckoutButton({
   invoiceId,
+  invoiceIds,
+  allocations,
   amount,
   studentName,
   parentEmail,
@@ -43,11 +52,19 @@ export function CheckoutButton({
 
     setLoading(true);
     try {
-      // 1. Create Razorpay Order
+      // 1. Load Razorpay Checkout SDK (points to local emulator when configured)
+      const RazorpayCtor = await loadRazorpaySdk();
+
+      // 2. Create Razorpay Order
       const res = await fetch("/api/razorpay/order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ invoiceId, amount }),
+        body: JSON.stringify({
+          invoiceId,
+          ...(invoiceIds && invoiceIds.length > 0 ? { invoiceIds } : {}),
+          ...(allocations && allocations.length > 0 ? { allocations } : {}),
+          amount,
+        }),
       });
 
       const order = await res.json();
@@ -58,7 +75,7 @@ export function CheckoutButton({
         return;
       }
 
-      // 2. Configure Razorpay modal
+      // 3. Configure Razorpay modal
       const keyId =
         process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "rzp_test_TlW4pDX3FlFmRx";
 
@@ -74,7 +91,7 @@ export function CheckoutButton({
             setLoading(true);
             toast.loading("Verifying payment signature with bank gateway...", { id: "rzp-verify" });
 
-            // 3. Client signature verification
+            // 4. Client signature verification & full accounting settlement
             const verifyRes = await fetch("/api/razorpay/verify", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -130,13 +147,18 @@ export function CheckoutButton({
         },
       };
 
-      if (typeof window !== "undefined" && (window as any).Razorpay) {
-        const rzp = new (window as any).Razorpay(options);
-        rzp.open();
-      } else {
-        toast.error("Payment SDK is loading, please try again in a moment.");
-        setLoading(false);
+      const rzp = new RazorpayCtor(options);
+      if (typeof rzp.on === "function") {
+        rzp.on("payment.failed", (failureResp: any) => {
+          setLoading(false);
+          const reason =
+            failureResp?.error?.description ||
+            failureResp?.error?.reason ||
+            "Payment was declined by the gateway.";
+          toast.error(`Payment failed: ${reason}`);
+        });
       }
+      rzp.open();
     } catch (err: any) {
       toast.error("Gateway error: " + (err.message || "Could not connect to payment server"));
       setLoading(false);
@@ -148,8 +170,6 @@ export function CheckoutButton({
 
   return (
     <>
-      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
-
       {receiptUrl ? (
         <a
           href={receiptUrl}

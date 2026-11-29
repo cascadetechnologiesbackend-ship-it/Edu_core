@@ -1,6 +1,6 @@
 "use server";
 
-import { db, withTenant } from "@/db";
+import { withTenant } from "@/db";
 import {
   feeRefunds,
   feePayments,
@@ -10,13 +10,12 @@ import {
   bankAccounts,
   students,
   classes,
+  paymentGatewayLogs,
 } from "@/db/schema";
 import { eq, and, sql, desc } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { logFeeAuditEvent } from "@/lib/auditLogger";
 import { decryptData } from "@/lib/encryption";
-import crypto from "crypto";
 import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
 import {
   assertAcademicYearNotLocked,
@@ -25,6 +24,13 @@ import {
   getStudentReceivableChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
 import { invalidateFinanceOnPayment } from "@/lib/financeCache";
+import { syncCarryForwardStatusForStudents } from "@schoolmitra/backend/lib/feeCarryForwardService";
+import { fetchGatewayPayment, refundGatewayPayment } from "@/lib/razorpayGateway";
+import {
+  extractRazorpayPaymentId,
+  parseGatewayMetadata,
+  safeRevalidateFinancePaths,
+} from "@/lib/onlinePaymentSettlementService";
 
 export interface RefundRequestPayload {
   feePaymentId: string;
@@ -174,40 +180,44 @@ export async function requestFeeRefund(payload: RefundRequestPayload) {
       };
     }
 
-    const [newRefund] = await db
-      .insert(feeRefunds)
-      .values({
+    const newRefund = await withTenant(school.id, async (tx) => {
+      const [inserted] = await tx
+        .insert(feeRefunds)
+        .values({
+          schoolId: school.id,
+          feePaymentId: payment.id,
+          refundAmount: refundAmount.toFixed(2),
+          reason: reason.trim(),
+          status: "PENDING",
+        })
+        .returning();
+
+      if (!inserted) return null;
+
+      await logFeeAuditEvent(tx, {
         schoolId: school.id,
-        feePaymentId: payment.id,
-        refundAmount: refundAmount.toFixed(2),
-        reason: reason.trim(),
-        status: "PENDING",
-      })
-      .returning();
+        action: "REQUEST_FEE_REFUND",
+        entityType: "FEE_REFUND",
+        entityId: inserted.id,
+        performedById: ctx.userId,
+        reason: `Refund requested for Receipt #${payment.receiptNumber}: ${reason.trim()}`,
+        previousData: null,
+        newData: {
+          paymentId: payment.id,
+          receiptNumber: payment.receiptNumber,
+          invoiceId: payment.feeInvoiceId,
+          refundAmount: refundAmount.toFixed(2),
+        },
+      });
+
+      return inserted;
+    });
 
     if (!newRefund) {
       return { success: false, message: "Failed to persist refund record" };
     }
 
-    await logFeeAuditEvent(db, {
-      schoolId: school.id,
-      action: "REQUEST_FEE_REFUND",
-      entityType: "FEE_REFUND",
-      entityId: newRefund.id,
-      performedById: ctx.userId,
-      reason: `Refund requested for Receipt #${payment.receiptNumber}: ${reason.trim()}`,
-      previousData: null,
-      newData: {
-        paymentId: payment.id,
-        receiptNumber: payment.receiptNumber,
-        invoiceId: payment.feeInvoiceId,
-        refundAmount: refundAmount.toFixed(2),
-      },
-    });
-
-    revalidatePath("/school/refunds");
-    revalidatePath("/school/fees-dashboard");
-    revalidatePath("/school/transactions");
+    safeRevalidateFinancePaths();
 
     return { success: true, message: `Refund request for ₹${refundAmount.toFixed(2)} submitted successfully` };
   } catch (error: any) {
@@ -224,59 +234,65 @@ export async function approveFeeRefund(refundId: string) {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
     const school = await requireSchool(ctx);
 
-    const refund = await db.query.feeRefunds.findFirst({
-      where: and(eq(feeRefunds.id, refundId), eq(feeRefunds.schoolId, school.id)),
-      with: {
-        payment: true,
-      },
+    const outcome = await withTenant(school.id, async (tx) => {
+      const refund = await tx.query.feeRefunds.findFirst({
+        where: and(eq(feeRefunds.id, refundId), eq(feeRefunds.schoolId, school.id)),
+        with: {
+          payment: true,
+        },
+      });
+
+      if (!refund) return { success: false as const, message: "Refund request not found" };
+      if (refund.status !== "PENDING") {
+        return { success: false as const, message: `Cannot approve refund in ${refund.status} status` };
+      }
+
+      // Separation of duties: Requestor != Approver (enforced even for SUPER_ADMIN)
+      const requestLog = await tx.query.feeAuditLogs.findFirst({
+        where: and(
+          eq(feeAuditLogs.schoolId, school.id),
+          eq(feeAuditLogs.entityType, "FEE_REFUND"),
+          eq(feeAuditLogs.entityId, refund.id),
+          eq(feeAuditLogs.action, "REQUEST_FEE_REFUND"),
+        ),
+        orderBy: [desc(feeAuditLogs.createdAt)],
+      });
+      if (requestLog?.performedById && requestLog.performedById === ctx.userId) {
+        return {
+          success: false as const,
+          message: "Separation of duties: Refund requestor cannot approve their own refund request.",
+        };
+      }
+
+      const now = new Date();
+      await tx
+        .update(feeRefunds)
+        .set({
+          status: "APPROVED",
+          approvedById: ctx.userId,
+          approvedAt: now,
+          updatedAt: now,
+        })
+        .where(and(eq(feeRefunds.id, refund.id), eq(feeRefunds.schoolId, school.id)));
+
+      await logFeeAuditEvent(tx, {
+        schoolId: school.id,
+        action: "APPROVE_FEE_REFUND",
+        entityType: "FEE_REFUND",
+        entityId: refund.id,
+        performedById: ctx.userId,
+        reason: `Refund approved by ${ctx.role} for Receipt #${refund.payment?.receiptNumber || "N/A"}`,
+        previousData: { status: refund.status },
+        newData: { status: "APPROVED", refundAmount: refund.refundAmount },
+      });
+
+      return { success: true as const, message: "Refund request approved" };
     });
 
-    if (!refund) return { success: false, message: "Refund request not found" };
-    if (refund.status !== "PENDING") {
-      return { success: false, message: `Cannot approve refund in ${refund.status} status` };
+    if (outcome.success) {
+      safeRevalidateFinancePaths();
     }
-
-    // Separation of duties: Requestor != Approver (enforced even for SUPER_ADMIN)
-    const requestLog = await db.query.feeAuditLogs.findFirst({
-      where: and(
-        eq(feeAuditLogs.schoolId, school.id),
-        eq(feeAuditLogs.entityType, "FEE_REFUND"),
-        eq(feeAuditLogs.entityId, refund.id),
-        eq(feeAuditLogs.action, "REQUEST_FEE_REFUND"),
-      ),
-      orderBy: [desc(feeAuditLogs.createdAt)],
-    });
-    if (requestLog?.performedById && requestLog.performedById === ctx.userId) {
-      return {
-        success: false,
-        message: "Separation of duties: Refund requestor cannot approve their own refund request.",
-      };
-    }
-
-    const now = new Date();
-    await db
-      .update(feeRefunds)
-      .set({
-        status: "APPROVED",
-        approvedById: ctx.userId,
-        approvedAt: now,
-        updatedAt: now,
-      })
-      .where(and(eq(feeRefunds.id, refund.id), eq(feeRefunds.schoolId, school.id)));
-
-    await logFeeAuditEvent(db, {
-      schoolId: school.id,
-      action: "APPROVE_FEE_REFUND",
-      entityType: "FEE_REFUND",
-      entityId: refund.id,
-      performedById: ctx.userId,
-      reason: `Refund approved by ${ctx.role} for Receipt #${refund.payment?.receiptNumber || "N/A"}`,
-      previousData: { status: refund.status },
-      newData: { status: "APPROVED", refundAmount: refund.refundAmount },
-    });
-
-    revalidatePath("/school/refunds");
-    return { success: true, message: "Refund request approved" };
+    return outcome;
   } catch (error: any) {
     return { success: false, message: error.message };
   }
@@ -291,57 +307,63 @@ export async function rejectFeeRefund(refundId: string, reason?: string) {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
     const school = await requireSchool(ctx);
 
-    const refund = await db.query.feeRefunds.findFirst({
-      where: and(eq(feeRefunds.id, refundId), eq(feeRefunds.schoolId, school.id)),
-      with: {
-        payment: true,
-      },
+    const outcome = await withTenant(school.id, async (tx) => {
+      const refund = await tx.query.feeRefunds.findFirst({
+        where: and(eq(feeRefunds.id, refundId), eq(feeRefunds.schoolId, school.id)),
+        with: {
+          payment: true,
+        },
+      });
+
+      if (!refund) return { success: false as const, message: "Refund request not found" };
+      if (refund.status !== "PENDING" && refund.status !== "APPROVED") {
+        return { success: false as const, message: `Cannot reject refund in ${refund.status} status` };
+      }
+
+      // Separation of duties: Requestor != Rejector (enforced even for SUPER_ADMIN)
+      const requestLog = await tx.query.feeAuditLogs.findFirst({
+        where: and(
+          eq(feeAuditLogs.schoolId, school.id),
+          eq(feeAuditLogs.entityType, "FEE_REFUND"),
+          eq(feeAuditLogs.entityId, refund.id),
+          eq(feeAuditLogs.action, "REQUEST_FEE_REFUND"),
+        ),
+        orderBy: [desc(feeAuditLogs.createdAt)],
+      });
+      if (requestLog?.performedById && requestLog.performedById === ctx.userId) {
+        return {
+          success: false as const,
+          message: "Separation of duties: Refund requestor cannot reject their own refund request.",
+        };
+      }
+
+      const now = new Date();
+      await tx
+        .update(feeRefunds)
+        .set({
+          status: "REJECTED",
+          updatedAt: now,
+        })
+        .where(and(eq(feeRefunds.id, refund.id), eq(feeRefunds.schoolId, school.id)));
+
+      await logFeeAuditEvent(tx, {
+        schoolId: school.id,
+        action: "REJECT_FEE_REFUND",
+        entityType: "FEE_REFUND",
+        entityId: refund.id,
+        performedById: ctx.userId,
+        reason: `Refund rejected by ${ctx.role}: ${reason || "No reason specified"}`,
+        previousData: { status: refund.status },
+        newData: { status: "REJECTED" },
+      });
+
+      return { success: true as const, message: "Refund request rejected" };
     });
 
-    if (!refund) return { success: false, message: "Refund request not found" };
-    if (refund.status !== "PENDING" && refund.status !== "APPROVED") {
-      return { success: false, message: `Cannot reject refund in ${refund.status} status` };
+    if (outcome.success) {
+      safeRevalidateFinancePaths();
     }
-
-    // Separation of duties: Requestor != Rejector (enforced even for SUPER_ADMIN)
-    const requestLog = await db.query.feeAuditLogs.findFirst({
-      where: and(
-        eq(feeAuditLogs.schoolId, school.id),
-        eq(feeAuditLogs.entityType, "FEE_REFUND"),
-        eq(feeAuditLogs.entityId, refund.id),
-        eq(feeAuditLogs.action, "REQUEST_FEE_REFUND"),
-      ),
-      orderBy: [desc(feeAuditLogs.createdAt)],
-    });
-    if (requestLog?.performedById && requestLog.performedById === ctx.userId) {
-      return {
-        success: false,
-        message: "Separation of duties: Refund requestor cannot reject their own refund request.",
-      };
-    }
-
-    const now = new Date();
-    await db
-      .update(feeRefunds)
-      .set({
-        status: "REJECTED",
-        updatedAt: now,
-      })
-      .where(and(eq(feeRefunds.id, refund.id), eq(feeRefunds.schoolId, school.id)));
-
-    await logFeeAuditEvent(db, {
-      schoolId: school.id,
-      action: "REJECT_FEE_REFUND",
-      entityType: "FEE_REFUND",
-      entityId: refund.id,
-      performedById: ctx.userId,
-      reason: `Refund rejected by ${ctx.role}: ${reason || "No reason specified"}`,
-      previousData: { status: refund.status },
-      newData: { status: "REJECTED" },
-    });
-
-    revalidatePath("/school/refunds");
-    return { success: true, message: "Refund request rejected" };
+    return outcome;
   } catch (error: any) {
     return { success: false, message: error.message };
   }
@@ -349,20 +371,23 @@ export async function rejectFeeRefund(refundId: string, reason?: string) {
 
 /**
  * Processes an approved refund:
+ * - For ONLINE (Razorpay) payments, dispatches gateway refund FIRST before DB mutation
  * - Atomic transaction:
  *   1. Marks fee_refunds status as PROCESSED with processedAt
  *   2. Restores fee_invoices balance: balanceAmount += refundAmount, paidAmount -= refundAmount
  *   3. Debits primary or chosen bank account balance
- *   4. Writes reversal DEBIT entry into account_ledger_transactions
- *   5. Writes immutable audit log via logFeeAuditEvent
+ *   4. Writes balanced PAYMENT voucher into vouchers/voucher_lines/account_ledger_transactions
+ *   5. Syncs payment_gateway_logs status/metadata & writes immutable fee_audit_logs entry
  */
 export async function processFeeRefund(refundId: string, bankAccountId?: string) {
   try {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
     const school = await requireSchool(ctx);
 
-    const refund = await withTenant(school.id, async (tx) => {
-      return await tx.query.feeRefunds.findFirst({
+    const { refund, defaultBankId } = await withTenant(school.id, async (tx) => {
+      await assertAcademicYearNotLocked(school.id, new Date(), tx);
+
+      const refundRow = await tx.query.feeRefunds.findFirst({
         where: and(eq(feeRefunds.id, refundId), eq(feeRefunds.schoolId, school.id)),
         with: {
           payment: {
@@ -372,6 +397,16 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
           },
         },
       });
+
+      let bankId: string | null = bankAccountId || null;
+      if (!bankId) {
+        const defaultBank = await tx.query.bankAccounts.findFirst({
+          where: and(eq(bankAccounts.schoolId, school.id), eq(bankAccounts.isActive, true)),
+        });
+        if (defaultBank) bankId = defaultBank.id;
+      }
+
+      return { refund: refundRow, defaultBankId: bankId };
     });
 
     if (!refund) return { success: false, message: "Refund request not found" };
@@ -385,20 +420,38 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
     const refundAmountNum = parseFloat(refund.refundAmount || "0");
     const payment = refund.payment;
     const invoice = payment.invoice;
+    const resolvedBankId = defaultBankId;
 
-    // Enforce fiscal lock invariant (ACC-06)
-    await assertAcademicYearNotLocked(school.id, new Date(), db);
+    // For ONLINE Razorpay payments, invoke gateway refund API before committing DB reversal
+    const gatewayPaymentId =
+      payment.paymentMethod === "ONLINE"
+        ? extractRazorpayPaymentId(
+            payment.transactionReference,
+            payment.receiptGroupId,
+          )
+        : null;
 
-    // Resolve bank account to debit
-    let resolvedBankId = bankAccountId || null;
-    if (!resolvedBankId) {
-      const defaultBank = await db.query.bankAccounts.findFirst({
-        where: and(eq(bankAccounts.schoolId, school.id), eq(bankAccounts.isActive, true)),
-      });
-      if (defaultBank) resolvedBankId = defaultBank.id;
+    let gatewayRefundId: string | null = null;
+    if (gatewayPaymentId) {
+      const existingGwPayment = await fetchGatewayPayment(gatewayPaymentId).catch(() => null);
+      const refundPaise = Math.round(refundAmountNum * 100);
+      const alreadyRefundedPaise = existingGwPayment?.amount_refunded ?? 0;
+      const gwTotalPaise = existingGwPayment?.amount ?? refundPaise;
+
+      if (
+        existingGwPayment &&
+        (existingGwPayment.refund_status === "full" ||
+          alreadyRefundedPaise + refundPaise > gwTotalPaise)
+      ) {
+        gatewayRefundId = `already-refunded-${gatewayPaymentId}`;
+      } else {
+        const gwRefund = await refundGatewayPayment(gatewayPaymentId, refundPaise);
+        gatewayRefundId = gwRefund.id;
+      }
     }
 
     await withTenant(school.id, async (tx) => {
+      await assertAcademicYearNotLocked(school.id, new Date(), tx);
       const now = new Date();
 
       // 1. Mark refund as PROCESSED
@@ -417,7 +470,6 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
       const newPaid = Math.max(0, currentPaid - refundAmountNum);
       const newBalance = currentBalance + refundAmountNum;
 
-      // Status logic: if balance remaining > 0, set to PARTIAL or OVERDUE
       const isOverdue = invoice.dueDate && new Date(invoice.dueDate) < now;
       const newStatus = newBalance <= 0 ? "PAID" : isOverdue ? "OVERDUE" : "PARTIAL";
 
@@ -432,9 +484,8 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
         .where(and(eq(feeInvoices.id, invoice.id), eq(feeInvoices.schoolId, school.id)));
 
       // 3. Debit bank account if specified
-      let bankBalanceAfter = "0";
       if (resolvedBankId) {
-        const [updatedBank] = await tx
+        await tx
           .update(bankAccounts)
           .set({
             currentBalance: sql`${bankAccounts.currentBalance} - ${refundAmountNum.toFixed(2)}`,
@@ -442,10 +493,9 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
           })
           .where(and(eq(bankAccounts.id, resolvedBankId), eq(bankAccounts.schoolId, school.id)))
           .returning();
-        if (updatedBank) bankBalanceAfter = updatedBank.currentBalance;
       }
 
-      // 4. Post reversal ledger DEBIT entry restoring student receivable
+      // 4. Post balanced reversal PAYMENT voucher restoring student receivable
       const debitAccountId = await getStudentReceivableChartAccountId(school.id, tx);
       const creditAccountId = resolvedBankId
         ? await getBankAccountChartAccountId(school.id, resolvedBankId, tx)
@@ -477,7 +527,57 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
         tx,
       });
 
-      // 5. Immutable audit log
+      // 5. Sync linked payment_gateway_logs row if this was an online Razorpay payment
+      if (gatewayPaymentId) {
+        const gwLog = await tx.query.paymentGatewayLogs.findFirst({
+          where: and(
+            eq(paymentGatewayLogs.schoolId, school.id),
+            eq(paymentGatewayLogs.gatewayPaymentId, gatewayPaymentId),
+          ),
+        });
+        if (gwLog) {
+          const meta = parseGatewayMetadata(gwLog.webhookPayload);
+          const syncedIds = Array.isArray(meta.refundSyncedIds)
+            ? [...meta.refundSyncedIds]
+            : [];
+          if (gatewayRefundId && !syncedIds.includes(gatewayRefundId)) {
+            syncedIds.push(gatewayRefundId);
+          }
+          const logTotal = parseFloat(gwLog.amount || "0");
+          const prevRefundedTotal =
+            typeof meta.refundedAmountInr === "number" ? meta.refundedAmountInr : 0;
+          const nextRefundedTotal = prevRefundedTotal + refundAmountNum;
+          const nextGwStatus =
+            nextRefundedTotal + 0.01 >= logTotal ? "REFUNDED" : gwLog.status;
+
+          await tx
+            .update(paymentGatewayLogs)
+            .set({
+              status: nextGwStatus,
+              webhookPayload: JSON.stringify({
+                ...meta,
+                lastRefundId: gatewayRefundId,
+                refundedAmountInr: nextRefundedTotal,
+                refundSyncedIds: syncedIds.slice(-20),
+              }),
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(paymentGatewayLogs.id, gwLog.id),
+                eq(paymentGatewayLogs.schoolId, school.id),
+              ),
+            );
+        }
+      }
+
+      // 6. Sync carry-forward status if refund reopens a CF invoice & audit log
+      await syncCarryForwardStatusForStudents(
+        school.id,
+        [payment.studentId],
+        tx,
+      );
+
       await logFeeAuditEvent(tx, {
         schoolId: school.id,
         action: "PROCESS_FEE_REFUND",
@@ -491,6 +591,7 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
           receiptNumber: payment.receiptNumber,
           feeInvoiceId: invoice.id,
           reversalLedgerTx: postedRefund.voucher.voucherNumber,
+          gatewayRefundId,
           bankAccountId: resolvedBankId,
           refundAmount: refundAmountNum.toFixed(2),
           status: "PROCESSED",
@@ -498,16 +599,16 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
       });
     });
 
-    // Invalidate tenant S2 finance caches matching payment, dues, and accounts tags
+    // Invalidate tenant S2 finance caches & revalidate across all finance/role views
     await invalidateFinanceOnPayment(school.id, invoice?.id ? [invoice.id] : undefined);
+    safeRevalidateFinancePaths();
 
-    revalidatePath("/school/refunds");
-    revalidatePath("/school/fees-dashboard");
-    revalidatePath("/school/accounting/dashboard");
-    revalidatePath("/school/transactions");
-    revalidatePath("/school/due-fees");
-
-    return { success: true, message: `Refund of ₹${refundAmountNum.toFixed(2)} processed successfully with ledger reversal.` };
+    return {
+      success: true,
+      message: gatewayRefundId
+        ? `Refund of ₹${refundAmountNum.toFixed(2)} processed with Razorpay (${gatewayRefundId}) and ledger reversal.`
+        : `Refund of ₹${refundAmountNum.toFixed(2)} processed successfully with ledger reversal.`,
+    };
   } catch (error: any) {
     return { success: false, message: error.message };
   }

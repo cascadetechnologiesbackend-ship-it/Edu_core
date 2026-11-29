@@ -12,6 +12,24 @@ if (process.env.ANALYZE === "true") {
   }
 }
 
+const extraRzpOrigins = [
+  process.env.NEXT_PUBLIC_RAZORPAY_CHECKOUT_URL,
+  process.env.RAZORPAY_API_BASE_URL,
+]
+  .map((raw) => {
+    if (!raw || !raw.trim()) return "";
+    try {
+      const parsed = new URL(raw.trim());
+      return parsed.protocol === "http:" || parsed.protocol === "https:"
+        ? parsed.origin
+        : "";
+    } catch {
+      return "";
+    }
+  })
+  .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+  .join(" ");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Support reverse-proxy base path when hosted under cascade-erp.in/educore
@@ -75,13 +93,13 @@ const nextConfig = {
             value: [
               "default-src 'self'",
               process.env.NODE_ENV === "production"
-                ? "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://cdn.razorpay.com https://www.clarity.ms https://scripts.clarity.ms"
-                : "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com https://cdn.razorpay.com https://www.clarity.ms https://scripts.clarity.ms",
+                ? `script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://cdn.razorpay.com https://www.clarity.ms https://scripts.clarity.ms${extraRzpOrigins ? ` ${extraRzpOrigins}` : ""}`
+                : `script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com https://cdn.razorpay.com https://www.clarity.ms https://scripts.clarity.ms${extraRzpOrigins ? ` ${extraRzpOrigins}` : ""}`,
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' data: https://fonts.gstatic.com",
               "img-src 'self' data: blob: https:",
-              "connect-src 'self' https://api.razorpay.com https://*.razorpay.com https://*.clarity.ms https://c.bing.com",
-              "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com",
+              `connect-src 'self' https://api.razorpay.com https://*.razorpay.com https://*.clarity.ms https://c.bing.com${extraRzpOrigins ? ` ${extraRzpOrigins}` : ""}`,
+              `frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com${extraRzpOrigins ? ` ${extraRzpOrigins}` : ""}`,
               "object-src 'none'",
               "base-uri 'self'",
             ].join("; "),

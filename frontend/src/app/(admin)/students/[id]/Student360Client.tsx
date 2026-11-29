@@ -1339,15 +1339,25 @@ export function Student360Client({
                   </p>
                 </div>
 
-                {data.canMutateFees && (
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={handleGenerateInvoices}
-                      disabled={generatingInvoices}
-                      className="bg-primary hover:bg-primary/95 text-white font-bold py-2 px-3.5 rounded-xl text-xs shadow-xs transition-colors disabled:opacity-50 min-h-[40px]"
-                    >
-                      {generatingInvoices ? "Generating..." : "Generate Fee Bills"}
-                    </button>
+                {(data.canMutateFees || (totalOutstanding > 0 && data.canViewFees)) && (
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {totalOutstanding > 0 && data.canViewFees && (
+                      <Link
+                        href={`/school/collect-fees?studentId=${encodeURIComponent(data.id)}` as any}
+                        className="inline-flex items-center gap-1.5 bg-[#248A3D] hover:bg-[#1f7232] text-white font-bold py-2 px-3.5 rounded-xl text-xs shadow-xs transition-colors min-h-[40px]"
+                      >
+                        Collect Fee
+                      </Link>
+                    )}
+                    {data.canMutateFees && (
+                      <button
+                        onClick={handleGenerateInvoices}
+                        disabled={generatingInvoices}
+                        className="bg-primary hover:bg-primary/95 text-white font-bold py-2 px-3.5 rounded-xl text-xs shadow-xs transition-colors disabled:opacity-50 min-h-[40px]"
+                      >
+                        {generatingInvoices ? "Generating..." : "Generate Fee Bills"}
+                      </button>
+                    )}
                     <Link
                       href={`/students/${data.id}/fees`}
                       className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1"

@@ -29,14 +29,20 @@ import {
   assertAcademicYearNotLocked,
   getBankAccountChartAccountId,
   getCashMainChartAccountId,
+  getFeeRevenueClearingChartAccountId,
   getStudentReceivableChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import {
+  getCarriedFromYearIdsByStudent,
+  syncCarryForwardStatusForStudents,
+} from "@schoolmitra/backend/lib/feeCarryForwardService";
 import {
   projectToStudentFeeCard,
   fetchStudentFeeCard,
 } from "@/lib/studentFeeCard";
 import { archiveReceiptPdfToS3 } from "@/workers/financeAutomation";
 import { invalidateFinanceOnPayment } from "@/lib/financeCache";
+import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -146,7 +152,12 @@ export async function searchStudentsAction(
   options?: { offset?: number; limit?: number },
 ) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+      "PRINCIPAL",
+    ] as const);
     const school = await requireSchool(ctx);
 
     const cleanQuery = (query || "").trim();
@@ -430,16 +441,26 @@ export async function searchStudentsAction(
 
       // 4. Fetch pending/overdue invoices for matched students to compute total dues (integer paise)
       const matchedIds = matchedStudents.map((s) => s.id);
-      const studentInvoices = await tx.query.feeInvoices.findMany({
-        where: and(
-          eq(feeInvoices.schoolId, school.id),
-          inArray(feeInvoices.studentId, matchedIds),
-          inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
-        ),
-      });
+      const [studentInvoices, carriedFromMap] = await Promise.all([
+        tx.query.feeInvoices.findMany({
+          where: and(
+            eq(feeInvoices.schoolId, school.id),
+            inArray(feeInvoices.studentId, matchedIds),
+            inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
+            isNull(feeInvoices.deletedAt),
+          ),
+        }),
+        getCarriedFromYearIdsByStudent(school.id, tx, matchedIds),
+      ]);
 
       const duesMap = new Map<string, { totalDuePaise: number; count: number }>();
       for (const inv of studentInvoices) {
+        if (
+          inv.academicYearId &&
+          carriedFromMap.get(inv.studentId)?.has(inv.academicYearId)
+        ) {
+          continue;
+        }
         const existing = duesMap.get(inv.studentId) || { totalDuePaise: 0, count: 0 };
         existing.totalDuePaise += toPaise(inv.balanceAmount);
         existing.count += 1;
@@ -506,14 +527,21 @@ export interface StudentFinancialSummary {
  */
 export async function getStudentFeeCardAction(studentId: string) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+      "PRINCIPAL",
+    ] as const);
     const school = await requireSchool(ctx);
 
     if (!studentId) {
       return { success: false, message: "Student ID is required", feeCard: null, summary: null };
     }
 
-    const feeCard = await fetchStudentFeeCard(db, school.id, studentId);
+    const feeCard = await withTenant(school.id, async (tx) =>
+      fetchStudentFeeCard(tx, school.id, studentId),
+    );
     if (!feeCard) {
       return { success: false, message: "Student not found", feeCard: null, summary: null };
     }
@@ -624,7 +652,12 @@ export async function getStudentFeeCardAction(studentId: string) {
  */
 export async function getStudentInvoicesAction(studentId: string) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+      "PRINCIPAL",
+    ] as const);
     const school = await requireSchool(ctx);
 
     if (!studentId) {
@@ -632,21 +665,29 @@ export async function getStudentInvoicesAction(studentId: string) {
     }
 
     const invoices = await withTenant(school.id, async (tx) => {
-      return await tx.query.feeInvoices.findMany({
-        where: and(
-          eq(feeInvoices.schoolId, school.id),
-          eq(feeInvoices.studentId, studentId),
-          inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
-        ),
-        with: {
-          feeStructure: {
-            with: {
-              feeHead: true,
+      const [invRows, carriedFromMap] = await Promise.all([
+        tx.query.feeInvoices.findMany({
+          where: and(
+            eq(feeInvoices.schoolId, school.id),
+            eq(feeInvoices.studentId, studentId),
+            inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
+            isNull(feeInvoices.deletedAt),
+          ),
+          with: {
+            feeStructure: {
+              with: {
+                feeHead: true,
+              },
             },
           },
-        },
-        orderBy: [desc(feeInvoices.dueDate)],
-      });
+          orderBy: [desc(feeInvoices.dueDate)],
+        }),
+        getCarriedFromYearIdsByStudent(school.id, tx, [studentId]),
+      ]);
+      const carriedYears = carriedFromMap.get(studentId);
+      return invRows.filter(
+        (inv) => !(inv.academicYearId && carriedYears?.has(inv.academicYearId)),
+      );
     });
 
     const now = new Date();
@@ -677,7 +718,11 @@ export async function getStudentInvoicesAction(studentId: string) {
       return {
         id: inv.id,
         invoiceNumber: inv.invoiceNumber,
-        feeHeadName: inv.feeStructure?.feeHead?.name || "Fee Invoice",
+        feeHeadName:
+          inv.feeStructure?.feeHead?.name ||
+          (typeof inv.invoiceNumber === "string" && inv.invoiceNumber.startsWith("CF-")
+            ? "Carried Forward Balance"
+            : "Fee Invoice"),
         term: inv.term,
         dueDate: inv.dueDate ? new Date(inv.dueDate).toISOString() : new Date().toISOString(),
         grossAmount: fromPaise(toPaise(inv.grossAmount)),
@@ -745,7 +790,12 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
   let idempotencyKey: string | null = null;
 
   try {
-    ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+    ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+      "PRINCIPAL",
+    ] as const);
     school = await requireSchool(ctx);
 
     let studentId = "";
@@ -932,6 +982,8 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
     await withTenant(school.id, async (tx) => {
       let itemIndex = 0;
       const recordedInvoiceIds: string[] = [];
+      let totalDiscountAdjPaise = 0;
+      let totalLateFeeAdjPaise = 0;
 
       for (const item of items) {
         const itemAmountPaidPaise = Math.round(item.amountPaid * 100);
@@ -974,6 +1026,8 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
           item.lateFeeAdjustment && item.lateFeeAdjustment > 0
             ? Math.round(item.lateFeeAdjustment * 100)
             : 0;
+        totalDiscountAdjPaise += discountAdjPaise;
+        totalLateFeeAdjPaise += lateFeeAdjPaise;
 
         const currentDiscountPaise = toPaise(lockedInvoice.discountAmount) + discountAdjPaise;
         const currentLateFeePaise = toPaise(lockedInvoice.lateFeeAmount) + lateFeeAdjPaise;
@@ -1076,7 +1130,12 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
         );
 
         receiptItems.push({
-          feeHeadName: invoice.feeStructure?.feeHead?.name || "Fee Invoice",
+          feeHeadName:
+            invoice.feeStructure?.feeHead?.name ||
+            (typeof invoice.invoiceNumber === "string" &&
+            invoice.invoiceNumber.startsWith("CF-")
+              ? "Carried Forward Balance"
+              : "Fee Invoice"),
           invoiceNumber: invoice.invoiceNumber,
           term: invoice.term,
           grossAmount: fromPaise(currentGrossPaise),
@@ -1100,8 +1159,54 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
       const creditAccountId = await getStudentReceivableChartAccountId(school.id, tx);
 
       const formattedTotal = (totalAmountPaidPaise / 100).toFixed(2);
+      const receivableCreditPaise = Math.max(
+        0,
+        totalAmountPaidPaise + totalDiscountAdjPaise - totalLateFeeAdjPaise,
+      );
 
       if (primaryPaymentId && totalAmountPaidPaise > 0) {
+        const voucherLines: Array<{
+          accountId: string;
+          debitAmount?: string;
+          creditAmount?: string;
+          particulars: string;
+        }> = [
+          {
+            accountId: debitAccountId,
+            debitAmount: formattedTotal,
+            particulars: `Receipt #${baseReceiptNumber} (${paymentMethod})`,
+          },
+        ];
+
+        if (totalDiscountAdjPaise > 0 || totalLateFeeAdjPaise > 0) {
+          const feeRevenueAccountId = await getFeeRevenueClearingChartAccountId(
+            school.id,
+            tx,
+          );
+          if (totalDiscountAdjPaise > 0) {
+            voucherLines.push({
+              accountId: feeRevenueAccountId,
+              debitAmount: (totalDiscountAdjPaise / 100).toFixed(2),
+              particulars: `Counter Fee Deduction / Waiver #${baseReceiptNumber}`,
+            });
+          }
+          if (totalLateFeeAdjPaise > 0) {
+            voucherLines.push({
+              accountId: feeRevenueAccountId,
+              creditAmount: (totalLateFeeAdjPaise / 100).toFixed(2),
+              particulars: `Counter Late Fee Assessment #${baseReceiptNumber}`,
+            });
+          }
+        }
+
+        if (receivableCreditPaise > 0) {
+          voucherLines.push({
+            accountId: creditAccountId,
+            creditAmount: (receivableCreditPaise / 100).toFixed(2),
+            particulars: `Student Receivable #${baseReceiptNumber}`,
+          });
+        }
+
         await postSystemVoucher({
           schoolId: school.id,
           voucherType: "RECEIPT",
@@ -1113,20 +1218,13 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
           sourceId: primaryPaymentId,
           bankAccountId: bankAccountId === "CASH" ? null : bankAccountId,
           actorUserId: ctx.userId,
-          lines: [
-            {
-              accountId: debitAccountId,
-              debitAmount: formattedTotal,
-              particulars: `Receipt #${baseReceiptNumber} (${paymentMethod})`,
-            },
-            {
-              accountId: creditAccountId,
-              creditAmount: formattedTotal,
-              particulars: `Student Receivable #${baseReceiptNumber}`,
-            },
-          ],
+          lines: voucherLines,
           tx,
         });
+      }
+
+      if (resolvedStudentId) {
+        await syncCarryForwardStatusForStudents(school.id, [resolvedStudentId], tx);
       }
 
       // 5. If deposited into bank account, increment current balance in integer paise
@@ -1169,11 +1267,11 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
       await invalidateFinanceOnPayment(school.id, items.map((i) => i.invoiceId));
     }
 
-    revalidatePath("/school/collect-fees");
-    revalidatePath("/school/transactions");
-    revalidatePath("/school/due-fees");
-    revalidatePath("/school/accounting/dashboard");
-    revalidatePath("/school/fees-dashboard");
+    safeRevalidateFinancePaths(
+      resolvedStudentId
+        ? [`/students/${resolvedStudentId}`, `/students/${resolvedStudentId}/fees`]
+        : [],
+    );
 
     const nowDateStr = new Date().toLocaleString("en-IN");
 

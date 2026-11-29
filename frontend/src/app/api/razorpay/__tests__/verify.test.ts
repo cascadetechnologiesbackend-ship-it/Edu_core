@@ -82,16 +82,19 @@ vi.mock("@schoolmitra/backend/lib/voucherPostingService", () => ({
 describe("POST /api/razorpay/verify", () => {
   const secret = "u43q6hmds0h51Ri7qkkI8Bru";
   const originalEnv = { ...process.env };
+  const originalFetch = globalThis.fetch;
   const mockSchoolId = "sch_12345678_school";
 
   beforeEach(() => {
     process.env = { ...originalEnv };
+    delete process.env.RAZORPAY_API_BASE_URL;
     process.env.RAZORPAY_KEY_SECRET = secret;
     vi.clearAllMocks();
   });
 
   afterEach(() => {
     process.env = { ...originalEnv };
+    globalThis.fetch = originalFetch;
   });
 
   it("returns 401 when user is not authenticated", async () => {
@@ -244,5 +247,157 @@ describe("POST /api/razorpay/verify", () => {
     expect(data.receiptNumber).toBeDefined();
     expect(mockTx.update).toHaveBeenCalled();
     expect(mockTx.insert).toHaveBeenCalled();
+  });
+
+  it("confirms and auto-captures authorized payment on local emulator before settling", async () => {
+    process.env.RAZORPAY_API_BASE_URL = "http://localhost:3100";
+    process.env.RAZORPAY_KEY_ID = "rzp_test_TlW4pDX3FlFmRx";
+    const { auth } = await import("@/lib/auth");
+    (auth as any).mockResolvedValue({
+      user: { id: "usr_parent_01", role: "PARENT", schoolId: mockSchoolId },
+    });
+
+    const orderId = "order_emu_verify";
+    const paymentId = "pay_emu_verify";
+    const validSignature = crypto
+      .createHmac("sha256", secret)
+      .update(`${orderId}|${paymentId}`)
+      .digest("hex");
+
+    (db.query.paymentGatewayLogs.findFirst as any).mockResolvedValue({
+      id: "log_emu_1",
+      schoolId: mockSchoolId,
+      feeInvoiceId: "inv_1",
+      gatewayOrderId: orderId,
+      amount: "5000.00",
+      status: "CREATED",
+    });
+    (db.query.feeInvoices.findFirst as any).mockResolvedValue({
+      id: "inv_1",
+      schoolId: mockSchoolId,
+      studentId: "stu_1",
+      paidAmount: "0.00",
+      netAmount: "5000.00",
+      balanceAmount: "5000.00",
+      status: "PENDING",
+    });
+
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: paymentId,
+            order_id: orderId,
+            amount: 500000,
+            currency: "INR",
+            status: "authorized",
+            method: "upi",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: paymentId,
+            order_id: orderId,
+            amount: 500000,
+            currency: "INR",
+            status: "captured",
+            method: "upi",
+            fee: 1180,
+            tax: 180,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    globalThis.fetch = mockFetch as any;
+
+    const req = new Request("http://localhost:3000/api/razorpay/verify", {
+      method: "POST",
+      body: JSON.stringify({
+        razorpay_order_id: orderId,
+        razorpay_payment_id: paymentId,
+        razorpay_signature: validSignature,
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.success).toBe(true);
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      1,
+      `http://localhost:3100/v1/payments/${paymentId}`,
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      2,
+      `http://localhost:3100/v1/payments/${paymentId}/capture`,
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("rejects verification if emulator reports payment status failed", async () => {
+    process.env.RAZORPAY_API_BASE_URL = "http://localhost:3100";
+    process.env.RAZORPAY_KEY_ID = "rzp_test_TlW4pDX3FlFmRx";
+    const { auth } = await import("@/lib/auth");
+    (auth as any).mockResolvedValue({
+      user: { id: "usr_parent_01", role: "PARENT", schoolId: mockSchoolId },
+    });
+
+    const orderId = "order_emu_fail";
+    const paymentId = "pay_emu_fail";
+    const validSignature = crypto
+      .createHmac("sha256", secret)
+      .update(`${orderId}|${paymentId}`)
+      .digest("hex");
+
+    (db.query.paymentGatewayLogs.findFirst as any).mockResolvedValue({
+      id: "log_emu_2",
+      schoolId: mockSchoolId,
+      feeInvoiceId: "inv_1",
+      gatewayOrderId: orderId,
+      amount: "5000.00",
+      status: "CREATED",
+    });
+    (db.query.feeInvoices.findFirst as any).mockResolvedValue({
+      id: "inv_1",
+      schoolId: mockSchoolId,
+      studentId: "stu_1",
+      paidAmount: "0.00",
+      netAmount: "5000.00",
+      balanceAmount: "5000.00",
+      status: "PENDING",
+    });
+
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: paymentId,
+          order_id: orderId,
+          amount: 500000,
+          currency: "INR",
+          status: "failed",
+          error_description: "Insufficient balance in test account",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    ) as any;
+
+    const req = new Request("http://localhost:3000/api/razorpay/verify", {
+      method: "POST",
+      body: JSON.stringify({
+        razorpay_order_id: orderId,
+        razorpay_payment_id: paymentId,
+        razorpay_signature: validSignature,
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+    const data = await res.json();
+    expect(data.error).toContain("Insufficient balance");
   });
 });

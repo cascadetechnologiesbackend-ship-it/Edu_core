@@ -1,26 +1,40 @@
 import { db, withPlatformContext, withTenant } from "@/db";
 import {
+  feeAuditLogs,
   feeInvoices,
   feePayments,
+  feeRefunds,
   paymentGatewayLogs,
-  accountLedgerTransactions,
-  bankAccounts,
 } from "@/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
-import { archiveReceiptPdfToS3 } from "@/workers/financeAutomation";
 import {
-  getBankAccountChartAccountId,
-  getCashMainChartAccountId,
-  getStudentReceivableChartAccountId,
-} from "@/lib/chartOfAccountsEngine";
-import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
+  extractRazorpayPaymentId,
+  finalizeOnlineSettlementPostCommit,
+  findExistingPaymentsForGatewayTx,
+  parseGatewayMetadata,
+  safeRevalidateFinancePaths,
+  settleOnlineGatewayOrder,
+} from "@/lib/onlinePaymentSettlementService";
+
+function appendEventId(
+  existing: unknown,
+  eventId: string | null | undefined,
+): string[] {
+  const prev = Array.isArray(existing)
+    ? existing.filter((x): x is string => typeof x === "string")
+    : [];
+  if (!eventId) return prev;
+  if (prev.includes(eventId)) return prev;
+  return [...prev.slice(-24), eventId];
+}
 
 export async function POST(req: Request) {
   try {
     const rawBody = await req.text();
     const signature = req.headers.get("x-razorpay-signature");
+    const eventId = req.headers.get("x-razorpay-event-id");
 
     if (!signature) {
       return NextResponse.json({ error: "Missing signature" }, { status: 400 });
@@ -37,24 +51,83 @@ export async function POST(req: Request) {
       .update(rawBody)
       .digest("hex");
 
-      const expectedBuf = Buffer.from(expectedSignature, "utf8");
-      const sigBuf = Buffer.from(signature, "utf8");
+    const expectedBuf = Buffer.from(expectedSignature, "utf8");
+    const sigBuf = Buffer.from(signature, "utf8");
 
-      if (
-        expectedBuf.length !== sigBuf.length ||
-        !crypto.timingSafeEqual(expectedBuf, sigBuf)
-      ) {
-        return NextResponse.json(
-          { error: "Invalid signature" },
-          { status: 400 },
-        );
-      }
+    if (
+      expectedBuf.length !== sigBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, sigBuf)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid signature" },
+        { status: 400 },
+      );
+    }
 
     const event = JSON.parse(rawBody);
+    const eventName: string | undefined = event?.event;
 
-    if (event.event === "payment.captured") {
-      const payment = event.payload.payment.entity;
-      const orderId = payment.order_id;
+    if (eventName === "payment.authorized") {
+      const payment = event?.payload?.payment?.entity;
+      if (!payment?.order_id) {
+        return NextResponse.json({ success: true, message: "Missing order_id" });
+      }
+
+      const log = await withPlatformContext(async (tx) => {
+        const client = tx?.query?.paymentGatewayLogs ? tx : db;
+        return await client.query.paymentGatewayLogs.findFirst({
+          where: eq(paymentGatewayLogs.gatewayOrderId, payment.order_id),
+        });
+      });
+
+      if (!log) {
+        return NextResponse.json({ success: true, message: "Unrelated order" });
+      }
+
+      const meta = parseGatewayMetadata(log.webhookPayload);
+      if (eventId && Array.isArray(meta.processedEventIds) && meta.processedEventIds.includes(eventId)) {
+        return NextResponse.json({ success: true, deduplicated: true, message: "Duplicate event ignored" });
+      }
+
+      if (log.status === "PAID" || log.status === "REFUNDED") {
+        return NextResponse.json({ success: true, message: "Order already fulfilled" });
+      }
+
+      await withTenant(log.schoolId, async (tx) => {
+        await tx
+          .update(paymentGatewayLogs)
+          .set({
+            status: "ATTEMPTED",
+            gatewayPaymentId: payment.id || log.gatewayPaymentId,
+            webhookPayload: JSON.stringify({
+              ...meta,
+              lastEvent: "payment.authorized",
+              authorizedPaymentId: payment.id,
+              method: payment.method || meta.method,
+              ...(eventId ? { processedEventIds: appendEventId(meta.processedEventIds, eventId) } : {}),
+            }),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(paymentGatewayLogs.id, log.id),
+              sql`${paymentGatewayLogs.status} NOT IN ('PAID', 'REFUNDED')`,
+            ),
+          );
+      });
+
+      safeRevalidateFinancePaths(["/school/online-payments"]);
+      return NextResponse.json({ success: true, status: "ATTEMPTED" });
+    }
+
+    if (eventName === "payment.captured" || eventName === "order.paid") {
+      const payment = event?.payload?.payment?.entity;
+      const orderEntity = event?.payload?.order?.entity;
+      const orderId = payment?.order_id || orderEntity?.id;
+
+      if (!orderId || !payment?.id) {
+        return NextResponse.json({ success: true, message: "Missing payment or order entity" });
+      }
 
       const log = await withPlatformContext(async (tx) => {
         const client = tx?.query?.paymentGatewayLogs ? tx : db;
@@ -63,48 +136,54 @@ export async function POST(req: Request) {
         });
       });
 
-      if (!log || !log.feeInvoiceId) {
+      const logMeta = log ? parseGatewayMetadata(log.webhookPayload) : {};
+      const hasTargets = Boolean(
+        log && (log.feeInvoiceId || (Array.isArray(logMeta.invoiceIds) && logMeta.invoiceIds.length > 0)),
+      );
+
+      if (!log || !hasTargets) {
         return NextResponse.json({ success: true, message: "Unrelated order" });
       }
 
+      if (eventId && Array.isArray(logMeta.processedEventIds) && logMeta.processedEventIds.includes(eventId)) {
+        return NextResponse.json({ success: true, deduplicated: true, message: "Duplicate event ignored" });
+      }
+
       // Idempotency guard: prevent duplicate payment crediting on webhook retries
-      if (log.status === "PAID" || log.gatewayPaymentId === payment.id) {
+      if (
+        log.status === "PAID" ||
+        log.status === "REFUNDED" ||
+        log.gatewayPaymentId === payment.id
+      ) {
         return NextResponse.json({ success: true, message: "Order already fulfilled" });
       }
 
       const existingPayment = await withTenant(log.schoolId, async (tx) => {
         const client = tx?.query?.feePayments ? tx : db;
         return await client.query.feePayments.findFirst({
-          where: eq(feePayments.transactionReference, payment.id),
+          where: or(
+            eq(feePayments.transactionReference, payment.id),
+            eq(feePayments.receiptGroupId, payment.id),
+          ),
         });
       });
       if (existingPayment) {
         return NextResponse.json({ success: true, message: "Payment already recorded" });
       }
 
-      const invoice = await withTenant(log.schoolId, async (tx) => {
-        const client = tx?.query?.feeInvoices ? tx : db;
-        return await client.query.feeInvoices.findFirst({
-          where: eq(feeInvoices.id, log.feeInvoiceId!),
+      let primaryInvoiceSchoolId = log.schoolId;
+      if (!Array.isArray(logMeta.invoiceIds) || logMeta.invoiceIds.length <= 1) {
+        const invoice = await withTenant(log.schoolId, async (tx) => {
+          const client = tx?.query?.feeInvoices ? tx : db;
+          return await client.query.feeInvoices.findFirst({
+            where: eq(feeInvoices.id, log.feeInvoiceId!),
+          });
         });
-      });
-
-      if (!invoice) return NextResponse.json({ success: true });
-
-      const amountPaid = payment.amount / 100;
-
-      const newPaidAmount = parseFloat(invoice.paidAmount) + amountPaid;
-      const newBalanceAmount = parseFloat(invoice.netAmount) - newPaidAmount;
-
-      let newStatus = invoice.status;
-      if (newBalanceAmount <= 0) {
-        newStatus = "PAID";
-      } else if (newPaidAmount > 0) {
-        newStatus = "PARTIAL";
+        if (!invoice) return NextResponse.json({ success: true });
+        primaryInvoiceSchoolId = invoice.schoolId || log.schoolId;
       }
 
       // Extract gateway processing fee and tax (AZ-04)
-      // Razorpay provides fee in paise (which includes tax)
       let feeAmount = 0;
       if (typeof payment.fee === "number" && !isNaN(payment.fee)) {
         feeAmount = payment.fee / 100;
@@ -116,171 +195,231 @@ export async function POST(req: Request) {
         feeAmount = payment.tax / 100;
       }
 
-      const receiptNumber = `RZR-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-      let createdPaymentId: string | null = null;
-      let alreadyProcessed = false;
+      const settlement = await withTenant(log.schoolId, (tx) =>
+        settleOnlineGatewayOrder({
+          tx,
+          log,
+          paymentId: payment.id,
+          signature,
+          feeAmountInr: feeAmount,
+          webhookData: {
+            id: payment.id,
+            order_id: payment.order_id,
+            amount: payment.amount,
+            fee: payment.fee,
+            tax: payment.tax,
+            method: payment.method,
+            currency: payment.currency,
+            lastEvent: eventName,
+            ...(eventId ? { processedEventIds: appendEventId(logMeta.processedEventIds, eventId) } : {}),
+          },
+          sourceChannel: "WEBHOOK",
+          methodLabel: payment.method || null,
+        }),
+      );
+
+      if (!settlement || settlement.alreadyProcessed) {
+        return NextResponse.json({ success: true, message: "Order already fulfilled" });
+      }
+
+      await finalizeOnlineSettlementPostCommit({
+        schoolId: primaryInvoiceSchoolId,
+        paymentIds: settlement.paymentIds,
+        invoiceIds: settlement.invoiceIds,
+      });
+
+      return NextResponse.json({
+        success: true,
+        paymentId: settlement.paymentId,
+        receiptNumber: settlement.receiptNumber,
+        receiptAvailable: true,
+        downloadUrl: settlement.paymentId ? `/api/receipt/${settlement.paymentId}` : undefined,
+        voucherNumber: settlement.voucherNumber,
+      });
+    }
+
+    if (eventName === "payment.failed") {
+      const payment = event?.payload?.payment?.entity;
+      if (!payment?.order_id) {
+        return NextResponse.json({ success: true, message: "Missing order_id" });
+      }
+
+      const log = await withPlatformContext(async (tx) => {
+        const client = tx?.query?.paymentGatewayLogs ? tx : db;
+        return await client.query.paymentGatewayLogs.findFirst({
+          where: eq(paymentGatewayLogs.gatewayOrderId, payment.order_id),
+        });
+      });
+
+      if (!log) {
+        return NextResponse.json({ success: true, message: "Unrelated order" });
+      }
+
+      const meta = parseGatewayMetadata(log.webhookPayload);
+      if (eventId && Array.isArray(meta.processedEventIds) && meta.processedEventIds.includes(eventId)) {
+        return NextResponse.json({ success: true, deduplicated: true, message: "Duplicate event ignored" });
+      }
+
+      if (log.status === "PAID" || log.status === "REFUNDED") {
+        return NextResponse.json({ success: true, message: "Order already fulfilled" });
+      }
 
       await withTenant(log.schoolId, async (tx) => {
-        // 1. Atomic Compare-And-Swap (CAS) update: only transition if status <> 'PAID'
-        const [casLog] = await tx
+        await tx
           .update(paymentGatewayLogs)
           .set({
-            status: "PAID",
-            gatewayPaymentId: payment.id,
-            gatewaySignature: signature,
-            feeAmount: feeAmount.toFixed(2),
+            status: "FAILED",
+            gatewayPaymentId: payment.id || log.gatewayPaymentId,
             webhookPayload: JSON.stringify({
-              id: payment.id,
-              order_id: payment.order_id,
-              amount: payment.amount,
-              fee: payment.fee,
-              tax: payment.tax,
-              method: payment.method,
-              currency: payment.currency,
+              ...meta,
+              lastEvent: "payment.failed",
+              failedPaymentId: payment.id,
+              error_code: payment.error_code ?? null,
+              error_description: payment.error_description ?? null,
+              error_reason: payment.error_reason ?? null,
+              ...(eventId ? { processedEventIds: appendEventId(meta.processedEventIds, eventId) } : {}),
             }),
             updatedAt: new Date(),
           })
           .where(
             and(
               eq(paymentGatewayLogs.id, log.id),
-              sql`${paymentGatewayLogs.status} <> 'PAID'`
-            )
-          )
-          .returning();
+              sql`${paymentGatewayLogs.status} NOT IN ('PAID', 'REFUNDED')`,
+            ),
+          );
+      });
 
-        if (!casLog) {
-          // Already marked PAID concurrently
-          alreadyProcessed = true;
-          return;
-        }
+      safeRevalidateFinancePaths(["/school/online-payments"]);
+      return NextResponse.json({ success: true, status: "FAILED" });
+    }
 
-        // 2. Lock invoice row FOR UPDATE
-        const [lockedInvoice] = await tx
-          .select()
-          .from(feeInvoices)
-          .where(eq(feeInvoices.id, log.feeInvoiceId!))
-          .for("update");
+    if (eventName === "refund.processed") {
+      const payment = event?.payload?.payment?.entity;
+      const refund = event?.payload?.refund?.entity;
+      const orderId: string | undefined = payment?.order_id;
+      const paymentId: string | undefined =
+        payment?.id || refund?.payment_id;
 
-        if (!lockedInvoice) {
-          throw new Error("Invoice record not found under lock");
-        }
+      if (!orderId && !paymentId) {
+        return NextResponse.json({ success: true, message: "Missing refund identifiers" });
+      }
 
-        const lockedPaidAmount = parseFloat(lockedInvoice.paidAmount || "0");
-        const lockedNetAmount = parseFloat(lockedInvoice.netAmount || "0");
-        const newPaidAmount = lockedPaidAmount + amountPaid;
-        const newBalanceAmount = lockedNetAmount - newPaidAmount;
+      const log = await withPlatformContext(async (tx) => {
+        const client = tx?.query?.paymentGatewayLogs ? tx : db;
+        return await client.query.paymentGatewayLogs.findFirst({
+          where: orderId
+            ? eq(paymentGatewayLogs.gatewayOrderId, orderId)
+            : eq(paymentGatewayLogs.gatewayPaymentId, paymentId!),
+        });
+      });
 
-        let newStatus = lockedInvoice.status;
-        if (newBalanceAmount <= 0) {
-          newStatus = "PAID";
-        } else if (newPaidAmount > 0) {
-          newStatus = "PARTIAL";
-        }
+      if (!log) {
+        return NextResponse.json({ success: true, message: "Unrelated refund" });
+      }
 
-        // 3. Create Payment with catch for 23505 unique constraint violation
-        try {
-          const [insertedPayment] = await tx
-            .insert(feePayments)
-            .values({
-              receiptNumber,
-              schoolId: lockedInvoice.schoolId,
-              studentId: lockedInvoice.studentId,
-              feeInvoiceId: lockedInvoice.id,
-              amountPaid: amountPaid.toFixed(2),
-              paymentMethod: "ONLINE",
-              transactionReference: payment.id,
-              paymentDate: new Date(),
-              remarks: "Online Payment via Razorpay",
-              collectedById: null, // Online payment
-            })
-            .returning();
+      const meta = parseGatewayMetadata(log.webhookPayload);
+      if (eventId && Array.isArray(meta.processedEventIds) && meta.processedEventIds.includes(eventId)) {
+        return NextResponse.json({ success: true, deduplicated: true, message: "Duplicate event ignored" });
+      }
 
-          if (insertedPayment) {
-            createdPaymentId = insertedPayment.id;
-          }
-        } catch (insertErr: any) {
-          // Postgres 23505: unique_violation on (school_id, transaction_reference)
-          if (insertErr.code === "23505" || insertErr.message?.includes("unique")) {
-            alreadyProcessed = true;
-            return;
-          }
-          throw insertErr;
-        }
+      const refundId: string | null = refund?.id ?? null;
+      const alreadySyncedRefund =
+        refundId &&
+        Array.isArray(meta.refundSyncedIds) &&
+        meta.refundSyncedIds.includes(refundId);
 
-        // 4. Update Invoice
+      const refundedInr =
+        typeof refund?.amount === "number"
+          ? refund.amount / 100
+          : typeof payment?.amount_refunded === "number"
+            ? payment.amount_refunded / 100
+            : parseFloat(log.amount || "0");
+
+      const nextRefundSyncedIds = Array.isArray(meta.refundSyncedIds)
+        ? [...meta.refundSyncedIds]
+        : [];
+      if (refundId && !nextRefundSyncedIds.includes(refundId)) {
+        nextRefundSyncedIds.push(refundId);
+      }
+
+      await withTenant(log.schoolId, async (tx) => {
         await tx
-          .update(feeInvoices)
+          .update(paymentGatewayLogs)
           .set({
-            paidAmount: newPaidAmount.toFixed(2),
-            balanceAmount: newBalanceAmount.toFixed(2),
-            status: newStatus,
+            status: "REFUNDED",
+            gatewayPaymentId: paymentId || log.gatewayPaymentId,
+            webhookPayload: JSON.stringify({
+              ...meta,
+              lastEvent: "refund.processed",
+              lastRefundId: refundId,
+              refundedAmountInr: refundedInr,
+              refundSyncedIds: nextRefundSyncedIds.slice(-20),
+              ...(eventId ? { processedEventIds: appendEventId(meta.processedEventIds, eventId) } : {}),
+            }),
+            updatedAt: new Date(),
           })
-          .where(eq(feeInvoices.id, lockedInvoice.id));
+          .where(eq(paymentGatewayLogs.id, log.id));
 
-        // 5. Resolve Chart of Accounts & Post Consolidated Credit Entry to General Ledger (P2-T1 S0 Invariant)
-        const primaryBank = await tx.query.bankAccounts.findFirst({
-          where: and(eq(bankAccounts.schoolId, lockedInvoice.schoolId), eq(bankAccounts.isActive, true)),
-        });
+        if (!alreadySyncedRefund && paymentId) {
+          const matchingPayments = await findExistingPaymentsForGatewayTx(
+            log.schoolId,
+            extractRazorpayPaymentId(paymentId, paymentId) || paymentId,
+            tx,
+          );
+          const primaryPmt = matchingPayments[0] ?? null;
 
-        const primaryBankId = primaryBank ? primaryBank.id : null;
-        const bankChartAccountId = primaryBankId
-          ? await getBankAccountChartAccountId(lockedInvoice.schoolId, primaryBankId, tx)
-          : await getCashMainChartAccountId(lockedInvoice.schoolId, tx);
-        const studentReceivableAccountId = await getStudentReceivableChartAccountId(lockedInvoice.schoolId, tx);
+          if (primaryPmt && tx?.query?.feeRefunds?.findFirst) {
+            const existingRefundRow = await tx.query.feeRefunds.findFirst({
+              where: and(
+                eq(feeRefunds.schoolId, log.schoolId),
+                eq(feeRefunds.feePaymentId, primaryPmt.id),
+              ),
+            });
 
-        await postSystemVoucher({
-          schoolId: lockedInvoice.schoolId,
-          voucherType: "RECEIPT",
-          voucherDate: new Date(),
-          narration: `Online Gateway Settlement (Razorpay Webhook) - Payment ID: ${payment.id}`,
-          partyType: "STUDENT",
-          partyId: lockedInvoice.studentId,
-          sourceType: "FEE_PAYMENT",
-          sourceId: createdPaymentId || log.id,
-          bankAccountId: primaryBankId,
-          lines: [
-            {
-              accountId: bankChartAccountId,
-              debitAmount: amountPaid.toFixed(2),
-              particulars: `Razorpay Webhook ${payment.id}`,
-            },
-            {
-              accountId: studentReceivableAccountId,
-              creditAmount: amountPaid.toFixed(2),
-              particulars: `Student Receivable Settlement`,
-            },
-          ],
-          tx,
-        });
+            if (!existingRefundRow) {
+              try {
+                await tx.insert(feeRefunds).values({
+                  schoolId: log.schoolId,
+                  feePaymentId: primaryPmt.id,
+                  refundAmount: refundedInr.toFixed(2),
+                  reason: `External Razorpay gateway refund (${refundId || "webhook"})`,
+                  status: "PENDING",
+                });
+              } catch (rfErr) {
+                console.error("[Razorpay Webhook] feeRefunds insert warning:", rfErr);
+              }
+            }
+          }
 
-        if (primaryBankId) {
-          await tx
-            .update(bankAccounts)
-            .set({
-              currentBalance: sql`${bankAccounts.currentBalance} + ${amountPaid.toFixed(2)}`,
-              updatedAt: new Date(),
-            })
-            .where(eq(bankAccounts.id, primaryBankId));
+          if (primaryPmt) {
+            try {
+              await tx.insert(feeAuditLogs).values({
+                schoolId: log.schoolId,
+                action: "GATEWAY_REFUND_WEBHOOK",
+                entityType: "FEE_PAYMENT",
+                entityId: primaryPmt.id,
+                newData: JSON.stringify({
+                  gatewayOrderId: log.gatewayOrderId,
+                  gatewayPaymentId: paymentId,
+                  refundId,
+                  refundedAmountInr: refundedInr,
+                }),
+                reason: `Razorpay refund.processed received for ${paymentId}`,
+                performedById: null,
+              });
+            } catch (auditErr) {
+              console.error("[Razorpay Webhook] refund audit log warning:", auditErr);
+            }
+          }
         }
       });
 
-      if (alreadyProcessed) {
-        return NextResponse.json({ success: true, message: "Order already fulfilled" });
-      }
-
-      // Asynchronously trigger S3 PDF archival (AZ-03)
-      if (createdPaymentId) {
-        archiveReceiptPdfToS3(invoice.schoolId, createdPaymentId).catch((err) => {
-          console.error("[Razorpay Webhook] Async S3 receipt archival failed:", err);
-        });
-      }
-
+      safeRevalidateFinancePaths();
       return NextResponse.json({
         success: true,
-        paymentId: createdPaymentId,
-        receiptNumber,
-        receiptAvailable: true,
-        downloadUrl: createdPaymentId ? `/api/receipt/${createdPaymentId}` : undefined,
+        status: "REFUNDED",
+        refundId,
+        alreadySyncedRefund: Boolean(alreadySyncedRefund),
       });
     }
 
@@ -289,7 +428,7 @@ export async function POST(req: Request) {
     console.error("Razorpay Webhook Error:", error);
     return NextResponse.json(
       { error: "Webhook processing failed. Please contact support." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

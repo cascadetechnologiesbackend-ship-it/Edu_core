@@ -86,13 +86,19 @@ describe("Razorpay Webhook Handler", () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
     process.env.RAZORPAY_WEBHOOK_SECRET = secret;
+    vi.clearAllMocks();
   });
 
   afterEach(() => {
     process.env = { ...originalEnv };
   });
 
-  function createSignedRequest(body: object, secretKey: string, tamperedSig = false): Request {
+  function createSignedRequest(
+    body: object,
+    secretKey: string,
+    tamperedSig = false,
+    extraHeaders: Record<string, string> = {},
+  ): Request {
     const rawBody = JSON.stringify(body);
     let signature = crypto
       .createHmac("sha256", secretKey)
@@ -108,6 +114,7 @@ describe("Razorpay Webhook Handler", () => {
       headers: {
         "content-type": "application/json",
         "x-razorpay-signature": signature,
+        ...extraHeaders,
       },
       body: rawBody,
     });
@@ -248,5 +255,196 @@ describe("Razorpay Webhook Handler", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.message).toBe("Order already fulfilled");
+  });
+
+  it("handles payment.authorized by moving gateway log status to ATTEMPTED", async () => {
+    vi.mocked(db.query.paymentGatewayLogs.findFirst).mockResolvedValueOnce({
+      id: "log-auth-1",
+      schoolId: "school-uuid-001",
+      feeInvoiceId: "inv-uuid-001",
+      status: "CREATED",
+      gatewayOrderId: "order_auth_1",
+      amount: "1000.00",
+    } as any);
+
+    const req = createSignedRequest(
+      {
+        event: "payment.authorized",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_auth_1",
+              order_id: "order_auth_1",
+              amount: 100000,
+              method: "card",
+            },
+          },
+        },
+      },
+      secret,
+      false,
+      { "x-razorpay-event-id": "evt_auth_001" },
+    );
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.status).toBe("ATTEMPTED");
+    expect(mockSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "ATTEMPTED",
+        gatewayPaymentId: "pay_auth_1",
+      }),
+    );
+  });
+
+  it("handles order.paid identically to payment.captured", async () => {
+    vi.mocked(db.query.paymentGatewayLogs.findFirst).mockResolvedValueOnce({
+      id: "log-order-paid-1",
+      schoolId: "school-uuid-001",
+      feeInvoiceId: "inv-uuid-001",
+      status: "CREATED",
+      gatewayOrderId: "order_paid_1",
+      amount: "5000.00",
+    } as any);
+    vi.mocked(db.query.feePayments.findFirst).mockResolvedValueOnce(undefined);
+    vi.mocked(db.query.feeInvoices.findFirst).mockResolvedValueOnce({
+      id: "inv-uuid-001",
+      schoolId: "school-uuid-001",
+      studentId: "stu-uuid-001",
+      paidAmount: "0.00",
+      netAmount: "5000.00",
+      balanceAmount: "5000.00",
+      status: "PENDING",
+    } as any);
+
+    const req = createSignedRequest(
+      {
+        event: "order.paid",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_order_paid_1",
+              order_id: "order_paid_1",
+              amount: 500000,
+              fee: 0,
+              tax: 0,
+              currency: "INR",
+              method: "netbanking",
+            },
+          },
+          order: {
+            entity: { id: "order_paid_1", status: "paid" },
+          },
+        },
+      },
+      secret,
+    );
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.paymentId).toBe("mock-payment-uuid");
+  });
+
+  it("handles payment.failed by updating status to FAILED with error reason", async () => {
+    vi.mocked(db.query.paymentGatewayLogs.findFirst).mockResolvedValueOnce({
+      id: "log-fail-1",
+      schoolId: "school-uuid-001",
+      feeInvoiceId: "inv-uuid-001",
+      status: "ATTEMPTED",
+      gatewayOrderId: "order_fail_1",
+      amount: "1000.00",
+    } as any);
+
+    const req = createSignedRequest(
+      {
+        event: "payment.failed",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_fail_1",
+              order_id: "order_fail_1",
+              amount: 100000,
+              error_code: "BAD_REQUEST_ERROR",
+              error_description: "Card declined by test bank",
+              error_reason: "payment_failed",
+            },
+          },
+        },
+      },
+      secret,
+    );
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.status).toBe("FAILED");
+    expect(mockSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "FAILED",
+        gatewayPaymentId: "pay_fail_1",
+      }),
+    );
+  });
+
+  it("handles refund.processed and deduplicates repeated x-razorpay-event-id deliveries", async () => {
+    const refundedLog = {
+      id: "log-ref-1",
+      schoolId: "school-uuid-001",
+      feeInvoiceId: "inv-uuid-001",
+      status: "PAID",
+      gatewayOrderId: "order_ref_1",
+      gatewayPaymentId: "pay_ref_1",
+      amount: "1000.00",
+      webhookPayload: JSON.stringify({ refundSyncedIds: ["rfnd_already_1"] }),
+    };
+
+    vi.mocked(db.query.paymentGatewayLogs.findFirst).mockResolvedValueOnce(refundedLog as any);
+
+    const req = createSignedRequest(
+      {
+        event: "refund.processed",
+        payload: {
+          payment: { entity: { id: "pay_ref_1", order_id: "order_ref_1", amount_refunded: 100000 } },
+          refund: { entity: { id: "rfnd_already_1", payment_id: "pay_ref_1", amount: 100000 } },
+        },
+      },
+      secret,
+      false,
+      { "x-razorpay-event-id": "evt_rfnd_1" },
+    );
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.status).toBe("REFUNDED");
+    expect(body.alreadySyncedRefund).toBe(true);
+
+    // Duplicate delivery of the exact same x-razorpay-event-id
+    vi.mocked(db.query.paymentGatewayLogs.findFirst).mockResolvedValueOnce({
+      ...refundedLog,
+      status: "REFUNDED",
+      webhookPayload: JSON.stringify({ processedEventIds: ["evt_rfnd_1"] }),
+    } as any);
+
+    const dupRes = await POST(
+      createSignedRequest(
+        {
+          event: "refund.processed",
+          payload: {
+            payment: { entity: { id: "pay_ref_1", order_id: "order_ref_1", amount_refunded: 100000 } },
+            refund: { entity: { id: "rfnd_already_1", payment_id: "pay_ref_1", amount: 100000 } },
+          },
+        },
+        secret,
+        false,
+        { "x-razorpay-event-id": "evt_rfnd_1" },
+      ),
+    );
+    expect(dupRes.status).toBe(200);
+    const dupBody = await dupRes.json();
+    expect(dupBody.deduplicated).toBe(true);
   });
 });

@@ -156,6 +156,11 @@ export function SiblingPaymentCard({
       <div className="pt-2 border-t border-indigo-900/40 flex justify-end">
         <CheckoutButton
           invoiceId={siblings[0]?.invoiceId || ""}
+          invoiceIds={siblings.map((s) => s.invoiceId)}
+          allocations={siblings.map((s) => ({
+            invoiceId: s.invoiceId,
+            amount: Math.round((s.balanceAmount + s.lateFeeAmount) * 100) / 100,
+          }))}
           amount={totalBalance}
           studentName={`All Siblings (${siblings.map((s) => s.studentName).join(", ")})`}
           label={

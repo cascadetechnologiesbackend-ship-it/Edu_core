@@ -244,7 +244,13 @@ export async function invalidateFinanceOnPayment(
   schoolId: string,
   invoiceIds?: string[]
 ): Promise<void> {
-  const tags = [`school:${schoolId}`, `fin:payments:${schoolId}`, `fin:dues:${schoolId}`, `fin:accounts:${schoolId}`];
+  const tags = [
+    `school:${schoolId}`,
+    `fin:payments:${schoolId}`,
+    `fin:dues:${schoolId}`,
+    `fin:accounts:${schoolId}`,
+    `fin:concessions:${schoolId}`,
+  ];
   if (invoiceIds && invoiceIds.length > 0) {
     for (const invId of invoiceIds) {
       tags.push(`fin:${invId}`);

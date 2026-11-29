@@ -63,6 +63,15 @@ function validateEnv() {
       );
       process.exit(1);
     }
+
+    const rzpApi = process.env.RAZORPAY_API_BASE_URL || "";
+    const rzpCheckout = process.env.NEXT_PUBLIC_RAZORPAY_CHECKOUT_URL || "";
+    if (/localhost|127\.0\.0\.1/i.test(rzpApi) || /localhost|127\.0\.0\.1/i.test(rzpCheckout)) {
+      console.error(
+        "FATAL: Local Razorpay emulator URLs (localhost/127.0.0.1) are forbidden when NODE_ENV=production.",
+      );
+      process.exit(1);
+    }
   }
 
   return process.env;

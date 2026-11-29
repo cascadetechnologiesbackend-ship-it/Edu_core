@@ -8,6 +8,7 @@ import {
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { toPaise, fromPaise } from "./feeAssignmentEngine";
+import { getCarriedFromYearIdsByStudent } from "./feeCarryForwardService";
 
 function safeDecrypt(val: string | null | undefined): string {
   if (!val) return "";
@@ -55,46 +56,49 @@ export async function getSubLedgerReport(
   const asOfMs = new Date(`${asOfDateIso}T00:00:00.000Z`).getTime();
 
   return withTenant(schoolId, async (tx) => {
-    const [invoices, studentRows, rteClaims, vendorVouchers] = await Promise.all([
-      tx.query.feeInvoices.findMany({
-        where: and(
-          eq(feeInvoices.schoolId, schoolId),
-          isNull(feeInvoices.deletedAt),
-          inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
-        ),
-        columns: {
-          id: true,
-          invoiceNumber: true,
-          studentId: true,
-          dueDate: true,
-          balanceAmount: true,
-        },
-      }),
-      // DPDP: fetch only non-sensitive identity columns (never aadhaarLast4 / medical / cwsn)
-      tx.query.students.findMany({
-        where: eq(students.schoolId, schoolId),
-        columns: {
-          id: true,
-          admissionNumber: true,
-          firstNameEncrypted: true,
-          lastNameEncrypted: true,
-        },
-      }),
-      tx.query.rteReimbursementClaims.findMany({
-        where: and(
-          eq(rteReimbursementClaims.schoolId, schoolId),
-          ne(rteReimbursementClaims.claimStatus, "SETTLED"),
-        ),
-      }),
-      tx.query.vouchers.findMany({
-        where: and(
-          eq(vouchers.schoolId, schoolId),
-          eq(vouchers.status, "POSTED"),
-          eq(vouchers.partyType, "VENDOR"),
-          inArray(vouchers.voucherType, ["PURCHASE", "PAYMENT"]),
-        ),
-      }),
-    ]);
+    const [invoices, studentRows, rteClaims, vendorVouchers, carriedFromYearsMap] =
+      await Promise.all([
+        tx.query.feeInvoices.findMany({
+          where: and(
+            eq(feeInvoices.schoolId, schoolId),
+            isNull(feeInvoices.deletedAt),
+            inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
+          ),
+          columns: {
+            id: true,
+            invoiceNumber: true,
+            studentId: true,
+            academicYearId: true,
+            dueDate: true,
+            balanceAmount: true,
+          },
+        }),
+        // DPDP: fetch only non-sensitive identity columns (never aadhaarLast4 / medical / cwsn)
+        tx.query.students.findMany({
+          where: eq(students.schoolId, schoolId),
+          columns: {
+            id: true,
+            admissionNumber: true,
+            firstNameEncrypted: true,
+            lastNameEncrypted: true,
+          },
+        }),
+        tx.query.rteReimbursementClaims.findMany({
+          where: and(
+            eq(rteReimbursementClaims.schoolId, schoolId),
+            ne(rteReimbursementClaims.claimStatus, "SETTLED"),
+          ),
+        }),
+        tx.query.vouchers.findMany({
+          where: and(
+            eq(vouchers.schoolId, schoolId),
+            eq(vouchers.status, "POSTED"),
+            eq(vouchers.partyType, "VENDOR"),
+            inArray(vouchers.voucherType, ["PURCHASE", "PAYMENT"]),
+          ),
+        }),
+        getCarriedFromYearIdsByStudent(schoolId, tx),
+      ]);
 
     const studentMap = new Map(
       studentRows.map((s) => [
@@ -121,6 +125,12 @@ export async function getSubLedgerReport(
     >();
 
     for (const inv of invoices) {
+      if (
+        inv.academicYearId &&
+        carriedFromYearsMap.get(inv.studentId)?.has(inv.academicYearId)
+      ) {
+        continue;
+      }
       const balPaise = toPaise(inv.balanceAmount || "0");
       if (balPaise <= 0n) continue;
       const st = studentMap.get(inv.studentId);

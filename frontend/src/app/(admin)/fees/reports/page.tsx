@@ -1,33 +1,90 @@
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { feeInvoices, feePayments, students, academicYears } from "@/db/schema";
-import { eq, desc, inArray, and } from "drizzle-orm";
+import { eq, desc, inArray, and, isNull, ne } from "drizzle-orm";
 import { ExportButton } from "./ExportButton";
 import { decryptData } from "@/lib/encryption";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
+import { getCarriedFromYearIdsByStudent } from "@schoolmitra/backend/lib/feeCarryForwardService";
 
 export default async function FeeReportsPage() {
   const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT"] as const);
   const school = await requireSchool(ctx);
 
-  const activeYear = await db.query.academicYears.findFirst({
-    where: and(
-      eq(academicYears.isActive, true),
-      eq(academicYears.schoolId, school.id),
-    ),
+  const reportData = await withTenant(school.id, async (tx) => {
+    const activeYear = await tx.query.academicYears.findFirst({
+      where: and(
+        eq(academicYears.isActive, true),
+        eq(academicYears.schoolId, school.id),
+      ),
+    });
+
+    if (!activeYear) return null;
+
+    const [allPayments, allInvoices, carriedFromMap] = await Promise.all([
+      tx.query.feePayments.findMany({
+        where: and(
+          eq(feePayments.schoolId, school.id),
+          eq(feePayments.isCancelled, false),
+          ne(feePayments.status, "REVERSED"),
+        ),
+        with: { invoice: true },
+        orderBy: [desc(feePayments.paymentDate)],
+      }),
+      tx.query.feeInvoices.findMany({
+        where: and(
+          eq(feeInvoices.schoolId, school.id),
+          eq(feeInvoices.academicYearId, activeYear.id),
+          isNull(feeInvoices.deletedAt),
+        ),
+      }),
+      getCarriedFromYearIdsByStudent(school.id, tx),
+    ]);
+
+    const pendingInvoices = allInvoices.filter(
+      (i) =>
+        ["PENDING", "PARTIAL", "OVERDUE"].includes(i.status) &&
+        parseFloat(i.balanceAmount) > 0 &&
+        !(i.academicYearId && carriedFromMap.get(i.studentId)?.has(i.academicYearId)),
+    );
+
+    const allStudentIds = Array.from(
+      new Set(pendingInvoices.map((i) => i.studentId)),
+    );
+    let mappedStudents: Record<string, any> = {};
+    if (allStudentIds.length > 0) {
+      const s = await tx.query.students.findMany({
+        where: and(
+          eq(students.schoolId, school.id),
+          inArray(students.id, allStudentIds),
+        ),
+      });
+      mappedStudents = s.reduce(
+        (acc, student) => {
+          acc[student.id] = {
+            name: `${decryptData(student.firstNameEncrypted)} ${decryptData(student.lastNameEncrypted)}`.trim(),
+            admissionNumber: student.admissionNumber,
+          };
+          return acc;
+        },
+        {} as Record<string, any>,
+      );
+    }
+
+    return {
+      activeYear,
+      allPayments,
+      pendingInvoices,
+      mappedStudents,
+    };
   });
 
-  if (!activeYear) return <div>No active academic year found.</div>;
+  if (!reportData) return <div>No active academic year found.</div>;
 
-  // 1. Fetch Collection Report Data strictly for this school
-  const allPayments = await db.query.feePayments.findMany({
-    where: eq(feePayments.schoolId, school.id),
-    with: { invoice: true },
-    orderBy: [desc(feePayments.paymentDate)],
-  });
+  const { allPayments, pendingInvoices, mappedStudents } = reportData;
 
-  // Very simplistic Daily grouping (limit to latest 10 days for UI)
+  // Daily grouping of active non-cancelled collections (latest 10 days)
   const collectionsByDate = allPayments.reduce(
     (acc, p) => {
       const dateStr =
@@ -43,20 +100,6 @@ export default async function FeeReportsPage() {
     .sort((a, b) => b[0].localeCompare(a[0]))
     .slice(0, 10);
 
-  // 2. Fetch Defaulter List (Ageing Buckets) strictly for this school & year
-  const allInvoices = await db.query.feeInvoices.findMany({
-    where: and(
-      eq(feeInvoices.schoolId, school.id),
-      eq(feeInvoices.academicYearId, activeYear.id),
-    ),
-  });
-
-  const pendingInvoices = allInvoices.filter(
-    (i) =>
-      ["PENDING", "PARTIAL", "OVERDUE"].includes(i.status) &&
-      parseFloat(i.balanceAmount) > 0,
-  );
-
   const ageingBuckets = {
     "0_30": 0,
     "31_60": 0,
@@ -67,26 +110,6 @@ export default async function FeeReportsPage() {
   const today = new Date();
 
   const defaulterListForExport: any[] = [];
-
-  const allStudentIds = Array.from(
-    new Set(pendingInvoices.map((i) => i.studentId)),
-  );
-  let mappedStudents: Record<string, any> = {};
-  if (allStudentIds.length > 0) {
-    const s = await db.query.students.findMany({
-      where: inArray(students.id, allStudentIds),
-    });
-    mappedStudents = s.reduce(
-      (acc, student) => {
-        acc[student.id] = {
-          name: `${decryptData(student.firstNameEncrypted)} ${decryptData(student.lastNameEncrypted)}`.trim(),
-          admissionNumber: student.admissionNumber,
-        };
-        return acc;
-      },
-      {} as Record<string, any>,
-    );
-  }
 
   pendingInvoices.forEach((inv) => {
     const diffTime = Math.abs(

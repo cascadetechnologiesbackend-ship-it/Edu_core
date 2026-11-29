@@ -22,7 +22,9 @@ import {
   getGatewayFeesExpenseChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
 import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
+import { syncCarryForwardStatusForStudents } from "@schoolmitra/backend/lib/feeCarryForwardService";
 import { invalidateFinanceOnPayment } from "@/lib/financeCache";
+import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
 
 function toPaise(val: string | number | null | undefined): number {
   if (val === null || val === undefined) return 0;
@@ -299,7 +301,13 @@ export async function cancelTransaction(input: FormData | { paymentId: string; r
         }
       }
 
-      // 5. Emit FeePaymentReversedEvent into domainEvents inside withTenant transaction
+      // 5. Sync carry-forward status if reversal reopens a CF invoice & emit event
+      await syncCarryForwardStatusForStudents(
+        school.id,
+        [targetPayment.studentId],
+        tx,
+      );
+
       await tx.insert(domainEvents).values({
         schoolId: school.id,
         aggregateId: targetPayment.id,
@@ -322,6 +330,7 @@ export async function cancelTransaction(input: FormData | { paymentId: string; r
         receiptLabel,
         reversedCount: effectivePayments.length,
         reversedInvoiceIds,
+        studentId: targetPayment.studentId,
       };
     });
 
@@ -334,12 +343,11 @@ export async function cancelTransaction(input: FormData | { paymentId: string; r
       txOutcome.reversedInvoiceIds.length > 0 ? txOutcome.reversedInvoiceIds : undefined,
     );
 
-    revalidatePath("/school/transactions");
-    revalidatePath("/school/collect-fees");
-    revalidatePath("/school/due-fees");
-    revalidatePath("/school/fee-audit");
-    revalidatePath("/school/accounting/dashboard");
-    revalidatePath("/school/fees-dashboard");
+    safeRevalidateFinancePaths(
+      txOutcome.studentId
+        ? [`/students/${txOutcome.studentId}`, `/students/${txOutcome.studentId}/fees`]
+        : [],
+    );
 
     return {
       success: true,
