@@ -127,6 +127,13 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
           set: { isCurrent: true },
         });
 
+        await tx.update(resultSnapshots).set({ isCurrent: true }).where(
+          and(
+            eq(resultSnapshots.setupId, TEST_SETUP_ID),
+            eq(resultSnapshots.studentId, schoolA.studentId),
+          ),
+        );
+
         await tx.insert(reportCardJobs).values({
           id: "eeeeeee7-7777-4eee-8eee-777777777777",
           schoolId: schoolA.id,
