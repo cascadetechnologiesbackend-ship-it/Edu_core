@@ -12,6 +12,7 @@ import {
 } from "@/db/schema";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
+import { getCarriedFromYearIdsByStudent } from "@/lib/feeCarryForwardService";
 import {
   toPaise,
   fromPaise,
@@ -485,39 +486,47 @@ export async function decideFeeConcession(
  */
 export async function getDefaulterList(schoolId: string, classId?: string) {
   return withTenant(schoolId, async (tx) => {
-    const [invoices, studentRows, classRows] = await Promise.all([
-      tx.query.feeInvoices.findMany({
-        where: and(
-          eq(feeInvoices.schoolId, schoolId),
-          isNull(feeInvoices.deletedAt),
-          inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
-        ),
-      }),
-      tx.query.students.findMany({
-        where: and(
-          eq(students.schoolId, schoolId),
-          eq(students.isActive, true),
-          ...(classId ? [eq(students.currentClassId, classId)] : []),
-        ),
-        columns: {
-          id: true,
-          admissionNumber: true,
-          currentClassId: true,
-          firstNameEncrypted: true,
-          lastNameEncrypted: true,
-        },
-      }),
-      tx.query.classes.findMany({
-        where: eq(classes.schoolId, schoolId),
-        columns: { id: true, displayName: true },
-      }),
-    ]);
+    const [invoices, studentRows, classRows, carriedFromYearsMap] =
+      await Promise.all([
+        tx.query.feeInvoices.findMany({
+          where: and(
+            eq(feeInvoices.schoolId, schoolId),
+            isNull(feeInvoices.deletedAt),
+            inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
+          ),
+        }),
+        tx.query.students.findMany({
+          where: and(
+            eq(students.schoolId, schoolId),
+            eq(students.isActive, true),
+            ...(classId ? [eq(students.currentClassId, classId)] : []),
+          ),
+          columns: {
+            id: true,
+            admissionNumber: true,
+            currentClassId: true,
+            firstNameEncrypted: true,
+            lastNameEncrypted: true,
+          },
+        }),
+        tx.query.classes.findMany({
+          where: eq(classes.schoolId, schoolId),
+          columns: { id: true, displayName: true },
+        }),
+        getCarriedFromYearIdsByStudent(schoolId, tx),
+      ]);
 
     const classMap = new Map(classRows.map((c) => [c.id, c.displayName]));
     const studentMap = new Map(studentRows.map((s) => [s.id, s]));
 
     const rows = [];
     for (const inv of invoices) {
+      if (
+        inv.academicYearId &&
+        carriedFromYearsMap.get(inv.studentId)?.has(inv.academicYearId)
+      ) {
+        continue;
+      }
       const balPaise = toPaise(inv.balanceAmount);
       if (balPaise <= 0n) continue;
       const st = studentMap.get(inv.studentId);

@@ -15,6 +15,7 @@ import {
 } from "@schoolmitra/validators";
 import { decryptData } from "./encryption";
 import { getStudentAdvanceBalance } from "./advanceFeesEngine";
+import { getCarriedFromYearIdsByStudent } from "./feeCarryForwardService";
 import {
   students,
   studentClassHistory,
@@ -164,43 +165,51 @@ export async function fetchStudentFeeCard(
     const fullName = `${firstName} ${lastName}`.trim() || "Student";
 
     // Fetch invoices, active payments, active concessions, and advance balance in parallel
-    const [invoices, payments, concessions, advanceInfo] = await Promise.all([
-      client.query.feeInvoices.findMany({
-        where: and(
-          eq(feeInvoices.schoolId, schoolId),
-          eq(feeInvoices.studentId, studentId),
-          isNull(feeInvoices.deletedAt),
-        ),
-        with: {
-          feeStructure: {
-            with: {
-              feeHead: true,
+    const [invoicesRaw, payments, concessions, advanceInfo, carriedFromYearsMap] =
+      await Promise.all([
+        client.query.feeInvoices.findMany({
+          where: and(
+            eq(feeInvoices.schoolId, schoolId),
+            eq(feeInvoices.studentId, studentId),
+            isNull(feeInvoices.deletedAt),
+          ),
+          with: {
+            feeStructure: {
+              with: {
+                feeHead: true,
+              },
             },
           },
-        },
-        orderBy: [desc(feeInvoices.dueDate)],
-      }),
-      client.query.feePayments.findMany({
-        where: and(
-          eq(feePayments.schoolId, schoolId),
-          eq(feePayments.studentId, studentId),
-          eq(feePayments.isCancelled, false),
-        ),
-        orderBy: [desc(feePayments.paymentDate)],
-      }),
-      client.query.feeConcessions.findMany({
-        where: and(
-          eq(feeConcessions.schoolId, schoolId),
-          eq(feeConcessions.studentId, studentId),
-          eq(feeConcessions.isActive, true),
-          isNull(feeConcessions.deletedAt),
-        ),
-      }),
-      getStudentAdvanceBalance(schoolId, studentId, client).catch(() => ({
-        creditBalance: 0,
-        count: 0,
-      })),
-    ]);
+          orderBy: [desc(feeInvoices.dueDate)],
+        }),
+        client.query.feePayments.findMany({
+          where: and(
+            eq(feePayments.schoolId, schoolId),
+            eq(feePayments.studentId, studentId),
+            eq(feePayments.isCancelled, false),
+          ),
+          orderBy: [desc(feePayments.paymentDate)],
+        }),
+        client.query.feeConcessions.findMany({
+          where: and(
+            eq(feeConcessions.schoolId, schoolId),
+            eq(feeConcessions.studentId, studentId),
+            eq(feeConcessions.isActive, true),
+            isNull(feeConcessions.deletedAt),
+          ),
+        }),
+        getStudentAdvanceBalance(schoolId, studentId, client).catch(() => ({
+          creditBalance: 0,
+          count: 0,
+        })),
+        getCarriedFromYearIdsByStudent(schoolId, client, [studentId]),
+      ]);
+
+    const carriedFromYears = carriedFromYearsMap.get(studentId);
+    const invoices = invoicesRaw.filter(
+      (inv: any) =>
+        !(inv.academicYearId && carriedFromYears?.has(inv.academicYearId)),
+    );
 
     // Fetch any fee refunds tied to student's payments (both active and reversed if refunded)
     const paymentIds = payments.map((p: any) => p.id).filter(Boolean);
@@ -220,7 +229,11 @@ export async function fetchStudentFeeCard(
       invoiceSummaries = invoices.map((inv: any) => ({
         id: inv.id,
         invoiceNumber: inv.invoiceNumber,
-        feeHeadName: inv.feeStructure?.feeHead?.name || "Fee Invoice",
+        feeHeadName:
+          inv.feeStructure?.feeHead?.name ||
+          (typeof inv.invoiceNumber === "string" && inv.invoiceNumber.startsWith("CF-")
+            ? "Carried Forward Balance"
+            : "Fee Invoice"),
         term: inv.term,
         grossAmount: fromPaise(toPaise(inv.grossAmount)),
         discountAmount: fromPaise(toPaise(inv.discountAmount)),

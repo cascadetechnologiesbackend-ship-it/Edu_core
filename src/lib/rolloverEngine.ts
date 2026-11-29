@@ -40,6 +40,7 @@ import {
 import { sanitizeForSpreadsheet } from "./exportService";
 import { evaluateBoardPassPolicy } from "./boardPassPolicy";
 import { evaluateStreamEligibility, type StreamEligibilityRule } from "./streamManagementService";
+import { createCarryForwardEntryAndInvoice } from "./feeCarryForwardService";
 import type { UdiseProgressionStatus } from "@schoolmitra/validators";
 import type { SchoolBoard } from "./examBoardBlueprints";
 
@@ -981,27 +982,21 @@ export async function executeRolloverRun(
     let newInvoicesCount = 0;
 
     for (const [stuId, duePaise] of unpaidByStudent.entries()) {
-      const existingCf = await tx.query.feeCarryForwards.findFirst({
-        where: and(
-          eq(feeCarryForwards.schoolId, schoolId),
-          eq(feeCarryForwards.fromAcademicYearId, run.fromYearId),
-          eq(feeCarryForwards.toAcademicYearId, cloned.toYearId),
-          eq(feeCarryForwards.studentId, stuId),
-        ),
-        columns: { id: true },
+      const cfRes = await createCarryForwardEntryAndInvoice({
+        schoolId,
+        studentId: stuId,
+        fromAcademicYearId: run.fromYearId,
+        toAcademicYearId: cloned.toYearId,
+        duePaise: Number(duePaise),
+        actorUserId: actor.userId,
+        invoiceNumber: `CF-${run.id.slice(0, 6).toUpperCase()}-${stuId.slice(0, 6).toUpperCase()}`,
+        tx,
       });
-      if (!existingCf) {
-        await tx.insert(feeCarryForwards).values({
-          schoolId,
-          fromAcademicYearId: run.fromYearId,
-          toAcademicYearId: cloned.toYearId,
-          studentId: stuId,
-          previousDueAmount: fromPaise(duePaise),
-          carriedAmount: fromPaise(duePaise),
-          status: "APPLIED",
-          appliedById: actor.userId,
-        });
+      if (cfRes.created) {
         carryForwardsCount++;
+        if (cfRes.openingInvoice) {
+          newInvoicesCount++;
+        }
       }
     }
 
