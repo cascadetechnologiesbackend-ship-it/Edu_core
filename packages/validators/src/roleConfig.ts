@@ -170,6 +170,11 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
     navItems: [
       { label: "Overview", href: "/parent/dashboard", icon: "LayoutDashboard" },
       { label: "Attendance", href: "/parent/attendance", icon: "CalendarCheck" },
+      { label: "Homework", href: "/student/homework", icon: "BookOpen" },
+      { label: "Timetable", href: "/student/timetable", icon: "Calendar" },
+      { label: "Marks & Results", href: "/student/marks", icon: "Award" },
+      { label: "Syllabus", href: "/student/syllabus", icon: "BookMarked" },
+      { label: "Notices", href: "/student/notices", icon: "Bell" },
       { label: "Fee Portal", href: "/parent/fees", icon: "Receipt" },
       { label: "Bus Tracker", href: "/parent/bus", icon: "Bus" },
       { label: "Documents", href: "/parent/documents", icon: "FileText" },
@@ -178,7 +183,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
   STUDENT: {
     role: "STUDENT",
     displayName: "Student",
-    defaultDashboard: "/student/dashboard",
+    defaultDashboard: "/parent/dashboard",
     navItems: [
       { label: "Student Hub", href: "/student/dashboard", icon: "LayoutDashboard" },
       { label: "Homework", href: "/student/homework", icon: "BookOpen" },
