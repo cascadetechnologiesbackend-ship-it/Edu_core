@@ -30,6 +30,8 @@ import {
   generateTrialBalanceReport,
   generateIncomeExpenditureReport,
   generateBalanceSheetReport,
+  generateReceiptsAndPaymentsReport,
+  generateConcessionSummaryReport,
   generateGstSummaryReport,
   generateTdsPayableReport,
   generateCashFlowReport,
@@ -274,7 +276,7 @@ export async function loadSubLedgersPageData(routePath: string) {
 }
 
 export async function loadBrsPageData(routePath: string, bankAccountId?: string) {
-  const { school } = await requireAccountingPage(routePath, [
+  const { ctx, school } = await requireAccountingPage(routePath, [
     "SUPER_ADMIN",
     "SCHOOL_ADMIN",
     "ACCOUNTANT",
@@ -291,6 +293,7 @@ export async function loadBrsPageData(routePath: string, bankAccountId?: string)
     : null;
 
   return {
+    userRole: ctx.role,
     banks,
     selectedBankId,
     statementBalance: report?.statementBalance || "0.00",
@@ -312,6 +315,8 @@ export async function loadBrsPageData(routePath: string, bankAccountId?: string)
       amount: l.amount,
       description: l.description,
     })),
+    candidateIdsByStatementItem: report?.candidateIdsByStatementItem || {},
+    contraAccounts: report?.contraAccounts || [],
   };
 }
 
@@ -320,7 +325,7 @@ export async function loadReportsPageData(
   startDate?: string,
   endDate?: string,
 ) {
-  const { school } = await requireAccountingPage(routePath);
+  const { ctx, school } = await requireAccountingPage(routePath);
   const s = startDate || "2026-04-01";
   const e = endDate || new Date().toISOString().slice(0, 10);
 
@@ -331,10 +336,12 @@ export async function loadReportsPageData(
     }),
   );
 
-  const [tb, ie, bs, gst, tds, cf, bv] = await Promise.all([
+  const [tb, ie, bs, rp, cs, gst, tds, cf, bv] = await Promise.all([
     generateTrialBalanceReport(school.id, { startDate: s, endDate: e }),
     generateIncomeExpenditureReport(school.id, { startDate: s, endDate: e }),
     generateBalanceSheetReport(school.id, { asOfDate: e }),
+    generateReceiptsAndPaymentsReport(school.id, { startDate: s, endDate: e }),
+    generateConcessionSummaryReport(school.id, ay?.id || null).catch(() => null),
     generateGstSummaryReport(school.id, { startDate: s, endDate: e }),
     generateTdsPayableReport(school.id, { startDate: s, endDate: e }),
     generateCashFlowReport(school.id, { startDate: s, endDate: e }),
@@ -344,15 +351,38 @@ export async function loadReportsPageData(
   ]);
 
   return {
+    userRole: ctx.role,
+    schoolName: school.name,
     startDate: s,
     endDate: e,
     trialBalance: tb,
     incomeExp: ie,
     balanceSheet: bs,
+    receiptsPayments: rp,
+    concessions: cs,
     gst,
     tds,
     cashFlow: cf,
     budgetVariance: bv,
+  };
+}
+
+export async function loadReceiptsPaymentsPageData(
+  routePath: string,
+  startDate?: string,
+  endDate?: string,
+) {
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const s = startDate || "2026-04-01";
+  const e = endDate || new Date().toISOString().slice(0, 10);
+  const report = await generateReceiptsAndPaymentsReport(school.id, {
+    startDate: s,
+    endDate: e,
+  });
+  return {
+    userRole: ctx.role,
+    schoolName: school.name,
+    report,
   };
 }
 

@@ -1,3 +1,4 @@
+import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { loadReportsPageData } from "@/components/accounting/loaders";
 import { AccountingReportsClient } from "@/components/accounting/AccountingReportsClient";
 
@@ -14,5 +15,10 @@ export default async function AccountantReportsPage({
     sp.startDate,
     sp.endDate,
   );
-  return <AccountingReportsClient basePath="/accountant" {...data} />;
+  return (
+    <div className="container mx-auto p-4 md:p-6 space-y-6 max-w-7xl">
+      <FinanceTabs activeSection="accounts" userRole={data.userRole} />
+      <AccountingReportsClient basePath="/accountant" {...data} />
+    </div>
+  );
 }
