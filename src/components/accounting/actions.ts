@@ -1,6 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { and, asc, eq } from "drizzle-orm";
+import { withTenant } from "@/db";
+import { bankAccounts, expenseHeads, incomeHeads } from "@/db/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import {
   createManualVoucher,
@@ -705,6 +708,42 @@ export async function deleteBudgetAction(academicYearId: string, accountId: stri
     return {
       success: false as const,
       error: err instanceof Error ? err.message : "Failed to remove budget allocation",
+    };
+  }
+}
+
+export async function getQuickVoucherFormOptionsAction() {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+    const school = await requireSchool(ctx);
+    const data = await withTenant(school.id, async (tx) => {
+      const [incomes, expenses, banks] = await Promise.all([
+        tx.query.incomeHeads.findMany({
+          where: and(eq(incomeHeads.schoolId, school.id), eq(incomeHeads.isActive, true)),
+          columns: { id: true, name: true },
+          orderBy: [asc(incomeHeads.name)],
+        }),
+        tx.query.expenseHeads.findMany({
+          where: and(eq(expenseHeads.schoolId, school.id), eq(expenseHeads.isActive, true)),
+          columns: { id: true, name: true },
+          orderBy: [asc(expenseHeads.name)],
+        }),
+        tx.query.bankAccounts.findMany({
+          where: and(eq(bankAccounts.schoolId, school.id), eq(bankAccounts.isActive, true)),
+          columns: { id: true, bankName: true, accountName: true, accountNumber: true },
+          orderBy: [asc(bankAccounts.bankName)],
+        }),
+      ]);
+      return { incomes, expenses, banks };
+    });
+    return { success: true as const, ...data };
+  } catch (err) {
+    return {
+      success: false as const,
+      incomes: [] as Array<{ id: string; name: string }>,
+      expenses: [] as Array<{ id: string; name: string }>,
+      banks: [] as Array<{ id: string; bankName: string; accountName: string; accountNumber: string }>,
+      error: err instanceof Error ? err.message : "Failed to load voucher heads",
     };
   }
 }

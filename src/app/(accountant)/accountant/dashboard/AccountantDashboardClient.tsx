@@ -138,7 +138,7 @@ export function AccountantDashboardClient({
             View Dues
           </Link>
           <Link
-            href="/school/accounts/bank-reconciliation"
+            href="/accountant/bank-reconciliation"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-muted/60 hover:bg-muted text-foreground border border-border/40 text-xs font-semibold transition"
           >
             <ArrowLeftRight className="w-3.5 h-3.5 text-[#248A3D] dark:text-[#30D158]" />
@@ -150,7 +150,7 @@ export function AccountantDashboardClient({
             )}
           </Link>
           <Link
-            href="/school/transactions"
+            href="/accountant/day-book"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-muted/60 hover:bg-muted text-foreground border border-border/40 text-xs font-semibold transition"
           >
             <BookOpen className="w-3.5 h-3.5" />
