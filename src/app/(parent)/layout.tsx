@@ -83,7 +83,7 @@ export default async function ParentLayout({
         <DpdpOptInModal />
 
         {/* Main Content Area (Max-w-3xl for optimal mobile/tablet reading) */}
-        <main className="flex-1 max-w-3xl w-full mx-auto p-4">{children}</main>
+        <main className="flex-1 max-w-3xl w-full mx-auto p-4 pb-28 md:pb-8">{children}</main>
 
         {/* Bottom Thumb-Zone Navigation */}
         <BottomNav items={PARENT_NAV_ITEMS} />

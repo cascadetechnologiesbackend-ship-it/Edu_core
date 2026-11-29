@@ -788,13 +788,33 @@ export default async function ParentDashboardPage({
       : currentStudent;
 
   return (
-    <div className="py-2">
+    <div className="py-2 space-y-4">
       <ParentFeedContainer
         initialCards={initialCards}
         currentStudent={displayStudent}
         availableStudents={availableStudents}
         locale={searchParams?.locale || "en"}
       />
+      <a
+        href="/parent/bus"
+        className="flex items-center justify-between rounded-2xl border border-indigo-500/25 bg-slate-900/80 px-4 py-3.5 hover:bg-slate-900 transition-colors"
+      >
+        <div>
+          <p className="text-sm font-semibold text-white">
+            {searchParams?.locale === "hi"
+              ? "लाइव बस GPS और परिवहन"
+              : "Live Bus GPS & Transport"}
+          </p>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {searchParams?.locale === "hi"
+              ? "बस की लाइव लोकेशन देखें या स्कूल परिवहन के लिए आवेदन करें"
+              : "Track live bus location or opt in for school transport"}
+          </p>
+        </div>
+        <span className="text-xs font-semibold text-indigo-400 shrink-0 ml-3">
+          {searchParams?.locale === "hi" ? "खोलें →" : "Open →"}
+        </span>
+      </a>
     </div>
   );
 }

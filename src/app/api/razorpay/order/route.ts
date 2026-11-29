@@ -1,5 +1,5 @@
 import Razorpay from "razorpay";
-import { db } from "@/db";
+import { db, withTenant } from "@/db";
 import { feeInvoices, paymentGatewayLogs } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
@@ -23,33 +23,44 @@ export async function POST(req: Request) {
       );
     }
 
-    const invoice = await db.query.feeInvoices.findFirst({
-      where: eq(feeInvoices.id, invoiceId),
-    });
-
-    if (!invoice)
-      return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
-
     const userSchoolId = (session.user as any).schoolId;
     const isSuperAdmin = session.user.role === "SUPER_ADMIN";
     if (!isSuperAdmin && (!userSchoolId || typeof userSchoolId !== "string")) {
       return NextResponse.json({ error: "Forbidden: tenant school scope required" }, { status: 403 });
     }
+
+    const invoice = userSchoolId
+      ? await withTenant(userSchoolId, (tx) =>
+          tx.query.feeInvoices.findFirst({
+            where: eq(feeInvoices.id, invoiceId),
+          }),
+        )
+      : await db.query.feeInvoices.findFirst({
+          where: eq(feeInvoices.id, invoiceId),
+        });
+
+    if (!invoice)
+      return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+
     if (!isSuperAdmin && invoice.schoolId !== userSchoolId) {
       return NextResponse.json({ error: "Forbidden: cross-tenant access denied" }, { status: 403 });
     }
 
     if (session.user.role === "PARENT") {
-      const student = await db.query.students.findFirst({
-        where: eq(students.id, invoice.studentId),
-      });
+      const student = await withTenant(invoice.schoolId, (tx) =>
+        tx.query.students.findFirst({
+          where: eq(students.id, invoice.studentId),
+        }),
+      );
       if (!student || student.primaryParentUserId !== session.user.id) {
         return NextResponse.json({ error: "Forbidden: invoice does not belong to your ward" }, { status: 403 });
       }
     } else if (session.user.role === "STUDENT") {
-      const student = await db.query.students.findFirst({
-        where: eq(students.id, invoice.studentId),
-      });
+      const student = await withTenant(invoice.schoolId, (tx) =>
+        tx.query.students.findFirst({
+          where: eq(students.id, invoice.studentId),
+        }),
+      );
       if (!student || student.userId !== session.user.id) {
         return NextResponse.json({ error: "Forbidden: invoice does not belong to your student account" }, { status: 403 });
       }
