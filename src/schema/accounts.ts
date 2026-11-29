@@ -7,6 +7,7 @@ import {
   uuid,
   text,
   boolean,
+  integer,
   timestamp,
   numeric,
   varchar,
@@ -42,6 +43,23 @@ export const chartOfAccounts = pgTable(
     name: text("name").notNull(),
     type: accountClassificationTypeEnum("type").notNull(),
     parentCode: varchar("parent_code", { length: 50 }),
+    subGroup: varchar("sub_group", { length: 80 }),
+    openingBalance: numeric("opening_balance", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    openingBalanceType: varchar("opening_balance_type", { length: 10 })
+      .notNull()
+      .default("DEBIT"),
+    gstApplicability: varchar("gst_applicability", { length: 24 })
+      .notNull()
+      .default("EXEMPT"),
+    hsnSacCode: varchar("hsn_sac_code", { length: 24 }),
+    gstRate: numeric("gst_rate", { precision: 5, scale: 2 })
+      .notNull()
+      .default("0"),
+    tdsSection: varchar("tds_section", { length: 24 }),
+    isPettyCash: boolean("is_petty_cash").notNull().default(false),
+    description: text("description"),
     isActive: boolean("is_active").notNull().default(true),
     isSystem: boolean("is_system").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -532,6 +550,87 @@ export const fiscalPeriods = pgTable(
   }),
 );
 
+// ─── Tally ERP School Masters: Vendors (Sundry Creditors) & Cost Centres ──────
+
+export const accountingVendors = pgTable(
+  "accounting_vendors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    vendorCode: varchar("vendor_code", { length: 40 }).notNull(),
+    name: text("name").notNull(),
+    legalName: text("legal_name"),
+    category: varchar("category", { length: 40 }).notNull().default("SUPPLIER"),
+    gstin: varchar("gstin", { length: 20 }),
+    pan: varchar("pan", { length: 16 }),
+    tdsApplicable: boolean("tds_applicable").notNull().default(false),
+    defaultTdsSection: varchar("default_tds_section", { length: 24 }),
+    defaultTdsRate: numeric("default_tds_rate", { precision: 5, scale: 2 })
+      .notNull()
+      .default("0"),
+    creditDays: integer("credit_days").notNull().default(30),
+    contactPhone: text("contact_phone"),
+    contactEmail: text("contact_email"),
+    bankAccountNumber: text("bank_account_number"),
+    bankIfsc: varchar("bank_ifsc", { length: 20 }),
+    openingBalance: numeric("opening_balance", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => ({
+    schoolVendorCodeUnique: uniqueIndex("accounting_vendors_school_code_uidx").on(
+      t.schoolId,
+      t.vendorCode,
+    ),
+    schoolIdx: index("accounting_vendors_school_idx").on(t.schoolId),
+  }),
+);
+
+export const costCentres = pgTable(
+  "cost_centres",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    code: varchar("code", { length: 40 }).notNull(),
+    name: text("name").notNull(),
+    category: varchar("category", { length: 32 }).notNull().default("DEPARTMENT"),
+    parentId: uuid("parent_id").references((): AnyPgColumn => costCentres.id, {
+      onDelete: "set null",
+    }),
+    linkedClassId: uuid("linked_class_id"),
+    linkedRouteId: uuid("linked_route_id"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolCostCodeUnique: uniqueIndex("cost_centres_school_code_uidx").on(
+      t.schoolId,
+      t.code,
+    ),
+    schoolCategoryIdx: index("cost_centres_school_category_idx").on(
+      t.schoolId,
+      t.category,
+    ),
+  }),
+);
+
 export const vouchers = pgTable(
   "vouchers",
   {
@@ -548,6 +647,20 @@ export const vouchers = pgTable(
     narration: text("narration").notNull(),
     partyType: voucherPartyTypeEnum("party_type"),
     partyId: uuid("party_id"),
+    bankAccountId: uuid("bank_account_id").references(() => bankAccounts.id, {
+      onDelete: "set null",
+    }),
+    costCentreId: uuid("cost_centre_id").references(() => costCentres.id, {
+      onDelete: "set null",
+    }),
+    billReference: varchar("bill_reference", { length: 100 }),
+    isPostDated: boolean("is_post_dated").notNull().default(false),
+    pdcDate: date("pdc_date"),
+    instrumentNumber: varchar("instrument_number", { length: 64 }),
+    instrumentDate: date("instrument_date"),
+    instrumentStatus: varchar("instrument_status", { length: 24 })
+      .notNull()
+      .default("NONE"),
     amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
     tdsRate: numeric("tds_rate", { precision: 5, scale: 2 })
       .notNull()
@@ -609,6 +722,9 @@ export const voucherLines = pgTable(
     accountId: uuid("account_id")
       .notNull()
       .references(() => chartOfAccounts.id, { onDelete: "restrict" }),
+    costCentreId: uuid("cost_centre_id").references(() => costCentres.id, {
+      onDelete: "set null",
+    }),
     debitAmount: numeric("debit_amount", { precision: 12, scale: 2 })
       .notNull()
       .default("0"),
@@ -649,6 +765,29 @@ export const fiscalPeriodsRelations = relations(fiscalPeriods, ({ one }) => ({
   }),
 }));
 
+export const accountingVendorsRelations = relations(
+  accountingVendors,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [accountingVendors.schoolId],
+      references: [schools.id],
+    }),
+  }),
+);
+
+export const costCentresRelations = relations(costCentres, ({ one, many }) => ({
+  school: one(schools, {
+    fields: [costCentres.schoolId],
+    references: [schools.id],
+  }),
+  parent: one(costCentres, {
+    fields: [costCentres.parentId],
+    references: [costCentres.id],
+    relationName: "parentCostCentre",
+  }),
+  children: many(costCentres, { relationName: "parentCostCentre" }),
+}));
+
 export const vouchersRelations = relations(vouchers, ({ one, many }) => ({
   school: one(schools, {
     fields: [vouchers.schoolId],
@@ -657,6 +796,14 @@ export const vouchersRelations = relations(vouchers, ({ one, many }) => ({
   academicYear: one(academicYears, {
     fields: [vouchers.academicYearId],
     references: [academicYears.id],
+  }),
+  bankAccount: one(bankAccounts, {
+    fields: [vouchers.bankAccountId],
+    references: [bankAccounts.id],
+  }),
+  costCentre: one(costCentres, {
+    fields: [vouchers.costCentreId],
+    references: [costCentres.id],
   }),
   preparedBy: one(users, {
     fields: [vouchers.preparedById],
@@ -682,6 +829,10 @@ export const voucherLinesRelations = relations(voucherLines, ({ one }) => ({
   account: one(chartOfAccounts, {
     fields: [voucherLines.accountId],
     references: [chartOfAccounts.id],
+  }),
+  costCentre: one(costCentres, {
+    fields: [voucherLines.costCentreId],
+    references: [costCentres.id],
   }),
 }));
 
@@ -803,3 +954,139 @@ export const budgetsRelations = relations(budgets, ({ one }) => ({
     references: [chartOfAccounts.id],
   }),
 }));
+
+// ─── Cheque Instruments & Post-Dated Cheques (PDC) ───────────────────────────
+
+export const chequeInstruments = pgTable(
+  "cheque_instruments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    direction: varchar("direction", { length: 24 }).notNull(), // INWARD_FEE | OUTWARD_EXPENSE
+    chequeNumber: varchar("cheque_number", { length: 64 }).notNull(),
+    chequeDate: date("cheque_date").notNull(),
+    isPostDated: boolean("is_post_dated").notNull().default(false),
+    bankName: text("bank_name"),
+    drawnOnBank: text("drawn_on_bank"),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    partyType: varchar("party_type", { length: 32 }),
+    partyId: uuid("party_id"),
+    partyName: text("party_name"),
+    studentFeeInvoiceIds: jsonb("student_fee_invoice_ids")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    bankAccountId: uuid("bank_account_id").references(() => bankAccounts.id, {
+      onDelete: "set null",
+    }),
+    voucherId: uuid("voucher_id").references(() => vouchers.id, {
+      onDelete: "set null",
+    }),
+    paymentId: uuid("payment_id"),
+    status: varchar("status", { length: 24 }).notNull().default("DEPOSITED"), // POST_DATED | DEPOSITED | CLEARED | BOUNCED | CANCELLED
+    depositedAt: timestamp("deposited_at", { withTimezone: true }),
+    clearedAt: timestamp("cleared_at", { withTimezone: true }),
+    bouncedAt: timestamp("bounced_at", { withTimezone: true }),
+    bounceReason: text("bounce_reason"),
+    bankChargesPaise: integer("bank_charges_paise").notNull().default(0),
+    bouncePenaltyInvoiceId: uuid("bounce_penalty_invoice_id"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolStatusDateIdx: index("cheque_instruments_school_status_date_idx").on(
+      t.schoolId,
+      t.status,
+      t.chequeDate,
+    ),
+    schoolChequeNumberIdx: index("cheque_instruments_school_num_idx").on(
+      t.schoolId,
+      t.chequeNumber,
+    ),
+  }),
+);
+
+export const chequeInstrumentsRelations = relations(
+  chequeInstruments,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [chequeInstruments.schoolId],
+      references: [schools.id],
+    }),
+    bankAccount: one(bankAccounts, {
+      fields: [chequeInstruments.bankAccountId],
+      references: [bankAccounts.id],
+    }),
+    voucher: one(vouchers, {
+      fields: [chequeInstruments.voucherId],
+      references: [vouchers.id],
+    }),
+    createdBy: one(users, {
+      fields: [chequeInstruments.createdById],
+      references: [users.id],
+    }),
+  }),
+);
+
+// ─── Petty Cash Imprest Control ───────────────────────────────────────────────
+
+export const pettyCashImprests = pgTable(
+  "petty_cash_imprests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    custodianUserId: uuid("custodian_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    custodianName: text("custodian_name").notNull(),
+    coaAccountId: uuid("coa_account_id")
+      .notNull()
+      .references(() => chartOfAccounts.id, { onDelete: "restrict" }),
+    floatLimit: numeric("float_limit", { precision: 12, scale: 2 })
+      .notNull()
+      .default("5000.00"),
+    currentBalance: numeric("current_balance", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    lastReplenishedAt: timestamp("last_replenished_at", { withTimezone: true }),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolIdx: index("petty_cash_imprests_school_idx").on(t.schoolId),
+  }),
+);
+
+export const pettyCashImprestsRelations = relations(
+  pettyCashImprests,
+  ({ one }) => ({
+    school: one(schools, {
+      fields: [pettyCashImprests.schoolId],
+      references: [schools.id],
+    }),
+    custodian: one(users, {
+      fields: [pettyCashImprests.custodianUserId],
+      references: [users.id],
+    }),
+    coaAccount: one(chartOfAccounts, {
+      fields: [pettyCashImprests.coaAccountId],
+      references: [chartOfAccounts.id],
+    }),
+  }),
+);
