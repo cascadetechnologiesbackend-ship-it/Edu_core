@@ -219,9 +219,10 @@ export default async function ExpensesPage() {
                 </label>
                 <select
                   name="status"
+                  defaultValue={canApprove ? "APPROVED" : "PENDING"}
                   className="w-full text-xs rounded-xl border border-border/40 bg-card px-3 py-2.5 text-foreground focus:outline-none focus:ring-2 focus:ring-rose-500"
                 >
-                  <option value="APPROVED">Auto-Approve & Debit</option>
+                  {canApprove && <option value="APPROVED">Auto-Approve &amp; Debit</option>}
                   <option value="PENDING">Submit for Approval</option>
                 </select>
               </div>

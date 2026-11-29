@@ -44,6 +44,7 @@ export type VoucherPartyTypeValue =
 
 export interface VoucherLineSpec {
   accountId: string;
+  costCentreId?: string | null;
   debitAmount?: number | string;
   creditAmount?: number | string;
   debitPaise?: bigint;
@@ -64,6 +65,10 @@ export interface PostSystemVoucherInput {
   sourceType: Exclude<VoucherSourceTypeValue, "MANUAL">;
   sourceId: string;
   bankAccountId?: string | null;
+  costCentreId?: string | null;
+  billReference?: string | null;
+  instrumentNumber?: string | null;
+  instrumentDate?: string | Date | null;
   tdsRate?: number | string;
   actorUserId?: string | null;
   lines: VoucherLineSpec[];
@@ -448,6 +453,11 @@ export async function postSystemVoucher(input: PostSystemVoucherInput) {
         narration: input.narration,
         partyType: input.partyType ?? null,
         partyId: input.partyId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        costCentreId: input.costCentreId ?? null,
+        billReference: input.billReference ?? null,
+        instrumentNumber: input.instrumentNumber ?? null,
+        instrumentDate: input.instrumentDate ? toIsoDate(input.instrumentDate) : null,
         amount: fromPaise(totalPaise),
         tdsRate: String(input.tdsRate ?? "0"),
         status: "POSTED",
@@ -481,6 +491,7 @@ export async function postSystemVoucher(input: PostSystemVoucherInput) {
           schoolId: input.schoolId,
           voucherId: created.id,
           accountId: l.accountId,
+          costCentreId: l.costCentreId ?? input.costCentreId ?? null,
           debitAmount: fromPaise(l.debitPaise),
           creditAmount: fromPaise(l.creditPaise),
           taxRate: String(l.taxRate ?? "0"),
@@ -514,6 +525,83 @@ export async function postSystemVoucher(input: PostSystemVoucherInput) {
 }
 
 /**
+ * Adjusts `bank_accounts.current_balance` atomically from posted/reversed bank-mirrored COA lines (`1010-...`).
+ * Falls back cleanly in unit tests whose mocked tx lacks `bankAccounts.findMany`.
+ */
+async function syncBankBalancesFromVoucherLines(
+  tx: any,
+  schoolId: string,
+  lines: Array<{
+    accountId: string;
+    debitAmount: string | number;
+    creditAmount: string | number;
+  }>,
+  fallbackBankAccountId?: string | null,
+) {
+  if (!tx.query?.chartOfAccounts?.findMany) return;
+  const lineAccountIds = Array.from(new Set(lines.map((l) => l.accountId)));
+  if (lineAccountIds.length === 0) return;
+
+  const coaRows = await tx.query.chartOfAccounts.findMany({
+    where: and(
+      eq(chartOfAccounts.schoolId, schoolId),
+      inArray(chartOfAccounts.id, lineAccountIds),
+    ),
+    columns: { id: true, code: true },
+  });
+  const coaCodeMap = new Map<string, string>(coaRows.map((a: any) => [a.id, a.code]));
+
+  const bankPrefixDeltaPaise = new Map<string, bigint>();
+  for (const l of lines) {
+    const code = coaCodeMap.get(l.accountId) || "";
+    if (!code.startsWith("1010-")) continue;
+    const prefix = code.slice(5).toLowerCase();
+    const drP = toPaise(l.debitAmount);
+    const crP = toPaise(l.creditAmount);
+    bankPrefixDeltaPaise.set(prefix, (bankPrefixDeltaPaise.get(prefix) ?? 0n) + (drP - crP));
+  }
+
+  if (bankPrefixDeltaPaise.size === 0) return;
+
+  if (typeof tx.query?.bankAccounts?.findMany === "function") {
+    const banks = await tx.query.bankAccounts.findMany({
+      where: eq(bankAccounts.schoolId, schoolId),
+      columns: { id: true },
+    });
+    for (const b of banks) {
+      const prefix = String(b.id).slice(0, 8).toLowerCase();
+      const delta = bankPrefixDeltaPaise.get(prefix);
+      if (delta && delta !== 0n) {
+        const deltaStr = fromPaise(delta);
+        await tx
+          .update(bankAccounts)
+          .set({
+            currentBalance: sql`${bankAccounts.currentBalance} + ${deltaStr}::numeric`,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(bankAccounts.id, b.id), eq(bankAccounts.schoolId, schoolId)));
+      }
+    }
+  } else if (fallbackBankAccountId && bankPrefixDeltaPaise.size === 1) {
+    const delta = Array.from(bankPrefixDeltaPaise.values())[0];
+    if (delta && delta !== 0n) {
+      await tx
+        .update(bankAccounts)
+        .set({
+          currentBalance: sql`${bankAccounts.currentBalance} + ${fromPaise(delta)}::numeric`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(bankAccounts.id, fallbackBankAccountId),
+            eq(bankAccounts.schoolId, schoolId),
+          ),
+        );
+    }
+  }
+}
+
+/**
  * Creates a manual voucher (DRAFT or PENDING_APPROVAL). ACCOUNTANT vouchers always enter PENDING_APPROVAL.
  */
 export async function createManualVoucher(
@@ -528,6 +616,12 @@ export async function createManualVoucher(
     amount: number | string;
     tdsRate?: number | string;
     bankAccountId?: string | null;
+    costCentreId?: string | null;
+    billReference?: string | null;
+    isPostDated?: boolean;
+    pdcDate?: string | null;
+    instrumentNumber?: string | null;
+    instrumentDate?: string | null;
     submitForApproval?: boolean;
     attachments?: string[];
     lines: VoucherLineSpec[];
@@ -561,6 +655,13 @@ export async function createManualVoucher(
         ? ("PENDING_APPROVAL" as const)
         : ("DRAFT" as const);
 
+    const isPostDated = Boolean(input.isPostDated);
+    const instrumentStatus = isPostDated
+      ? "POST_DATED"
+      : input.instrumentNumber
+      ? "DEPOSITED"
+      : "NONE";
+
     const [created] = await tx
       .insert(vouchers)
       .values({
@@ -572,6 +673,14 @@ export async function createManualVoucher(
         narration: input.narration,
         partyType: input.partyType ?? null,
         partyId: input.partyId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        costCentreId: input.costCentreId ?? null,
+        billReference: input.billReference ?? null,
+        isPostDated,
+        pdcDate: input.pdcDate ? toIsoDate(input.pdcDate) : null,
+        instrumentNumber: input.instrumentNumber ?? null,
+        instrumentDate: input.instrumentDate ? toIsoDate(input.instrumentDate) : null,
+        instrumentStatus,
         amount: fromPaise(totalPaise),
         tdsRate: String(input.tdsRate ?? "0"),
         status,
@@ -590,6 +699,7 @@ export async function createManualVoucher(
           schoolId,
           voucherId: created.id,
           accountId: l.accountId,
+          costCentreId: l.costCentreId ?? input.costCentreId ?? null,
           debitAmount: fromPaise(l.debitPaise),
           creditAmount: fromPaise(l.creditPaise),
           taxRate: String(l.taxRate ?? "0"),
@@ -610,10 +720,138 @@ export async function createManualVoucher(
       purposeId: "manual_voucher_create",
       ipAddress: "0.0.0.0",
       userAgent: "VoucherPostingService",
-      metadata: { voucherNumber, voucherType: input.voucherType, status },
+      metadata: { voucherNumber, voucherType: input.voucherType, status, isPostDated },
     });
 
     return { voucher: created, lines: insertedLines };
+  });
+}
+
+/**
+ * Edits a DRAFT or REJECTED manual voucher and optionally submits it for approval.
+ */
+export async function editDraftVoucher(
+  schoolId: string,
+  voucherId: string,
+  input: {
+    academicYearId?: string | null;
+    voucherType: VoucherTypeValue;
+    voucherDate: string;
+    narration: string;
+    partyType?: VoucherPartyTypeValue | null;
+    partyId?: string | null;
+    amount: number | string;
+    tdsRate?: number | string;
+    bankAccountId?: string | null;
+    costCentreId?: string | null;
+    billReference?: string | null;
+    isPostDated?: boolean;
+    pdcDate?: string | null;
+    instrumentNumber?: string | null;
+    instrumentDate?: string | null;
+    submitForApproval?: boolean;
+    attachments?: string[];
+    lines: VoucherLineSpec[];
+  },
+  actor: VoucherActor,
+) {
+  return withTenant(schoolId, async (tx) => {
+    const existing = await tx.query.vouchers.findFirst({
+      where: and(eq(vouchers.id, voucherId), eq(vouchers.schoolId, schoolId)),
+    });
+    if (!existing) throw new Error("Voucher not found.");
+    if (existing.sourceType !== "MANUAL") {
+      throw new Error("System-generated vouchers cannot be edited manually.");
+    }
+    if (existing.status !== "DRAFT" && existing.status !== "REJECTED") {
+      throw new Error(`Only DRAFT or REJECTED vouchers can be edited (current: ${existing.status}).`);
+    }
+
+    const voucherDateIso = toIsoDate(input.voucherDate);
+    await assertFiscalPeriodOpenForPosting(schoolId, voucherDateIso, tx);
+
+    const expectedPaise = toPaise(input.amount);
+    const { totalPaise, normalized } = await validateLinesAndAccounts(
+      schoolId,
+      input.voucherType,
+      expectedPaise,
+      input.lines,
+      input.bankAccountId,
+      tx,
+    );
+
+    const nextStatus =
+      input.submitForApproval !== false ? ("PENDING_APPROVAL" as const) : ("DRAFT" as const);
+    const isPostDated = Boolean(input.isPostDated);
+    const instrumentStatus = isPostDated
+      ? "POST_DATED"
+      : input.instrumentNumber
+      ? "DEPOSITED"
+      : "NONE";
+
+    const [updated] = await tx
+      .update(vouchers)
+      .set({
+        academicYearId: input.academicYearId ?? null,
+        voucherType: input.voucherType,
+        voucherDate: voucherDateIso,
+        narration: input.narration,
+        partyType: input.partyType ?? null,
+        partyId: input.partyId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        costCentreId: input.costCentreId ?? null,
+        billReference: input.billReference ?? null,
+        isPostDated,
+        pdcDate: input.pdcDate ? toIsoDate(input.pdcDate) : null,
+        instrumentNumber: input.instrumentNumber ?? null,
+        instrumentDate: input.instrumentDate ? toIsoDate(input.instrumentDate) : null,
+        instrumentStatus,
+        amount: fromPaise(totalPaise),
+        tdsRate: String(input.tdsRate ?? "0"),
+        status: nextStatus,
+        rejectionReason: null,
+        attachments: input.attachments ?? existing.attachments ?? [],
+        updatedAt: new Date(),
+      })
+      .where(and(eq(vouchers.id, voucherId), eq(vouchers.schoolId, schoolId)))
+      .returning();
+
+    await tx
+      .delete(voucherLines)
+      .where(and(eq(voucherLines.voucherId, voucherId), eq(voucherLines.schoolId, schoolId)));
+
+    const insertedLines = await tx
+      .insert(voucherLines)
+      .values(
+        normalized.map((l) => ({
+          schoolId,
+          voucherId,
+          accountId: l.accountId,
+          costCentreId: l.costCentreId ?? input.costCentreId ?? null,
+          debitAmount: fromPaise(l.debitPaise),
+          creditAmount: fromPaise(l.creditPaise),
+          taxRate: String(l.taxRate ?? "0"),
+          taxAmount: String(l.taxAmount ?? "0"),
+          particulars: l.particulars ?? null,
+        })),
+      )
+      .returning();
+
+    await tx.insert(auditLogs).values({
+      schoolId,
+      userId: actor.userId,
+      userEmail: actor.email || "accountant@schoolmitra.internal",
+      userRole: actor.role,
+      action: "WRITE",
+      tableName: "vouchers",
+      recordId: voucherId,
+      purposeId: "manual_voucher_edit",
+      ipAddress: "0.0.0.0",
+      userAgent: "VoucherPostingService",
+      metadata: { voucherNumber: existing.voucherNumber, status: nextStatus },
+    });
+
+    return { voucher: updated || existing, lines: insertedLines };
   });
 }
 
@@ -651,18 +889,62 @@ export async function approveManualVoucher(
 
     await assertFiscalPeriodOpenForPosting(schoolId, voucher.voucherDate, tx);
 
+    const effectiveBankAccountId = bankAccountId ?? voucher.bankAccountId ?? null;
+
+    if (voucher.isPostDated) {
+      const [approvedPdc] = await tx
+        .update(vouchers)
+        .set({
+          status: "APPROVED",
+          approvedById: actor.userId,
+          approvedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(vouchers.id, voucherId), eq(vouchers.schoolId, schoolId)))
+        .returning();
+
+      await tx.insert(auditLogs).values({
+        schoolId,
+        userId: actor.userId,
+        userEmail: actor.email || "admin@schoolmitra.internal",
+        userRole: actor.role,
+        action: "WRITE",
+        tableName: "vouchers",
+        recordId: voucherId,
+        purposeId: "manual_pdc_approve",
+        ipAddress: "0.0.0.0",
+        userAgent: "VoucherPostingService",
+        metadata: {
+          voucherNumber: voucher.voucherNumber,
+          previousStatus: voucher.status,
+          newStatus: "APPROVED",
+          pdcDate: voucher.pdcDate,
+        },
+      });
+
+      return approvedPdc;
+    }
+
     const firstLedgerId = await postLinesToLedger(tx, {
       schoolId,
       voucher,
       insertedLines: voucher.lines,
-      bankAccountId,
+      bankAccountId: effectiveBankAccountId,
       actorUserId: actor.userId,
     });
+
+    await syncBankBalancesFromVoucherLines(
+      tx,
+      schoolId,
+      voucher.lines,
+      effectiveBankAccountId,
+    );
 
     const [posted] = await tx
       .update(vouchers)
       .set({
         status: "POSTED",
+        bankAccountId: effectiveBankAccountId,
         approvedById: actor.userId,
         approvedAt: new Date(),
         ledgerTransactionId: firstLedgerId,
@@ -686,6 +968,87 @@ export async function approveManualVoucher(
         voucherNumber: voucher.voucherNumber,
         previousStatus: voucher.status,
         newStatus: "POSTED",
+        ledgerTransactionId: firstLedgerId,
+      },
+    });
+
+    return posted;
+  });
+}
+
+/**
+ * Promotes an APPROVED post-dated voucher (PDC) to POSTED upon maturity / bank clearance.
+ */
+export async function clearPostDatedVoucher(
+  schoolId: string,
+  voucherId: string,
+  actor: VoucherActor,
+  clearingDate?: string | Date,
+) {
+  if (
+    actor.role !== "SCHOOL_ADMIN" &&
+    actor.role !== "PRINCIPAL" &&
+    actor.role !== "SUPER_ADMIN"
+  ) {
+    throw new Error("Only SCHOOL_ADMIN, PRINCIPAL, or SUPER_ADMIN can clear post-dated vouchers.");
+  }
+
+  return withTenant(schoolId, async (tx) => {
+    const voucher = await tx.query.vouchers.findFirst({
+      where: and(eq(vouchers.id, voucherId), eq(vouchers.schoolId, schoolId)),
+      with: { lines: true },
+    });
+    if (!voucher) throw new Error("Voucher not found.");
+    if (voucher.status !== "APPROVED") {
+      throw new Error(`Only APPROVED PDC vouchers can be cleared (current: ${voucher.status}).`);
+    }
+
+    const effectiveDateIso = clearingDate
+      ? toIsoDate(clearingDate)
+      : voucher.pdcDate || voucher.voucherDate;
+    await assertFiscalPeriodOpenForPosting(schoolId, effectiveDateIso, tx);
+
+    const firstLedgerId = await postLinesToLedger(tx, {
+      schoolId,
+      voucher: { ...voucher, voucherDate: effectiveDateIso },
+      insertedLines: voucher.lines,
+      bankAccountId: voucher.bankAccountId ?? null,
+      actorUserId: actor.userId,
+    });
+
+    await syncBankBalancesFromVoucherLines(
+      tx,
+      schoolId,
+      voucher.lines,
+      voucher.bankAccountId ?? null,
+    );
+
+    const [posted] = await tx
+      .update(vouchers)
+      .set({
+        status: "POSTED",
+        voucherDate: effectiveDateIso,
+        instrumentStatus: "CLEARED",
+        ledgerTransactionId: firstLedgerId,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(vouchers.id, voucherId), eq(vouchers.schoolId, schoolId)))
+      .returning();
+
+    await tx.insert(auditLogs).values({
+      schoolId,
+      userId: actor.userId,
+      userEmail: actor.email || "admin@schoolmitra.internal",
+      userRole: actor.role,
+      action: "WRITE",
+      tableName: "vouchers",
+      recordId: voucherId,
+      purposeId: "manual_pdc_clear",
+      ipAddress: "0.0.0.0",
+      userAgent: "VoucherPostingService",
+      metadata: {
+        voucherNumber: voucher.voucherNumber,
+        clearingDate: effectiveDateIso,
         ledgerTransactionId: firstLedgerId,
       },
     });
@@ -810,6 +1173,8 @@ export async function cancelPostedVoucher(
         narration: `Reversal of ${original.voucherNumber}: ${reason.trim()}`,
         partyType: original.partyType,
         partyId: original.partyId,
+        bankAccountId: original.bankAccountId ?? null,
+        costCentreId: original.costCentreId ?? null,
         amount: original.amount,
         tdsRate: original.tdsRate,
         status: "POSTED",
@@ -831,6 +1196,7 @@ export async function cancelPostedVoucher(
           schoolId,
           voucherId: reversal.id,
           accountId: l.accountId,
+          costCentreId: l.costCentreId ?? original.costCentreId ?? null,
           debitAmount: l.creditAmount,
           creditAmount: l.debitAmount,
           taxRate: l.taxRate,
@@ -844,8 +1210,16 @@ export async function cancelPostedVoucher(
       schoolId,
       voucher: reversal,
       insertedLines: revLines,
+      bankAccountId: original.bankAccountId ?? null,
       actorUserId: actor.userId,
     });
+
+    await syncBankBalancesFromVoucherLines(
+      tx,
+      schoolId,
+      revLines,
+      original.bankAccountId ?? null,
+    );
 
     await tx
       .update(vouchers)

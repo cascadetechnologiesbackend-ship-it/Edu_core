@@ -6544,6 +6544,102 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
         "description": "Tenant school owning the full-school data export job."
       }
     ]
+  },
+  "accounting_vendors": {
+    "tableName": "accounting_vendors",
+    "drizzleExport": "accountingVendors",
+    "domain": "FEES_FINANCE",
+    "displayName": "Accounting Vendors (Sundry Creditors)",
+    "description": "School suppliers and service contractors with GSTIN, PAN, TDS defaults, and credit terms.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": ["contactPhone", "contactEmail", "bankAccountNumber", "pan"],
+    "searchableFields": ["vendorCode", "name", "legalName", "category", "gstin", "pan"],
+    "tags": ["accounting", "vendors", "creditors", "tds", "tally"],
+    "relationships": [
+      {
+        "sourceTable": "accounting_vendors",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Tenant school."
+      }
+    ]
+  },
+  "cost_centres": {
+    "tableName": "cost_centres",
+    "drizzleExport": "costCentres",
+    "domain": "FEES_FINANCE",
+    "displayName": "Cost Centres",
+    "description": "Departmental, class, transport, hostel, and event cost centres for P&L allocation.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["code", "name", "category"],
+    "tags": ["accounting", "cost-centres", "departments", "tally"],
+    "relationships": [
+      {
+        "sourceTable": "cost_centres",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Tenant school."
+      }
+    ]
+  },
+  "cheque_instruments": {
+    "tableName": "cheque_instruments",
+    "drizzleExport": "chequeInstruments",
+    "domain": "FEES_FINANCE",
+    "displayName": "Cheque & PDC Instruments",
+    "description": "Inward student and outward vendor cheque lifecycle tracking (Post-Dated, Deposited, Cleared, Bounced).",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["chequeNumber", "partyName", "status", "direction"],
+    "tags": ["accounting", "cheques", "pdc", "brs", "tally"],
+    "relationships": [
+      {
+        "sourceTable": "cheque_instruments",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Tenant school."
+      }
+    ]
+  },
+  "petty_cash_imprests": {
+    "tableName": "petty_cash_imprests",
+    "drizzleExport": "pettyCashImprests",
+    "domain": "FEES_FINANCE",
+    "displayName": "Petty Cash Imprests",
+    "description": "Custodian petty cash floats and daily imprest replenishment state.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "tenantKey": "schoolId",
+    "piiColumns": [],
+    "searchableFields": ["custodianName"],
+    "tags": ["accounting", "petty-cash", "imprest", "tally"],
+    "relationships": [
+      {
+        "sourceTable": "petty_cash_imprests",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Tenant school."
+      }
+    ]
   }
 };
 

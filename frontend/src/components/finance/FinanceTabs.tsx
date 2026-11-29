@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, MoreHorizontal } from "lucide-react";
@@ -39,21 +39,33 @@ export const DEFAULT_FINANCE_OVERFLOW_TABS: FinanceTabItem[] = [
 
 export const DEFAULT_ACCOUNTS_PRIMARY_TABS: FinanceTabItem[] = [
   { id: "accounts-hub", label: "Accounts Hub", href: "/school/accounting/dashboard" },
-  { id: "reports", label: "Financial Reports", href: "/school/accounting/reports" },
-  { id: "incomes", label: "Incomes", href: "/school/accounts/incomes" },
-  { id: "expenses", label: "Expenses", href: "/school/accounts/expenses" },
-  { id: "bank-accounts", label: "Bank Accounts", href: "/school/accounts/bank-accounts" },
-  { id: "brs", label: "Bank Reconciliation", href: "/school/accounts/bank-reconciliation" },
-  { id: "vouchers", label: "Journal & Contra", href: "/school/accounts/journal-vouchers" },
+  { id: "vouchers", label: "Vouchers (F4–F9)", href: "/school/accounting/vouchers" },
+  { id: "day-book", label: "GL Day Book", href: "/school/accounting/day-book" },
+  { id: "ledgers", label: "CoA & Ledgers", href: "/school/accounting/ledgers" },
+  { id: "brs", label: "BRS Reconcile", href: "/school/accounting/bank-reconciliation" },
+  { id: "reports", label: "Statements & Tally", href: "/school/accounting/reports" },
 ];
 
 export const DEFAULT_ACCOUNTS_OVERFLOW_TABS: FinanceTabItem[] = [
+  { id: "approvals", label: "Voucher Approvals", href: "/school/accounting/vouchers/approvals" },
+  { id: "sub-ledgers", label: "Sub-Ledgers & Creditors", href: "/school/accounting/sub-ledgers" },
+  { id: "vendors", label: "Vendors Master", href: "/school/accounting/vendors" },
+  { id: "cost-centres", label: "Cost Centres", href: "/school/accounting/cost-centres" },
+  { id: "budgets", label: "Budgets & Variance", href: "/school/accounting/budgets" },
+  { id: "cheques", label: "Cheques & PDC Register", href: "/school/accounting/cheques" },
+  { id: "petty-cash", label: "Petty Cash Imprest", href: "/school/accounting/petty-cash" },
+  { id: "receipts-payments", label: "Receipts & Payments A/c", href: "/school/accounting/reports/receipts-payments" },
   { id: "trial-balance", label: "Trial Balance", href: "/school/accounting/reports/trial-balance" },
   { id: "income-expenditure", label: "Income & Expenditure", href: "/school/accounting/reports/income-expenditure" },
   { id: "balance-sheet", label: "Balance Sheet", href: "/school/accounting/reports/balance-sheet" },
   { id: "concession-summary", label: "Concession Summary", href: "/school/accounting/reports/concessions" },
+  { id: "bank-accounts", label: "Bank Vaults", href: "/school/accounts/bank-accounts" },
+  { id: "incomes", label: "Misc Incomes", href: "/school/accounts/incomes" },
+  { id: "expenses", label: "Expense Entry", href: "/school/accounts/expenses" },
   { id: "income-heads", label: "Income Heads", href: "/school/accounts/income-heads" },
   { id: "expense-heads", label: "Expense Heads", href: "/school/accounts/expense-heads" },
+  { id: "year-end", label: "Year-End Closing", href: "/school/accounting/year-end-closing" },
+  { id: "audit", label: "CA Audit Trail", href: "/school/accounting/audit" },
 ];
 
 export const ACCOUNTANT_FINANCE_PRIMARY_TABS: FinanceTabItem[] = [
@@ -61,7 +73,7 @@ export const ACCOUNTANT_FINANCE_PRIMARY_TABS: FinanceTabItem[] = [
   { id: "accountant-desk", label: "Accountant Desk", href: "/accountant/dashboard" },
   { id: "collect", label: "Collect Fee", href: "/school/collect-fees" },
   { id: "dues", label: "Dues Work List", href: "/school/due-fees" },
-  { id: "daybook", label: "Day Book", href: "/school/transactions" },
+  { id: "daybook", label: "Fee Receipts Book", href: "/school/transactions" },
   { id: "concessions", label: "Concessions", href: "/school/fees-discount" },
 ];
 
@@ -71,16 +83,30 @@ export const ACCOUNTANT_FINANCE_OVERFLOW_TABS: FinanceTabItem[] = [
   { id: "due-slips", label: "Due Slips", href: "/school/generate-due-slip" },
   { id: "reconciliation", label: "Online Payments", href: "/school/online-payments" },
   { id: "pricing-matrix", label: "Pricing Matrix", href: "/school/fee-structures" },
+  { id: "cheques", label: "Cheques & PDC", href: "/accountant/cheques" },
 ];
 
 export const ACCOUNTANT_ACCOUNTS_PRIMARY_TABS: FinanceTabItem[] = [
   { id: "accounts-hub", label: "Accounts Hub", href: "/school/accounting/dashboard" },
-  { id: "incomes", label: "Incomes", href: "/school/accounts/incomes" },
+  { id: "vouchers", label: "Vouchers (F4–F9)", href: "/accountant/vouchers" },
+  { id: "day-book", label: "GL Day Book", href: "/accountant/day-book" },
+  { id: "ledgers", label: "CoA & Ledgers", href: "/accountant/ledgers" },
+  { id: "brs", label: "BRS Reconcile", href: "/accountant/bank-reconciliation" },
+  { id: "reports", label: "Statements & Tally", href: "/accountant/reports" },
+];
+
+export const ACCOUNTANT_ACCOUNTS_OVERFLOW_TABS: FinanceTabItem[] = [
+  { id: "sub-ledgers", label: "Sub-Ledgers & Creditors", href: "/accountant/sub-ledgers" },
+  { id: "vendors", label: "Vendors Master", href: "/accountant/vendors" },
+  { id: "cost-centres", label: "Cost Centres", href: "/accountant/cost-centres" },
+  { id: "budgets", label: "Budgets", href: "/accountant/budgets" },
+  { id: "cheques", label: "Cheques & PDC", href: "/accountant/cheques" },
+  { id: "petty-cash", label: "Petty Cash", href: "/accountant/petty-cash" },
+  { id: "bank-accounts", label: "Bank Vaults", href: "/school/accounts/bank-accounts" },
+  { id: "incomes", label: "Misc Incomes", href: "/school/accounts/incomes" },
   { id: "expenses", label: "Expenses", href: "/school/accounts/expenses" },
-  { id: "bank-accounts", label: "Bank Accounts", href: "/school/accounts/bank-accounts" },
-  { id: "brs", label: "BRS Reconcile", href: "/school/accounts/bank-reconciliation" },
-  { id: "vouchers", label: "Journal & Contra", href: "/school/accounts/journal-vouchers" },
   { id: "concession-summary", label: "Concession Summary", href: "/school/accounting/reports/concessions" },
+  { id: "audit", label: "CA Audit Trail", href: "/accountant/audit" },
 ];
 
 export interface FinanceTabsProps {
@@ -102,25 +128,31 @@ export function FinanceTabs({
 }: FinanceTabsProps) {
   const isAccountant = userRole === "ACCOUNTANT";
 
-  const effectivePrimary =
-    primaryTabs ||
-    (isAccountant
-      ? activeSection === "accounts"
-        ? ACCOUNTANT_ACCOUNTS_PRIMARY_TABS
-        : ACCOUNTANT_FINANCE_PRIMARY_TABS
-      : activeSection === "accounts"
-      ? DEFAULT_ACCOUNTS_PRIMARY_TABS
-      : DEFAULT_FINANCE_PRIMARY_TABS);
+  const effectivePrimary = useMemo(
+    () =>
+      primaryTabs ||
+      (isAccountant
+        ? activeSection === "accounts"
+          ? ACCOUNTANT_ACCOUNTS_PRIMARY_TABS
+          : ACCOUNTANT_FINANCE_PRIMARY_TABS
+        : activeSection === "accounts"
+        ? DEFAULT_ACCOUNTS_PRIMARY_TABS
+        : DEFAULT_FINANCE_PRIMARY_TABS),
+    [primaryTabs, isAccountant, activeSection],
+  );
 
-  const effectiveOverflow =
-    overflowTabs ||
-    (isAccountant
-      ? activeSection === "accounts"
-        ? []
-        : ACCOUNTANT_FINANCE_OVERFLOW_TABS
-      : activeSection === "accounts"
-      ? DEFAULT_ACCOUNTS_OVERFLOW_TABS
-      : DEFAULT_FINANCE_OVERFLOW_TABS);
+  const effectiveOverflow = useMemo(
+    () =>
+      overflowTabs ||
+      (isAccountant
+        ? activeSection === "accounts"
+          ? ACCOUNTANT_ACCOUNTS_OVERFLOW_TABS
+          : ACCOUNTANT_FINANCE_OVERFLOW_TABS
+        : activeSection === "accounts"
+        ? DEFAULT_ACCOUNTS_OVERFLOW_TABS
+        : DEFAULT_FINANCE_OVERFLOW_TABS),
+    [overflowTabs, isAccountant, activeSection],
+  );
 
   const pathname = usePathname();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -146,6 +178,10 @@ export function FinanceTabs({
       <nav className="flex items-center gap-1 shrink-0" aria-label="Finance Navigation Tabs">
         {effectivePrimary.map((tab) => {
           const isActive = pathname === tab.href || pathname.startsWith(tab.href + "/");
+          const activeColorClass =
+            activeSection === "accounts"
+              ? "bg-card text-[#00875A] dark:text-[#63E6BE] shadow-sm font-bold border border-border/40"
+              : "bg-card text-[#248A3D] dark:text-[#30D158] shadow-sm font-bold border border-border/40";
           return (
             <Link
               key={tab.id}
@@ -153,7 +189,7 @@ export function FinanceTabs({
               className={cn(
                 "relative inline-flex items-center gap-2 px-4 py-2 min-h-[40px] shrink-0 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 outline-none",
                 isActive
-                  ? "bg-card text-[#248A3D] dark:text-[#30D158] shadow-sm font-bold border border-border/40"
+                  ? activeColorClass
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
               )}
               aria-current={isActive ? "page" : undefined}

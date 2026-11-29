@@ -370,6 +370,26 @@
     "needsRemediation": false
   },
   {
+    "tableName": "accounting_vendors",
+    "exportName": "accountingVendors",
+    "file": "accounts.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "cost_centres",
+    "exportName": "costCentres",
+    "file": "accounts.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
     "tableName": "vouchers",
     "exportName": "vouchers",
     "file": "accounts.ts",
@@ -402,6 +422,26 @@
   {
     "tableName": "budgets",
     "exportName": "budgets",
+    "file": "accounts.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "cheque_instruments",
+    "exportName": "chequeInstruments",
+    "file": "accounts.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
+    "tableName": "petty_cash_imprests",
+    "exportName": "pettyCashImprests",
     "file": "accounts.ts",
     "category": "TENANT_OWNED",
     "hasSchoolId": true,
@@ -1425,8 +1465,8 @@
     "file": "fees.ts",
     "category": "PLATFORM_GLOBAL",
     "hasSchoolId": false,
-    "rlsEnabled": false,
-    "forceRlsEnabled": false,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
     "needsRemediation": false
   },
   {

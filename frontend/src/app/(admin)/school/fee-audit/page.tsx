@@ -1,8 +1,8 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { feeAuditLogs, feeInvoices, schools } from "@/db/schema";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
@@ -27,27 +27,28 @@ export default async function FeeAuditPage({
   const role = session.user.role;
   // Role gate: only view_audit_logs permitted roles
   if (role !== "SUPER_ADMIN" && role !== "SCHOOL_ADMIN") {
-    redirect("/school/finance");
+    redirect("/school/fees-dashboard");
   }
 
   const schoolId = session.user.schoolId;
   const filterAction = searchParams?.action;
   const filterEntityType = searchParams?.entityType;
 
-  // 1. Fetch School & Audit Logs
-  const [activeSchool, auditLogs, allInvoices] = await Promise.all([
-    db.query.schools.findFirst({
-      where: eq(schools.id, schoolId),
-    }),
-    db.query.feeAuditLogs.findMany({
-      where: eq(feeAuditLogs.schoolId, schoolId),
-      with: {
-        performedBy: true,
-      },
-      orderBy: [desc(feeAuditLogs.createdAt)],
-      limit: 300,
-    }),
-    db.query.feeInvoices.findMany({
+  // 1. Fetch School & Audit Logs under tenant RLS
+  const [activeSchool, auditLogs, allInvoices] = await withTenant(schoolId, (tx) =>
+    Promise.all([
+      tx.query.schools.findFirst({
+        where: eq(schools.id, schoolId),
+      }),
+      tx.query.feeAuditLogs.findMany({
+        where: eq(feeAuditLogs.schoolId, schoolId),
+        with: {
+          performedBy: true,
+        },
+        orderBy: [desc(feeAuditLogs.createdAt)],
+        limit: 300,
+      }),
+      tx.query.feeInvoices.findMany({
       where: eq(feeInvoices.schoolId, schoolId),
       columns: {
         id: true,
@@ -61,7 +62,8 @@ export default async function FeeAuditPage({
         balanceAmount: true,
       },
     }),
-  ]);
+  ]),
+  );
 
   let filteredLogs = auditLogs;
   if (filterAction) {

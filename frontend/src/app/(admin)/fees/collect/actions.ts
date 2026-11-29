@@ -1,10 +1,17 @@
 "use server";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { feeInvoices, feePayments } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
+import {
+  getCashMainChartAccountId,
+  getStudentReceivableChartAccountId,
+} from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { syncCarryForwardStatusForStudents } from "@schoolmitra/backend/lib/feeCarryForwardService";
+import { invalidateFinanceOnPayment } from "@/lib/financeCache";
+import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
 import crypto from "crypto";
 
 export async function processManualPayment(formData: FormData) {
@@ -20,64 +27,96 @@ export async function processManualPayment(formData: FormData) {
 
     const amountPaid = parseFloat(amountPaidStr);
 
-    if (!invoiceId || !amountPaid || !paymentMethod) {
-      return { success: false, message: "Missing required fields" };
+    if (!invoiceId || !Number.isFinite(amountPaid) || amountPaid <= 0 || !paymentMethod) {
+      return { success: false, message: "Missing or invalid required fields" };
     }
 
-    const invoice = await db.query.feeInvoices.findFirst({
-      where: and(
-        eq(feeInvoices.id, invoiceId),
-        eq(feeInvoices.schoolId, school.id)
-      ),
-    });
-
-    if (!invoice) return { success: false, message: "Invoice not found" };
-
-    const newPaidAmount = parseFloat(invoice.paidAmount) + amountPaid;
-    const newBalanceAmount = parseFloat(invoice.netAmount) - newPaidAmount;
-
-    let newStatus = invoice.status;
-    if (newBalanceAmount <= 0) {
-      newStatus = "PAID";
-    } else if (newPaidAmount > 0) {
-      newStatus = "PARTIAL";
-    }
-
-    // Generate receipt number
     const receiptNumber = `REC-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
-    // Transaction
-    await db.transaction(async (tx) => {
-      // Create payment record
-      await tx.insert(feePayments).values({
-        receiptNumber,
-        schoolId: invoice.schoolId,
-        studentId: invoice.studentId,
-        feeInvoiceId: invoice.id,
-        amountPaid: amountPaid.toFixed(2),
-        paymentMethod,
-        transactionReference: transactionReference || null,
-        paymentDate: new Date(),
-        remarks: remarks || null,
-        // Mock collector ID for MVP
-        collectedById: ctx.userId,
+    await withTenant(school.id, async (tx) => {
+      const invoice = await tx.query.feeInvoices.findFirst({
+        where: and(
+          eq(feeInvoices.id, invoiceId),
+          eq(feeInvoices.schoolId, school.id),
+        ),
       });
 
-      // Update invoice
+      if (!invoice) throw new Error("Invoice not found");
+
+      const newPaidAmount = parseFloat(invoice.paidAmount) + amountPaid;
+      const newBalanceAmount = Math.max(0, parseFloat(invoice.netAmount) - newPaidAmount);
+
+      let newStatus = invoice.status;
+      if (newBalanceAmount <= 0.009) {
+        newStatus = "PAID";
+      } else if (newPaidAmount > 0) {
+        newStatus = "PARTIAL";
+      }
+
+      const [payment] = await tx
+        .insert(feePayments)
+        .values({
+          receiptNumber,
+          schoolId: invoice.schoolId,
+          studentId: invoice.studentId,
+          feeInvoiceId: invoice.id,
+          amountPaid: amountPaid.toFixed(2),
+          paymentMethod,
+          transactionReference: transactionReference || null,
+          paymentDate: new Date(),
+          remarks: remarks || null,
+          collectedById: ctx.userId,
+        })
+        .returning({ id: feePayments.id });
+
       await tx
         .update(feeInvoices)
         .set({
           paidAmount: newPaidAmount.toFixed(2),
           balanceAmount: newBalanceAmount.toFixed(2),
           status: newStatus,
+          updatedAt: new Date(),
         })
         .where(and(eq(feeInvoices.id, invoice.id), eq(feeInvoices.schoolId, school.id)));
+
+      const [cashAcctId, arAcctId] = await Promise.all([
+        getCashMainChartAccountId(school.id, tx),
+        getStudentReceivableChartAccountId(school.id, tx),
+      ]);
+
+      await postSystemVoucher({
+        schoolId: school.id,
+        voucherType: "RECEIPT",
+        voucherDate: new Date(),
+        narration: `Fee Receipt #${receiptNumber} (${paymentMethod})`,
+        partyType: "STUDENT",
+        partyId: invoice.studentId,
+        sourceType: "FEE_PAYMENT",
+        sourceId: payment?.id || receiptNumber,
+        actorUserId: ctx.userId,
+        lines: [
+          {
+            accountId: cashAcctId,
+            debitAmount: amountPaid.toFixed(2),
+            particulars: `Fee Collection ${receiptNumber}`,
+          },
+          {
+            accountId: arAcctId,
+            creditAmount: amountPaid.toFixed(2),
+            particulars: `Invoice ${invoice.invoiceNumber}`,
+          },
+        ],
+        tx,
+      });
+
+      await syncCarryForwardStatusForStudents(school.id, [invoice.studentId], tx);
     });
 
-    revalidatePath("/fees/collect");
+    await invalidateFinanceOnPayment(school.id, [invoiceId]);
+    safeRevalidateFinancePaths();
     return { success: true, receiptNumber };
   } catch (error: any) {
     console.error("Manual Payment Error:", error);
-    return { success: false, message: error.message };
+    return { success: false, message: error.message || "Payment failed" };
   }
 }

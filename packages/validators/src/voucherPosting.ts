@@ -36,6 +36,7 @@ export const voucherSourceTypeSchema = z.enum([
 export const voucherLineInputSchema = z
   .object({
     accountId: z.string().uuid(),
+    costCentreId: z.string().uuid().optional().nullable(),
     debitAmount: z.coerce.number().min(0).default(0),
     creditAmount: z.coerce.number().min(0).default(0),
     taxRate: z.coerce.number().min(0).max(100).default(0),
@@ -63,13 +64,25 @@ export const createManualVoucherSchema = z.object({
   amount: z.coerce.number().positive(),
   tdsRate: z.coerce.number().min(0).max(100).default(0),
   bankAccountId: z.string().uuid().optional().nullable(),
+  costCentreId: z.string().uuid().optional().nullable(),
+  billReference: z.string().trim().max(100).optional().nullable(),
+  isPostDated: z.boolean().default(false),
+  pdcDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional().nullable(),
+  instrumentNumber: z.string().trim().max(64).optional().nullable(),
+  instrumentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional().nullable(),
   submitForApproval: z.boolean().default(true),
   attachments: z.array(z.string().max(500)).default([]),
   lines: z.array(voucherLineInputSchema).min(2),
 });
 
-export type CreateManualVoucherInput = z.infer<typeof createManualVoucherSchema>;
-export type VoucherLineInput = z.infer<typeof voucherLineInputSchema>;
+export const updateDraftVoucherSchema = createManualVoucherSchema.extend({
+  voucherId: z.string().uuid(),
+});
+
+export type CreateManualVoucherInput = z.input<typeof createManualVoucherSchema>;
+export type CreateManualVoucherParsed = z.infer<typeof createManualVoucherSchema>;
+export type UpdateDraftVoucherInput = z.input<typeof updateDraftVoucherSchema>;
+export type VoucherLineInput = z.input<typeof voucherLineInputSchema>;
 
 export const createFiscalPeriodSchema = z.object({
   financialYearStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

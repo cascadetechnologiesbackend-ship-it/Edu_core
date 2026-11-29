@@ -14,8 +14,10 @@ import { eq, and, sql, or } from "drizzle-orm";
 
 const SYSTEM_ACCOUNTS = [
   { code: "1000", name: "Cash-in-Hand (Main Vault)", type: "ASSET" as const, isSystem: true },
+  { code: "1005", name: "Petty Cash Imprest", type: "ASSET" as const, isSystem: true },
   { code: "1200", name: "Student Receivable", type: "ASSET" as const, isSystem: true },
   { code: "2100", name: "Caution Deposit & Refund Liability", type: "LIABILITY" as const, isSystem: true },
+  { code: "2110", name: "Student Fee Advances", type: "LIABILITY" as const, isSystem: true },
   { code: "3000", name: "Opening Balance Equity", type: "EQUITY" as const, isSystem: true },
   { code: "4000", name: "Fee Revenue Clearing", type: "REVENUE" as const, isSystem: true },
   { code: "5200", name: "Gateway & Payment Processing Fees", type: "EXPENSE" as const, isSystem: true },

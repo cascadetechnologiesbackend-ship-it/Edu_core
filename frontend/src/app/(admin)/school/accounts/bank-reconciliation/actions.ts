@@ -216,8 +216,10 @@ export async function matchBankStatementAction(params: {
           const txAmount = parseFloat(t.amount);
           if (Math.abs(txAmount - rowAmount) > 0.01) return false;
 
-          if (isDeposit && t.transactionType !== "CREDIT") return false;
-          if (!isDeposit && t.transactionType !== "DEBIT") return false;
+          // Canonical WP10b Bank Asset sign convention:
+          // Statement Deposit -> Bank Asset DEBIT; Statement Withdrawal -> Bank Asset CREDIT
+          if (isDeposit && t.transactionType !== "DEBIT") return false;
+          if (!isDeposit && t.transactionType !== "CREDIT") return false;
 
           return true;
         });
@@ -529,8 +531,9 @@ export async function createAdjustingJournalVoucherAction(params: {
     }
 
     let finalBalance = bank.currentBalance;
+    const adjSourceId = crypto.randomUUID();
 
-    await db.transaction(async (tx) => {
+    await withTenant(school.id, async (tx) => {
       const balanceDelta =
         params.type === "BANK_CHARGES"
           ? -params.amount
@@ -558,7 +561,7 @@ export async function createAdjustingJournalVoucherAction(params: {
         voucherDate: entryDate,
         narration: `BRS Adjusting Voucher: ${params.description} (Ref: ${params.refNumber || "N/A"})`,
         sourceType: "ADJUSTMENT",
-        sourceId: bank.id,
+        sourceId: adjSourceId,
         bankAccountId: bank.id,
         actorUserId: ctx.userId,
         lines: [
