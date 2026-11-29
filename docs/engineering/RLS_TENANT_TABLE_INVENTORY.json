@@ -830,6 +830,16 @@
     "needsRemediation": false
   },
   {
+    "tableName": "data_export_jobs",
+    "exportName": "dataExportJobs",
+    "file": "dataExportJobs.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
     "tableName": "privacy_notices",
     "exportName": "privacyNotices",
     "file": "dpdp.ts",

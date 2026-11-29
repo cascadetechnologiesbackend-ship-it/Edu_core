@@ -1,14 +1,27 @@
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  CreateBucketCommand,
+  CreateMultipartUploadCommand,
+  UploadPartCommand,
+  CompleteMultipartUploadCommand,
+  AbortMultipartUploadCommand,
+  DeleteObjectCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { promises as fs } from "node:fs";
+import * as fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { logger } from "./logger";
 
 // ─── Production Environment Fail-Fast Verification ────────────────────────────
 const isAwsCloud = Boolean(
   process.env.AWS_S3_BUCKET_NAME ||
-  (process.env.AWS_REGION && !process.env.AWS_S3_ENDPOINT)
+  (process.env.AWS_REGION && !process.env.AWS_S3_ENDPOINT && !process.env.S3_ENDPOINT)
 );
 
 export function assertProductionStorageSafe(): void {
@@ -31,13 +44,49 @@ export function assertProductionStorageSafe(): void {
   }
 }
 
-const rawEndpoint = isAwsCloud
-  ? (process.env.AWS_S3_ENDPOINT || "")
-  : (process.env.AWS_S3_ENDPOINT || process.env.S3_ENDPOINT || "");
+function getRuntimeS3Config() {
+  const cloud = Boolean(
+    process.env.AWS_S3_BUCKET_NAME ||
+    (process.env.AWS_REGION && !process.env.AWS_S3_ENDPOINT && !process.env.S3_ENDPOINT)
+  );
+  const endpoint = cloud
+    ? (process.env.AWS_S3_ENDPOINT || "")
+    : (process.env.AWS_S3_ENDPOINT || process.env.S3_ENDPOINT || "");
+  const key = process.env.AWS_ACCESS_KEY_ID || process.env.S3_ACCESS_KEY_ID || "";
+  const secret = process.env.AWS_SECRET_ACCESS_KEY || process.env.S3_SECRET_ACCESS_KEY || "";
+  const region = process.env.AWS_REGION || process.env.S3_REGION || "ap-south-1";
+  return { endpoint, key, secret, region };
+}
 
-const accessKeyId = process.env.AWS_ACCESS_KEY_ID || process.env.S3_ACCESS_KEY_ID || "";
-const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY || process.env.S3_SECRET_ACCESS_KEY || "";
-const region = process.env.AWS_REGION || process.env.S3_REGION || "ap-south-1";
+export function getBucketName(): string {
+  return (
+    process.env.AWS_S3_BUCKET_NAME ||
+    process.env.S3_BUCKET_DOCUMENTS ||
+    process.env.S3_BUCKET ||
+    process.env.S3_BUCKET_NAME ||
+    "schoolmitra-documents"
+  );
+}
+
+let cachedClientSig = "";
+let cachedClient: S3Client | null = null;
+
+export function getS3Client(): S3Client {
+  const cfg = getRuntimeS3Config();
+  const sig = `${cfg.region}|${cfg.endpoint}|${cfg.key}|${cfg.secret}`;
+  if (!cachedClient || cachedClientSig !== sig) {
+    cachedClient = new S3Client({
+      region: cfg.region,
+      ...(cfg.endpoint ? { endpoint: cfg.endpoint, forcePathStyle: true } : {}),
+      credentials: {
+        accessKeyId: cfg.key,
+        secretAccessKey: cfg.secret,
+      },
+    });
+    cachedClientSig = sig;
+  }
+  return cachedClient;
+}
 
 function hasS3Credentials(): boolean {
   const key = process.env.AWS_ACCESS_KEY_ID || process.env.S3_ACCESS_KEY_ID || "";
@@ -73,16 +122,9 @@ if (process.env.NODE_ENV === "production" && !isBuildPhase) {
   assertProductionStorageSafe();
 }
 
-export const s3Client = new S3Client({
-  region,
-  ...(rawEndpoint ? { endpoint: rawEndpoint, forcePathStyle: true } : {}),
-  credentials: {
-    accessKeyId,
-    secretAccessKey,
-  },
-});
+export const s3Client = getS3Client();
 
-export const BUCKET_NAME = process.env.AWS_S3_BUCKET_NAME || process.env.S3_BUCKET_NAME || "schoolmitra-uploads";
+export const BUCKET_NAME = getBucketName();
 
 export const ALLOWED_MIME_TYPES = [
   "image/jpeg",
@@ -153,12 +195,12 @@ export async function getPresignedUploadUrl(
   }
 
   const command = new PutObjectCommand({
-    Bucket: BUCKET_NAME,
+    Bucket: getBucketName(),
     Key: key,
     ContentType: contentType,
   });
 
-  return await getSignedUrl(s3Client, command, { expiresIn });
+  return await getSignedUrl(getS3Client(), command, { expiresIn });
 }
 
 /**
@@ -181,11 +223,11 @@ export async function downloadBufferFromS3(key: string, schoolId?: string): Prom
   }
 
   const command = new GetObjectCommand({
-    Bucket: BUCKET_NAME,
+    Bucket: getBucketName(),
     Key: key,
   });
 
-  const response = await s3Client.send(command);
+  const response = await getS3Client().send(command);
   if (!response.Body) {
     throw new Error(`S3 object "${key}" returned empty body.`);
   }
@@ -213,12 +255,12 @@ export async function generateUploadUrl(
   validateUpload(contentType);
 
   const command = new PutObjectCommand({
-    Bucket: bucket || BUCKET_NAME,
+    Bucket: bucket || getBucketName(),
     Key: key,
     ContentType: contentType,
   });
 
-  return await getSignedUrl(s3Client, command, { expiresIn: 900 });
+  return await getSignedUrl(getS3Client(), command, { expiresIn: 900 });
 }
 
 /**
@@ -247,12 +289,12 @@ export async function uploadBufferToS3(
 
   try {
     const command = new PutObjectCommand({
-      Bucket: BUCKET_NAME,
+      Bucket: getBucketName(),
       Key: key,
       Body: buffer,
       ContentType: contentType,
     });
-    await s3Client.send(command);
+    await getS3Client().send(command);
     return { success: true, s3Key: key };
   } catch (err: any) {
     logger.error({ err, key }, "[Storage] Failed to upload buffer to S3");
@@ -277,11 +319,11 @@ export async function getPresignedDownloadUrl(
   }
 
   const command = new GetObjectCommand({
-    Bucket: BUCKET_NAME,
+    Bucket: getBucketName(),
     Key: key,
   });
 
-  return await getSignedUrl(s3Client, command, { expiresIn });
+  return await getSignedUrl(getS3Client(), command, { expiresIn });
 }
 export async function getSignedDownloadUrl(
   key: string,
@@ -310,9 +352,218 @@ export async function getSignedDownloadUrl(
   }
 
   const command = new GetObjectCommand({
-    Bucket: bucket || BUCKET_NAME,
+    Bucket: bucket || getBucketName(),
     Key: key,
   });
 
-  return await getSignedUrl(s3Client, command, { expiresIn });
+  return await getSignedUrl(getS3Client(), command, { expiresIn });
+}
+
+export const MULTIPART_CHUNK_SIZE_BYTES = 8 * 1024 * 1024; // 8 MB
+
+export async function startMultipartUpload(
+  key: string,
+  contentType = "application/zip",
+): Promise<{ uploadId: string; isLocal: boolean }> {
+  assertSafeStorageKey(key);
+  if (!hasS3Credentials()) {
+    const localPath = resolveLocalStoragePath(key);
+    await fs.mkdir(path.dirname(localPath), { recursive: true });
+    await fs.writeFile(localPath, Buffer.alloc(0));
+    return { uploadId: `local-${Date.now()}`, isLocal: true };
+  }
+
+  const client = getS3Client();
+  const bucket = getBucketName();
+  const sendCreate = () =>
+    client.send(
+      new CreateMultipartUploadCommand({
+        Bucket: bucket,
+        Key: key,
+        ContentType: contentType,
+      }),
+    );
+
+  let res;
+  try {
+    res = await sendCreate();
+  } catch (err: any) {
+    const errCode = err?.Code || err?.name || "";
+    const status = err?.$metadata?.httpStatusCode;
+    const isNoBucket = errCode === "NoSuchBucket" || status === 404;
+    const cfg = getRuntimeS3Config();
+    if (isNoBucket && process.env.NODE_ENV !== "production" && cfg.endpoint) {
+      await client
+        .send(new CreateBucketCommand({ Bucket: bucket }))
+        .catch(() => {});
+      res = await sendCreate();
+    } else {
+      throw err;
+    }
+  }
+  if (!res.UploadId) {
+    throw new Error("S3 CreateMultipartUpload returned no UploadId");
+  }
+  return { uploadId: res.UploadId, isLocal: false };
+}
+
+export async function uploadMultipartPart(
+  key: string,
+  uploadId: string,
+  partNumber: number,
+  body: Buffer,
+): Promise<{ PartNumber: number; ETag: string }> {
+  assertSafeStorageKey(key);
+  if (uploadId.startsWith("local-") || !hasS3Credentials()) {
+    const localPath = resolveLocalStoragePath(key);
+    await fs.appendFile(localPath, body);
+    return { PartNumber: partNumber, ETag: `"local-part-${partNumber}"` };
+  }
+
+  const res = await getS3Client().send(
+    new UploadPartCommand({
+      Bucket: getBucketName(),
+      Key: key,
+      UploadId: uploadId,
+      PartNumber: partNumber,
+      Body: body,
+    }),
+  );
+  return {
+    PartNumber: partNumber,
+    ETag: res.ETag || `"part-${partNumber}"`,
+  };
+}
+
+export async function finishMultipartUpload(
+  key: string,
+  uploadId: string,
+  parts: Array<{ PartNumber: number; ETag: string }>,
+): Promise<void> {
+  assertSafeStorageKey(key);
+  if (uploadId.startsWith("local-") || !hasS3Credentials()) {
+    return;
+  }
+
+  await getS3Client().send(
+    new CompleteMultipartUploadCommand({
+      Bucket: getBucketName(),
+      Key: key,
+      UploadId: uploadId,
+      MultipartUpload: { Parts: parts },
+    }),
+  );
+}
+
+export async function abortMultipartUploadSafe(
+  key: string,
+  uploadId: string,
+): Promise<void> {
+  assertSafeStorageKey(key);
+  try {
+    if (uploadId.startsWith("local-") || !hasS3Credentials()) {
+      const localPath = resolveLocalStoragePath(key);
+      await fs.rm(localPath, { force: true });
+      return;
+    }
+    await getS3Client().send(
+      new AbortMultipartUploadCommand({
+        Bucket: getBucketName(),
+        Key: key,
+        UploadId: uploadId,
+      }),
+    );
+  } catch (err) {
+    logger.warn({ err, key, uploadId }, "[Storage] Failed aborting multipart upload");
+  }
+}
+
+export async function deleteStorageObject(key: string): Promise<void> {
+  assertSafeStorageKey(key);
+  if (!hasS3Credentials()) {
+    const localPath = resolveLocalStoragePath(key);
+    await fs.rm(localPath, { force: true });
+    return;
+  }
+  await getS3Client().send(
+    new DeleteObjectCommand({
+      Bucket: getBucketName(),
+      Key: key,
+    }),
+  );
+}
+
+export async function storageObjectExists(
+  key: string,
+  schoolId?: string,
+  bucket?: string,
+): Promise<boolean> {
+  assertSafeStorageKey(key);
+  if (schoolId && !validateSchoolScopedKey(key, schoolId)) {
+    throw new Error("Access Denied: Cannot access storage key outside tenant scope.");
+  }
+  if (!hasS3Credentials()) {
+    const localPath = resolveLocalStoragePath(key);
+    try {
+      await fs.access(localPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  try {
+    await getS3Client().send(
+      new HeadObjectCommand({
+        Bucket: bucket || getBucketName(),
+        Key: key,
+      }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getStorageObjectStream(
+  key: string,
+  schoolId?: string,
+  bucket?: string,
+): Promise<{ stream: ReadableStream<Uint8Array>; contentLength?: number }> {
+  assertSafeStorageKey(key);
+  if (schoolId && !validateSchoolScopedKey(key, schoolId)) {
+    throw new Error("Access Denied: Cannot access storage key outside tenant scope.");
+  }
+
+  if (!hasS3Credentials()) {
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_STORAGE_FALLBACK !== "true") {
+      throw new Error("Storage service is not configured in production.");
+    }
+    const localPath = resolveLocalStoragePath(key);
+    const stat = await fs.stat(localPath);
+    const nodeStream = fsSync.createReadStream(localPath);
+    return {
+      stream: Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>,
+      contentLength: stat.size,
+    };
+  }
+
+  const res = await getS3Client().send(
+    new GetObjectCommand({
+      Bucket: bucket || getBucketName(),
+      Key: key,
+    }),
+  );
+  if (!res.Body) {
+    throw new Error(`Storage object "${key}" returned empty body.`);
+  }
+
+  const webStream =
+    typeof (res.Body as any).transformToWebStream === "function"
+      ? ((res.Body as any).transformToWebStream() as ReadableStream<Uint8Array>)
+      : (Readable.toWeb(res.Body as Readable) as ReadableStream<Uint8Array>);
+
+  return {
+    stream: webStream,
+    ...(typeof res.ContentLength === "number" ? { contentLength: res.ContentLength } : {}),
+  };
 }

@@ -10,6 +10,7 @@ import {
   classBoards,
   classSubjects,
   classes,
+  dataExportJobs,
   domainEvents,
   exams,
   feeCarryForwards,
@@ -718,7 +719,29 @@ export async function executeRolloverRun(
       startDate: string;
       endDate: string;
       feeUpliftPercent?: number;
+      snapshotJobId?: string;
+      snapshotChecksum?: string;
+      requireSnapshot?: boolean;
     };
+
+    if (cfg.snapshotJobId || cfg.requireSnapshot) {
+      if (!cfg.snapshotJobId) {
+        throw new Error(
+          "SNAPSHOT_REQUIRED: Pre-rollover archive snapshot with verified checksum is required before executing rollover.",
+        );
+      }
+      const snap = await tx.query.dataExportJobs.findFirst({
+        where: and(
+          eq(dataExportJobs.id, cfg.snapshotJobId),
+          eq(dataExportJobs.schoolId, schoolId),
+        ),
+      });
+      if (!snap || snap.status !== "COMPLETED" || !snap.checksumSha256) {
+        throw new Error(
+          `SNAPSHOT_INCOMPLETE: Pre-rollover snapshot job must be COMPLETED with verified checksum (status=${snap?.status ?? "MISSING"}).`,
+        );
+      }
+    }
 
     // Step 1: CREATE_YEAR (checkpointed via idMapJson)
     const cloned = await cloneYearConfigStep(tx, schoolId, run, {

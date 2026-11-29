@@ -6521,6 +6521,29 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
     "searchableFields": ["actorId"],
     "tags": ["security", "jit", "nonce", "platform"],
     "relationships": []
+  },
+  "data_export_jobs": {
+    "tableName": "data_export_jobs",
+    "drizzleExport": "dataExportJobs",
+    "domain": "CORE_IDENTITY",
+    "displayName": "Full-School Data Export Jobs",
+    "description": "Async school data archive export jobs with DPDP SAFE/FULL governance, S3 multipart streaming, checksums, and 7-day retention.",
+    "primaryKey": ["id"],
+    "isTenantScoped": true,
+    "piiColumns": [],
+    "searchableFields": ["status", "mode", "purpose"],
+    "tags": ["export", "dpdp", "portability", "rollover", "archive"],
+    "relationships": [
+      {
+        "sourceTable": "data_export_jobs",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Tenant school owning the full-school data export job."
+      }
+    ]
   }
 };
 
