@@ -1,4 +1,4 @@
-import { db, withAuthContext, withTenant } from "@/db";
+import { db, withPlatformContext, withTenant } from "@/db";
 import {
   feeInvoices,
   feePayments,
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
       const payment = event.payload.payment.entity;
       const orderId = payment.order_id;
 
-      const log = await withAuthContext(async (tx) => {
+      const log = await withPlatformContext(async (tx) => {
         const client = tx?.query?.paymentGatewayLogs ? tx : db;
         return await client.query.paymentGatewayLogs.findFirst({
           where: eq(paymentGatewayLogs.gatewayOrderId, orderId),

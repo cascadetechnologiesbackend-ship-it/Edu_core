@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
-import { withAuthContext, withTenant } from "@/lib/tenant";
+import { withPlatformContext, withTenant } from "@/lib/tenant";
 import {
   feeInvoices,
   feePayments,
@@ -78,13 +78,27 @@ export async function POST(req: Request) {
       );
     }
 
-    // Look up gateway order log
-    const log = await withAuthContext(async (tx) => {
-      const client = tx?.query?.paymentGatewayLogs ? tx : db;
-      return await client.query.paymentGatewayLogs.findFirst({
-        where: eq(paymentGatewayLogs.gatewayOrderId, razorpay_order_id),
-      });
-    });
+    // Tenant boundary check
+    const userSchoolId = (session.user as any).schoolId;
+    const isSuperAdmin = session.user.role === "SUPER_ADMIN";
+    if (!isSuperAdmin && (!userSchoolId || typeof userSchoolId !== "string")) {
+      return NextResponse.json({ error: "Forbidden: tenant school scope required" }, { status: 403 });
+    }
+
+    // Look up gateway order log inside tenant scope (or platform scope for SUPER_ADMIN)
+    const log = userSchoolId
+      ? await withTenant(userSchoolId, async (tx) => {
+          const client = tx?.query?.paymentGatewayLogs ? tx : db;
+          return await client.query.paymentGatewayLogs.findFirst({
+            where: eq(paymentGatewayLogs.gatewayOrderId, razorpay_order_id),
+          });
+        })
+      : await withPlatformContext(async (tx) => {
+          const client = tx?.query?.paymentGatewayLogs ? tx : db;
+          return await client.query.paymentGatewayLogs.findFirst({
+            where: eq(paymentGatewayLogs.gatewayOrderId, razorpay_order_id),
+          });
+        });
 
     if (!log || !log.feeInvoiceId) {
       return NextResponse.json({ error: "Associated invoice order not found" }, { status: 404 });
@@ -101,12 +115,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invoice record not found" }, { status: 404 });
     }
 
-    // Tenant boundary check
-    const userSchoolId = (session.user as any).schoolId;
-    const isSuperAdmin = session.user.role === "SUPER_ADMIN";
-    if (!isSuperAdmin && (!userSchoolId || typeof userSchoolId !== "string")) {
-      return NextResponse.json({ error: "Forbidden: tenant school scope required" }, { status: 403 });
-    }
     if (!isSuperAdmin && invoice.schoolId !== userSchoolId) {
       return NextResponse.json({ error: "Forbidden: cross-tenant access denied" }, { status: 403 });
     }
@@ -279,9 +287,14 @@ export async function POST(req: Request) {
     });
 
     if (alreadyProcessed) {
-      const finalPayment = existingPaymentRecord || (await db.query.feePayments.findFirst({
-        where: eq(feePayments.transactionReference, razorpay_payment_id),
-      }));
+      const finalPayment =
+        existingPaymentRecord ||
+        (await withTenant(log.schoolId, async (tx) => {
+          const client = tx?.query?.feePayments ? tx : db;
+          return await client.query.feePayments.findFirst({
+            where: eq(feePayments.transactionReference, razorpay_payment_id),
+          });
+        }));
       return NextResponse.json({
         success: true,
         alreadyProcessed: true,

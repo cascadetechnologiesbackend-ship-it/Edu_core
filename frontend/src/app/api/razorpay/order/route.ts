@@ -1,11 +1,10 @@
 import Razorpay from "razorpay";
-import { db, withTenant } from "@/db";
-import { feeInvoices, paymentGatewayLogs } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { db, withPlatformContext, withTenant } from "@/db";
+import { feeInvoices, paymentGatewayLogs, studentFamilyMembers, students } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
-import { students } from "@/db/schema";
 
 export async function POST(req: Request) {
   try {
@@ -35,9 +34,11 @@ export async function POST(req: Request) {
             where: eq(feeInvoices.id, invoiceId),
           }),
         )
-      : await db.query.feeInvoices.findFirst({
-          where: eq(feeInvoices.id, invoiceId),
-        });
+      : await withPlatformContext((tx) =>
+          tx.query.feeInvoices.findFirst({
+            where: eq(feeInvoices.id, invoiceId),
+          }),
+        );
 
     if (!invoice)
       return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
@@ -47,12 +48,25 @@ export async function POST(req: Request) {
     }
 
     if (session.user.role === "PARENT") {
-      const student = await withTenant(invoice.schoolId, (tx) =>
-        tx.query.students.findFirst({
+      const hasParentAccess = await withTenant(invoice.schoolId, async (tx) => {
+        const student = await tx.query.students.findFirst({
           where: eq(students.id, invoice.studentId),
-        }),
-      );
-      if (!student || student.primaryParentUserId !== session.user.id) {
+        });
+        if (!student) return false;
+        if (student.primaryParentUserId === session.user.id) return true;
+        if (tx.query?.studentFamilyMembers?.findFirst) {
+          const fam = await tx.query.studentFamilyMembers.findFirst({
+            where: and(
+              eq(studentFamilyMembers.schoolId, invoice.schoolId),
+              eq(studentFamilyMembers.studentId, student.id),
+              eq(studentFamilyMembers.userId, session.user.id),
+            ),
+          });
+          return Boolean(fam);
+        }
+        return false;
+      });
+      if (!hasParentAccess) {
         return NextResponse.json({ error: "Forbidden: invoice does not belong to your ward" }, { status: 403 });
       }
     } else if (session.user.role === "STUDENT") {
@@ -87,7 +101,7 @@ export async function POST(req: Request) {
     });
 
     // Amount in paise
-    const amountInPaise = Math.round(parseFloat(amount) * 100);
+    const amountInPaise = Math.round(reqAmount * 100);
 
     const order = await razorpay.orders.create({
       amount: amountInPaise,
@@ -95,15 +109,17 @@ export async function POST(req: Request) {
       receipt: `RCPT_${invoice.invoiceNumber}`,
     });
 
-    await db.insert(paymentGatewayLogs).values({
-      schoolId: invoice.schoolId,
-      feeInvoiceId: invoice.id,
-      gateway: "RAZORPAY",
-      gatewayOrderId: order.id,
-      amount: amount.toFixed(2),
-      currency: "INR",
-      status: "CREATED",
-    });
+    await withTenant(invoice.schoolId, (tx) =>
+      tx.insert(paymentGatewayLogs).values({
+        schoolId: invoice.schoolId,
+        feeInvoiceId: invoice.id,
+        gateway: "RAZORPAY",
+        gatewayOrderId: order.id,
+        amount: reqAmount.toFixed(2),
+        currency: "INR",
+        status: "CREATED",
+      }),
+    );
 
     return NextResponse.json(order);
   } catch (error: any) {
