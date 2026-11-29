@@ -162,8 +162,9 @@ export type SaveTimetablePeriodResult =
   | { success: true }
   | {
       success: false;
-      errorType: "ROOM_CONFLICT";
+      errorType: "TEACHER_CONFLICT" | "ROOM_CONFLICT" | "VALIDATION_ERROR";
       error: string;
+      conflictingEntityId?: string | undefined;
       conflictingPeriodId?: string | undefined;
       conflictingDay?: TimetableDayOfWeek | undefined;
       conflictingPeriodNumber?: number | undefined;
@@ -333,7 +334,11 @@ export async function saveTimetablePeriod(data: {
     ),
   });
   if (!section) {
-    throw new Error("Invalid section specified");
+    return {
+      success: false,
+      errorType: "VALIDATION_ERROR",
+      error: "Invalid section specified",
+    };
   }
 
   // Resolve room identity via roomId first, falling back to canonicalized roomNumber
@@ -396,9 +401,15 @@ export async function saveTimetablePeriod(data: {
         ),
     );
     if (teacherConflict) {
-      throw new Error(
-        `Conflict: Teacher is already booked for Period ${data.periodNumber} on ${data.dayOfWeek}.`,
-      );
+      return {
+        success: false,
+        errorType: "TEACHER_CONFLICT",
+        error: `Conflict: Teacher is already booked for Period ${data.periodNumber} on ${data.dayOfWeek}.`,
+        conflictingEntityId: teacherIdVal,
+        conflictingPeriodId: teacherConflict.id,
+        conflictingDay: data.dayOfWeek,
+        conflictingPeriodNumber: data.periodNumber,
+      };
     }
   }
 
@@ -444,7 +455,11 @@ export async function saveTimetablePeriod(data: {
       ),
     });
     if (!classSubject) {
-      throw new Error("Conflict: Selected subject is not mapped to this classroom.");
+      return {
+        success: false,
+        errorType: "VALIDATION_ERROR",
+        error: "Conflict: Selected subject is not mapped to this classroom.",
+      };
     }
   }
 
@@ -481,9 +496,12 @@ export async function saveTimetablePeriod(data: {
     }
 
     if (!isAuthorized) {
-      throw new Error(
-        "Conflict: Teacher is not assigned or authorized to teach this subject in this section.",
-      );
+      return {
+        success: false,
+        errorType: "VALIDATION_ERROR",
+        error:
+          "Conflict: Teacher is not assigned or authorized to teach this subject in this section.",
+      };
     }
   }
 
