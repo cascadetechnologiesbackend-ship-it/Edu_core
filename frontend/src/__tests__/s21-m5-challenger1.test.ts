@@ -798,16 +798,19 @@ describe("Sprint 21 Milestone 5: Adversarial Challenge Suite 1 (challenger_m5_1)
     });
 
     it("rejects School A admin passing School B's section ID to saveTimetablePeriod", async () => {
-      await expect(
-        saveTimetablePeriod({
-          sectionId: "sec-B-1",
-          dayOfWeek: "MONDAY",
-          periodNumber: 1,
-          startTime: "08:30",
-          endTime: "09:15",
-          periodType: "REGULAR",
-        })
-      ).rejects.toThrow(/Invalid section specified/);
+      const res = await saveTimetablePeriod({
+        sectionId: "sec-B-1",
+        dayOfWeek: "MONDAY",
+        periodNumber: 1,
+        startTime: "08:30",
+        endTime: "09:15",
+        periodType: "REGULAR",
+      });
+      expect(res).toEqual({
+        success: false,
+        errorType: "VALIDATION_ERROR",
+        error: "Invalid section specified",
+      });
     });
 
     it("rejects School A admin passing a fabricated non-existent section ID", async () => {
