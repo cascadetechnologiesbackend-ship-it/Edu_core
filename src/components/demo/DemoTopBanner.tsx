@@ -188,7 +188,8 @@ export function DemoTopBanner() {
       });
       const launchData = await launchRes.json();
       if (!launchRes.ok || !launchData?.email || !launchData?.demoToken) {
-        alert(launchData?.error || "Failed to switch role in demo sandbox.");
+        setResetFeedback(launchData?.error || "Failed to switch role in demo sandbox.");
+        setTimeout(() => setResetFeedback(null), 3500);
         return;
       }
 
@@ -210,7 +211,8 @@ export function DemoTopBanner() {
       if (result?.ok || !result?.error || result?.error === "SessionExpired") {
         window.location.href = destination;
       } else {
-        alert("Failed to switch role in demo sandbox. Please try again.");
+        setResetFeedback("Failed to switch role in demo sandbox. Please try again.");
+        setTimeout(() => setResetFeedback(null), 3500);
       }
     } catch (err) {
       console.error("[DEMO ROLE SWITCH ERROR]", err);
@@ -245,11 +247,13 @@ export function DemoTopBanner() {
           window.location.reload();
         }, 1200);
       } else {
-        alert(data.error || "Failed to reset demo data.");
+        setResetFeedback(data.error || "Failed to reset demo data.");
+        setTimeout(() => setResetFeedback(null), 3500);
       }
     } catch (err) {
       console.error("[DEMO RESET ERROR]", err);
-      alert("Network error resetting sandbox. Please try again.");
+      setResetFeedback("Network error resetting sandbox. Please try again.");
+      setTimeout(() => setResetFeedback(null), 3500);
     } finally {
       setIsResetting(false);
     }
