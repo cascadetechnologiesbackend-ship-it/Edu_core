@@ -24,6 +24,14 @@ import {
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
 import { postManualOpeningBalance } from "@schoolmitra/backend/lib/openingBalanceService";
 import {
+  createAccountingVendor,
+  updateAccountingVendor,
+  createCostCentre,
+  toggleCostCentreStatus,
+  upsertBudgetAllocation,
+  deleteBudgetAllocation,
+} from "@schoolmitra/backend/lib/tallyMastersService";
+import {
   createManualVoucherSchema,
   updateDraftVoucherSchema,
   type CreateManualVoucherInput,
@@ -531,6 +539,172 @@ export async function postOpeningBalancesAction(input: {
     return {
       success: false as const,
       error: err instanceof Error ? err.message : "Failed to post opening balances",
+    };
+  }
+}
+
+export async function createVendorAction(input: {
+  vendorCode: string;
+  name: string;
+  legalName?: string | null;
+  category?: string;
+  gstin?: string | null;
+  pan?: string | null;
+  tdsApplicable?: boolean;
+  defaultTdsSection?: string | null;
+  defaultTdsRate?: number;
+  creditDays?: number;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  bankAccountNumber?: string | null;
+  bankIfsc?: string | null;
+  openingBalance?: number;
+}) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+    const school = await requireSchool(ctx);
+    const created = await createAccountingVendor(school.id, input, {
+      userId: ctx.userId,
+      email: ctx.email || "accountant@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/vendors");
+    revalidatePath("/accountant/vendors");
+    safeRevalidateFinancePaths();
+    return { success: true as const, vendor: created };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to create vendor",
+    };
+  }
+}
+
+export async function updateVendorAction(
+  vendorId: string,
+  input: Partial<{
+    name: string;
+    legalName: string | null;
+    category: string;
+    gstin: string | null;
+    pan: string | null;
+    tdsApplicable: boolean;
+    defaultTdsSection: string | null;
+    defaultTdsRate: number;
+    creditDays: number;
+    contactPhone: string | null;
+    contactEmail: string | null;
+    bankAccountNumber: string | null;
+    bankIfsc: string | null;
+    isActive: boolean;
+  }>,
+) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+    const school = await requireSchool(ctx);
+    const updated = await updateAccountingVendor(school.id, vendorId, input, {
+      userId: ctx.userId,
+      email: ctx.email || "accountant@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/vendors");
+    revalidatePath("/accountant/vendors");
+    safeRevalidateFinancePaths();
+    return { success: true as const, vendor: updated };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to update vendor",
+    };
+  }
+}
+
+export async function createCostCentreAction(input: {
+  code: string;
+  name: string;
+  category: string;
+}) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+    const school = await requireSchool(ctx);
+    const created = await createCostCentre(school.id, input, {
+      userId: ctx.userId,
+      email: ctx.email || "accountant@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/cost-centres");
+    revalidatePath("/accountant/cost-centres");
+    return { success: true as const, costCentre: created };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to create cost centre",
+    };
+  }
+}
+
+export async function toggleCostCentreAction(costCentreId: string, isActive: boolean) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
+    const school = await requireSchool(ctx);
+    await toggleCostCentreStatus(school.id, costCentreId, isActive, {
+      userId: ctx.userId,
+      email: ctx.email || "admin@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/cost-centres");
+    revalidatePath("/accountant/cost-centres");
+    return { success: true as const };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to update cost centre",
+    };
+  }
+}
+
+export async function upsertBudgetAction(input: {
+  academicYearId: string;
+  accountId: string;
+  budgetAmount: number;
+}) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
+    const school = await requireSchool(ctx);
+    const res = await upsertBudgetAllocation(school.id, input, {
+      userId: ctx.userId,
+      email: ctx.email || "admin@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/budgets");
+    revalidatePath("/accountant/budgets");
+    safeRevalidateFinancePaths();
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to save budget allocation",
+    };
+  }
+}
+
+export async function deleteBudgetAction(academicYearId: string, accountId: string) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
+    const school = await requireSchool(ctx);
+    await deleteBudgetAllocation(school.id, academicYearId, accountId, {
+      userId: ctx.userId,
+      email: ctx.email || "admin@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/budgets");
+    revalidatePath("/accountant/budgets");
+    safeRevalidateFinancePaths();
+    return { success: true as const };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to remove budget allocation",
     };
   }
 }

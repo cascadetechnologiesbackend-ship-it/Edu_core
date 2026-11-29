@@ -14,6 +14,11 @@ import { assertRouteAccess } from "@/lib/routeGuards";
 import { getDayBook } from "@schoolmitra/backend/lib/dayBookService";
 import { getAccountLedgerStatement } from "@schoolmitra/backend/lib/ledgerStatementService";
 import { getChartOfAccountsTree } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import {
+  listAccountingVendors,
+  listCostCentres,
+  listBudgetsWithVariance,
+} from "@schoolmitra/backend/lib/tallyMastersService";
 import { getSubLedgerReport } from "@schoolmitra/backend/lib/subLedgerService";
 import { getBrsReport } from "@schoolmitra/backend/lib/bankReconciliationService";
 import { previewYearEndClosing } from "@schoolmitra/backend/lib/yearEndClosingService";
@@ -147,6 +152,36 @@ export async function loadCoaDirectoryPageData(routePath: string) {
   };
 }
 
+export async function loadVendorsPageData(routePath: string) {
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const vendors = await listAccountingVendors(school.id);
+  return {
+    vendors,
+    userRole: ctx.role,
+    canMutate: ctx.role !== "PRINCIPAL",
+  };
+}
+
+export async function loadCostCentresPageData(routePath: string) {
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const costCentres = await listCostCentres(school.id);
+  return {
+    costCentres,
+    userRole: ctx.role,
+    canMutate: ctx.role !== "PRINCIPAL",
+  };
+}
+
+export async function loadBudgetsPageData(routePath: string, ayId?: string) {
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const budgetData = await listBudgetsWithVariance(school.id, ayId);
+  return {
+    ...budgetData,
+    userRole: ctx.role,
+    canMutate: ctx.role === "SUPER_ADMIN" || ctx.role === "SCHOOL_ADMIN",
+  };
+}
+
 export async function loadLedgerPageData(
   routePath: string,
   accountId: string,
@@ -166,8 +201,12 @@ export async function loadLedgerPageData(
 }
 
 export async function loadSubLedgersPageData(routePath: string) {
-  const { school } = await requireAccountingPage(routePath);
-  return getSubLedgerReport(school.id);
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const report = await getSubLedgerReport(school.id);
+  return {
+    ...report,
+    userRole: ctx.role,
+  };
 }
 
 export async function loadBrsPageData(routePath: string, bankAccountId?: string) {
