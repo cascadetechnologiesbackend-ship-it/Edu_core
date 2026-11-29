@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { auth } from "@/auth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 
 export default async function LibrarianManagePage() {
-  await assertRouteAccess("/librarian/manage");
+  const session = await auth();
+  assertRouteAccess("/librarian/manage", (session?.user as any)?.role);
   redirect("/library");
 }

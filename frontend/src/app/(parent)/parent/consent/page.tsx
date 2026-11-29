@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { auth } from "@/auth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 
 export default async function ParentConsentRedirectPage() {
-  await assertRouteAccess("/parent/consent");
+  const session = await auth();
+  assertRouteAccess("/parent/consent", (session?.user as any)?.role);
   redirect("/portal/consent");
 }
