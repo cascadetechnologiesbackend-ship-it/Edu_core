@@ -19,6 +19,10 @@ import {
   listCostCentres,
   listBudgetsWithVariance,
 } from "@schoolmitra/backend/lib/tallyMastersService";
+import {
+  listChequeInstruments,
+  getPettyCashDashboardData,
+} from "@schoolmitra/backend/lib/chequeAndPettyCashService";
 import { getSubLedgerReport } from "@schoolmitra/backend/lib/subLedgerService";
 import { getBrsReport } from "@schoolmitra/backend/lib/bankReconciliationService";
 import { previewYearEndClosing } from "@schoolmitra/backend/lib/yearEndClosingService";
@@ -401,4 +405,25 @@ export async function loadVoucherAuditPageData(routePath: string) {
     recordId: l.recordId,
     metadata: l.metadata,
   }));
+}
+
+export async function loadChequesPageData(routePath: string) {
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const data = await listChequeInstruments(school.id);
+  return {
+    ...data,
+    userRole: ctx.role,
+    canMutate: ctx.role !== "PRINCIPAL",
+  };
+}
+
+export async function loadPettyCashPageData(routePath: string) {
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const data = await getPettyCashDashboardData(school.id);
+  return {
+    ...data,
+    userRole: ctx.role,
+    canMutate: ctx.role !== "PRINCIPAL",
+    canConfigureFloat: ["SUPER_ADMIN", "SCHOOL_ADMIN"].includes(ctx.role),
+  };
 }

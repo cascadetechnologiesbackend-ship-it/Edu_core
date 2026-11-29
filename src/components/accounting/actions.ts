@@ -35,6 +35,15 @@ import {
   deleteBudgetAllocation,
 } from "@schoolmitra/backend/lib/tallyMastersService";
 import {
+  recordChequeInstrument,
+  depositChequeInstrument,
+  clearChequeInstrument,
+  bounceChequeInstrument,
+  replenishPettyCashFromBank,
+  recordPettyCashVoucher,
+  updatePettyCashSettings,
+} from "@schoolmitra/backend/lib/chequeAndPettyCashService";
+import {
   createManualVoucherSchema,
   updateDraftVoucherSchema,
   type CreateManualVoucherInput,
@@ -88,8 +97,31 @@ export async function createManualVoucherAction(input: CreateManualVoucherInput)
         role: ctx.role,
       },
     );
+    if (
+      res.voucher.status !== "DRAFT" &&
+      (parsed.instrumentNumber || parsed.isPostDated)
+    ) {
+      await recordChequeInstrument(school.id, {
+        direction: parsed.voucherType === "RECEIPT" ? "INWARD_FEE" : "OUTWARD_EXPENSE",
+        chequeNumber: parsed.instrumentNumber || res.voucher.voucherNumber,
+        chequeDate:
+          parsed.isPostDated && parsed.pdcDate
+            ? parsed.pdcDate
+            : parsed.instrumentDate || parsed.voucherDate,
+        isPostDated: parsed.isPostDated,
+        amount: parsed.amount,
+        partyType: parsed.partyType ?? null,
+        partyId: parsed.partyId ?? null,
+        partyName: parsed.narration.slice(0, 80),
+        bankAccountId: parsed.bankAccountId ?? null,
+        voucherId: res.voucher.id,
+        createdById: ctx.userId,
+      });
+    }
     revalidatePath("/accountant/vouchers");
     revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/school/accounting/cheques");
+    revalidatePath("/accountant/cheques");
     revalidatePath("/school/accounting/vouchers/approvals");
     revalidatePath("/accountant/vouchers/approvals");
     safeRevalidateFinancePaths();
@@ -152,8 +184,31 @@ export async function editDraftVoucherAction(input: UpdateDraftVoucherInput) {
         role: ctx.role,
       },
     );
+    if (
+      res.voucher.status !== "DRAFT" &&
+      (parsed.instrumentNumber || parsed.isPostDated)
+    ) {
+      await recordChequeInstrument(school.id, {
+        direction: parsed.voucherType === "RECEIPT" ? "INWARD_FEE" : "OUTWARD_EXPENSE",
+        chequeNumber: parsed.instrumentNumber || res.voucher.voucherNumber,
+        chequeDate:
+          parsed.isPostDated && parsed.pdcDate
+            ? parsed.pdcDate
+            : parsed.instrumentDate || parsed.voucherDate,
+        isPostDated: parsed.isPostDated,
+        amount: parsed.amount,
+        partyType: parsed.partyType ?? null,
+        partyId: parsed.partyId ?? null,
+        partyName: parsed.narration.slice(0, 80),
+        bankAccountId: parsed.bankAccountId ?? null,
+        voucherId: res.voucher.id,
+        createdById: ctx.userId,
+      });
+    }
     revalidatePath("/accountant/vouchers");
     revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/school/accounting/cheques");
+    revalidatePath("/accountant/cheques");
     revalidatePath("/accountant/vouchers/approvals");
     revalidatePath("/school/accounting/vouchers/approvals");
     safeRevalidateFinancePaths();
@@ -744,6 +799,203 @@ export async function getQuickVoucherFormOptionsAction() {
       expenses: [] as Array<{ id: string; name: string }>,
       banks: [] as Array<{ id: string; bankName: string; accountName: string; accountNumber: string }>,
       error: err instanceof Error ? err.message : "Failed to load voucher heads",
+    };
+  }
+}
+
+export async function depositChequeAction(
+  chequeId: string,
+  bankAccountId: string | null,
+) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    await depositChequeInstrument(school.id, chequeId, bankAccountId, {
+      userId: ctx.userId,
+      email: ctx.email || "accountant@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/cheques");
+    revalidatePath("/accountant/cheques");
+    return { success: true as const };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to deposit cheque",
+    };
+  }
+}
+
+export async function clearChequeAction(
+  chequeId: string,
+  clearingDate?: string,
+) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    await clearChequeInstrument(
+      school.id,
+      chequeId,
+      {
+        userId: ctx.userId,
+        email: ctx.email || "accountant@schoolmitra.internal",
+        role: ctx.role,
+      },
+      clearingDate,
+    );
+    revalidatePath("/school/accounting/cheques");
+    revalidatePath("/accountant/cheques");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers");
+    safeRevalidateFinancePaths();
+    return { success: true as const };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to clear cheque",
+    };
+  }
+}
+
+export async function bounceChequeAction(input: {
+  chequeId: string;
+  reason: string;
+  bankCharges?: number | undefined;
+  penaltyFeeAmount?: number | undefined;
+  penaltyDueDate?: string | undefined;
+}) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const res = await bounceChequeInstrument(
+      school.id,
+      input.chequeId,
+      {
+        reason: input.reason,
+        bankCharges: input.bankCharges,
+        penaltyFeeAmount: input.penaltyFeeAmount,
+        penaltyDueDate: input.penaltyDueDate,
+      },
+      {
+        userId: ctx.userId,
+        email: ctx.email || "accountant@schoolmitra.internal",
+        role: ctx.role,
+      },
+    );
+    revalidatePath("/school/accounting/cheques");
+    revalidatePath("/accountant/cheques");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers");
+    revalidatePath("/school/transactions");
+    revalidatePath("/school/due-fees");
+    safeRevalidateFinancePaths();
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to record cheque bounce",
+    };
+  }
+}
+
+export async function replenishPettyCashAction(input: {
+  bankAccountId: string;
+  amount: number;
+  voucherDate?: string | undefined;
+  narration?: string | undefined;
+}) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const res = await replenishPettyCashFromBank(school.id, input, {
+      userId: ctx.userId,
+      email: ctx.email || "accountant@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/petty-cash");
+    revalidatePath("/accountant/petty-cash");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers");
+    safeRevalidateFinancePaths();
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to replenish petty cash",
+    };
+  }
+}
+
+export async function recordPettyCashExpenseAction(input: {
+  expenseAccountId: string;
+  amount: number;
+  payeeName: string;
+  billReference?: string | undefined;
+  costCentreId?: string | undefined;
+  voucherDate?: string | undefined;
+  narration: string;
+}) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const res = await recordPettyCashVoucher(school.id, input, {
+      userId: ctx.userId,
+      email: ctx.email || "accountant@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/petty-cash");
+    revalidatePath("/accountant/petty-cash");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers");
+    safeRevalidateFinancePaths();
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to post petty cash voucher",
+    };
+  }
+}
+
+export async function updatePettyCashSettingsAction(input: {
+  floatLimit: number;
+  custodianName: string;
+}) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
+    const school = await requireSchool(ctx);
+    const res = await updatePettyCashSettings(school.id, input, {
+      userId: ctx.userId,
+      email: ctx.email || "admin@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/petty-cash");
+    revalidatePath("/accountant/petty-cash");
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to update petty cash settings",
     };
   }
 }

@@ -123,6 +123,11 @@ export function CounterCollectionClient({
   const [bankAccountId, setBankAccountId] = useState<string>("CASH");
   const [cashTendered, setCashTendered] = useState<string>("");
   const [transactionReference, setTransactionReference] = useState("");
+  const [chequeDate, setChequeDate] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
+  const [drawnOnBank, setDrawnOnBank] = useState("");
+  const [isPostDated, setIsPostDated] = useState(false);
   const [remarks, setRemarks] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -579,6 +584,13 @@ export function CounterCollectionClient({
       bankAccountId: bankAccountId === "CASH" ? null : bankAccountId,
       transactionReference: transactionReference.trim() || null,
       remarks: remarks.trim() || null,
+      ...(paymentMethod === "CHEQUE"
+        ? {
+            chequeDate,
+            drawnOnBank: drawnOnBank.trim() || null,
+            isPostDated,
+          }
+        : {}),
     };
 
     const res = await processCounterCollection(payload);
@@ -631,6 +643,9 @@ export function CounterCollectionClient({
     setSearchTerm("");
     setCashTendered("");
     setTransactionReference("");
+    setChequeDate(new Date().toISOString().slice(0, 10));
+    setDrawnOnBank("");
+    setIsPostDated(false);
     setRemarks("");
     setUpiQrUrl(null);
     if (typeof window !== "undefined" && window.location.search) {
@@ -1359,6 +1374,49 @@ export function CounterCollectionClient({
                       onChange={(e) => setTransactionReference(e.target.value)}
                       className="w-full px-3 py-2 text-sm rounded-xl border border-border/40 bg-card text-foreground focus:ring-2 focus:ring-[#248A3D] dark:focus:ring-[#30D158]/20 focus:border-[#248A3D] dark:focus:border-[#30D158]"
                     />
+                  </div>
+                )}
+
+                {paymentMethod === "CHEQUE" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-muted/30 border border-border/40">
+                    <div>
+                      <label className="block text-[11px] font-bold text-foreground uppercase mb-1">
+                        Cheque Date *
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={chequeDate}
+                        onChange={(e) => {
+                          setChequeDate(e.target.value);
+                          if (e.target.value > new Date().toISOString().slice(0, 10)) {
+                            setIsPostDated(true);
+                          }
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-border/40 bg-card text-foreground"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-foreground uppercase mb-1">
+                        Drawn On Bank
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. SBI, HDFC"
+                        value={drawnOnBank}
+                        onChange={(e) => setDrawnOnBank(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border/40 bg-card text-foreground"
+                      />
+                    </div>
+                    <label className="sm:col-span-2 inline-flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isPostDated}
+                        onChange={(e) => setIsPostDated(e.target.checked)}
+                        className="accent-[#248A3D]"
+                      />
+                      Post-Dated Cheque (PDC) — track in Cheques & PDC Register
+                    </label>
                   </div>
                 )}
 
