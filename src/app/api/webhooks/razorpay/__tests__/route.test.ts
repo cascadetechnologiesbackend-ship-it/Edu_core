@@ -68,6 +68,7 @@ vi.mock("@/db", () => ({
   },
   withTenant: vi.fn(async (_schoolId: string, cb: any) => cb(mockTx)),
   withAuthContext: vi.fn(async (cb: any) => cb(mockTx)),
+  withPlatformContext: vi.fn(async (cb: any) => cb(mockTx)),
 }));
 
 vi.mock("@/workers/financeAutomation", () => ({

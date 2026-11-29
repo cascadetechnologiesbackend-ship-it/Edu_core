@@ -35,6 +35,7 @@ vi.mock("@/db", () => {
   return {
     db: mockDb,
     withTenant: vi.fn(async (_schoolId: string, cb: (tx: typeof mockDb) => any) => cb(mockDb)),
+    withPlatformContext: vi.fn(async (cb: (tx: typeof mockDb) => any) => cb(mockDb)),
   };
 });
 
