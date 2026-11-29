@@ -100,7 +100,9 @@ export async function backfillLedgerEntries(
       where: eq(chartOfAccounts.schoolId, schoolId),
       columns: { id: true, code: true },
     });
-    const cashAcct = coaRows.find((c) => c.code === "1001" || c.code === "CASH");
+    const cashAcct = coaRows.find(
+      (c) => c.code === "1000" || c.code === "1001" || c.code === "CASH",
+    );
     const recvAcct = coaRows.find((c) => c.code === "1200" || c.code === "AR");
 
     for (const orphan of orphans) {

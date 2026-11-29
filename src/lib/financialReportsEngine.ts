@@ -128,6 +128,16 @@ export async function generateTrialBalanceReport(
 
   for (const tx of transactions) {
     const amt = parseFloat(tx.amount || "0");
+    // Prevent double-counting legacy pre-WP10b multi-line JOURNAL_VOUCHER rows that populated both
+    // debitAccountId and creditAccountId on every leg when voucherLineId is null.
+    if (!tx.voucherLineId && tx.sourceType === "JOURNAL_VOUCHER" && tx.debitAccountId && tx.creditAccountId) {
+      if (tx.transactionType === "DEBIT") {
+        debitMap.set(tx.debitAccountId, (debitMap.get(tx.debitAccountId) || 0) + amt);
+      } else {
+        creditMap.set(tx.creditAccountId, (creditMap.get(tx.creditAccountId) || 0) + amt);
+      }
+      continue;
+    }
     if (tx.debitAccountId) {
       debitMap.set(tx.debitAccountId, (debitMap.get(tx.debitAccountId) || 0) + amt);
     }

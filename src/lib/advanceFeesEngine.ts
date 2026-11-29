@@ -292,6 +292,20 @@ export async function allocateAdvanceToInvoices(
           })
           .where(eq(feeInvoices.id, invoice.id));
 
+        // Record Allocation Row first so its unique ID prevents multi-advance idempotency collision on invoice.id
+        const [allocRow] = await tx
+          .insert(studentFeeAdvanceAllocations)
+          .values({
+            schoolId: params.schoolId,
+            advanceId: advance.id,
+            feeInvoiceId: invoice.id,
+            allocatedAmount: allocAmount.toFixed(2),
+            allocationDate: new Date(),
+            ledgerTransactionId: null,
+            createdById: params.createdById || null,
+          })
+          .returning();
+
         // Post Double Entry via postSystemVoucher: Dr Student Fee Advances (2110), Cr Student Receivable (1200)
         const postedAlloc = await postSystemVoucher({
           schoolId: params.schoolId,
@@ -301,7 +315,7 @@ export async function allocateAdvanceToInvoices(
           partyType: "STUDENT",
           partyId: params.studentId,
           sourceType: "ADJUSTMENT",
-          sourceId: invoice.id,
+          sourceId: allocRow?.id || `${advance.id}:${invoice.id}`,
           actorUserId: params.createdById || null,
           lines: [
             {
@@ -317,18 +331,18 @@ export async function allocateAdvanceToInvoices(
           ],
           tx,
         });
-        const ledgerTx = { id: postedAlloc.voucher.ledgerTransactionId ?? null };
-
-        // Record Allocation Row
-        await tx.insert(studentFeeAdvanceAllocations).values({
-          schoolId: params.schoolId,
-          advanceId: advance.id,
-          feeInvoiceId: invoice.id,
-          allocatedAmount: allocAmount.toFixed(2),
-          allocationDate: new Date(),
-          ledgerTransactionId: ledgerTx?.id || null,
-          createdById: params.createdById || null,
-        });
+        const ledgerTxId = postedAlloc.voucher?.ledgerTransactionId ?? null;
+        if (allocRow?.id && ledgerTxId) {
+          await tx
+            .update(studentFeeAdvanceAllocations)
+            .set({ ledgerTransactionId: ledgerTxId })
+            .where(
+              and(
+                eq(studentFeeAdvanceAllocations.id, allocRow.id),
+                eq(studentFeeAdvanceAllocations.schoolId, params.schoolId),
+              ),
+            );
+        }
 
         currentAdvanceAlloc += allocAmount;
         currentAdvanceBal -= allocAmount;
