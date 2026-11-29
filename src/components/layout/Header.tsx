@@ -235,7 +235,7 @@ export function Header({
                     if (typeof window !== "undefined" && "Notification" in window) {
                       const perm = await Notification.requestPermission();
                       if (perm === "granted") {
-                        alert("Push notifications enabled for this device.");
+                        setNotifOpen(false);
                       }
                     }
                   } catch {}
