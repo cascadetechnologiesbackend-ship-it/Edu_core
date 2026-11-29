@@ -94,6 +94,15 @@ const SETTINGS_CARDS = [
     color: "text-amber-500",
     bgColor: "bg-amber-500/10",
   },
+  {
+    title: "Full School Data Export (.zip)",
+    description:
+      "Export all school academic years, finances, attendance, and documents with DPDP governance.",
+    href: "/settings/data-export",
+    icon: Layers,
+    color: "text-indigo-500",
+    bgColor: "bg-indigo-500/10",
+  },
 ] as const;
 
 export default async function SettingsDashboardPage() {

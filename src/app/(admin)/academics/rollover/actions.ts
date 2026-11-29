@@ -11,8 +11,10 @@ import {
   runRolloverReadyCheck,
 } from "@schoolmitra/backend/lib/rolloverEngine";
 import { withTenant } from "@/db";
-import { rolloverStudentDecisions, students } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { rolloverRuns, rolloverStudentDecisions, students } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
+import { requestDataExportJob } from "@schoolmitra/backend/lib/dataExportService";
+import { runDataExportJob } from "@schoolmitra/backend/workers/dataExportWorker";
 
 export async function runReadyCheckAction(fromYearId: string) {
   const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
@@ -115,4 +117,58 @@ export async function downloadUdiseProgressionXlsxAction(runId: string) {
 
   const buf = await exportUdiseProgressionXlsx(rows);
   return buf.toString("base64");
+}
+
+export async function createPreRolloverSnapshotAction(runId: string) {
+  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  const access = assertRouteAccess(ctx.role, "/academics/rollover", {
+    id: ctx.userId,
+    email: ctx.email,
+  });
+  if (!access.allowed) throw new Error("FORBIDDEN");
+
+  const school = await requireSchool(ctx);
+  const reqRes = await requestDataExportJob(
+    school.id,
+    {
+      mode: "SAFE",
+      scopeYears: "ALL",
+      purpose: "Pre-rollover school archive snapshot",
+      rolloverRunId: runId,
+    },
+    { userId: ctx.userId, role: ctx.role, email: ctx.email },
+  );
+  if (!reqRes.success) {
+    throw new Error(`EXPORT_IN_PROGRESS: Active job ${reqRes.activeJobId}`);
+  }
+
+  const runResult = await runDataExportJob(reqRes.job.id, school.id);
+  if (runResult.status !== "COMPLETED" || !runResult.checksumSha256) {
+    throw new Error(`Snapshot finished with status ${runResult.status}.`);
+  }
+
+  await withTenant(school.id, async (tx) => {
+    const existing = await tx.query.rolloverRuns.findFirst({
+      where: and(eq(rolloverRuns.id, runId), eq(rolloverRuns.schoolId, school.id)),
+    });
+    const prevCfg = ((existing?.config as Record<string, unknown>) || {});
+    await tx
+      .update(rolloverRuns)
+      .set({
+        config: {
+          ...prevCfg,
+          snapshotJobId: reqRes.job.id,
+          snapshotChecksum: runResult.checksumSha256,
+        },
+        updatedAt: new Date(),
+      })
+      .where(and(eq(rolloverRuns.id, runId), eq(rolloverRuns.schoolId, school.id)));
+  });
+
+  revalidatePath("/academics/rollover");
+  revalidatePath("/principal/rollover-approvals");
+  return {
+    jobId: reqRes.job.id,
+    checksumSha256: runResult.checksumSha256,
+  };
 }

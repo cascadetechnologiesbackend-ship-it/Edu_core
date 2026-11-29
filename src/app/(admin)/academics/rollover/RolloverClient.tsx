@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
+  createPreRolloverSnapshotAction,
   downloadUdiseProgressionXlsxAction,
   executeRolloverFromConsoleAction,
   runRolloverDryRunAction,
@@ -16,6 +17,7 @@ interface Props {
     fromYearId: string;
     toYearId: string | null;
     status: string;
+    config?: Record<string, unknown> | null;
     dryRunDiff: Record<string, unknown> | null;
   }>;
   initialReadyCheck: {
@@ -172,8 +174,34 @@ export default function RolloverClient({
       {latestRun && (
         <div className="rounded-xl border bg-card p-4 space-y-3 text-sm">
           <div className="flex items-center justify-between">
-            <span className="font-semibold">Latest Run Status: {latestRun.status}</span>
+            <span className="font-semibold">
+              Latest Run Status: {latestRun.status}
+              {latestRun.config && (latestRun.config as any).snapshotChecksum
+                ? ` · Snapshot complete (checksum ${(latestRun.config as any).snapshotChecksum.slice(0, 10)}…)`
+                : " · Snapshot complete (checksum): Pending"}
+            </span>
             <div className="flex gap-2">
+              {latestRun.status !== "COMPLETED" && (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    setMessage(null);
+                    startTransition(async () => {
+                      try {
+                        const s = await createPreRolloverSnapshotAction(latestRun.id);
+                        setMessage(`Pre-rollover snapshot ready (${s.checksumSha256.slice(0, 12)}…)`);
+                        router.refresh();
+                      } catch (err) {
+                        setMessage(err instanceof Error ? err.message : "Snapshot failed.");
+                      }
+                    });
+                  }}
+                  className="rounded-md border px-3 py-1.5 text-xs font-medium"
+                >
+                  Create Pre-Rollover Archive Snapshot
+                </button>
+              )}
               {canExecute && latestRun.status !== "COMPLETED" && (
                 <button
                   type="button"
