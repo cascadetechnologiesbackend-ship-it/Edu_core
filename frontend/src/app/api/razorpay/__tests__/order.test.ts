@@ -18,8 +18,8 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({
-  db: {
+vi.mock("@/db", () => {
+  const mockDb = {
     query: {
       feeInvoices: {
         findFirst: vi.fn(),
@@ -31,8 +31,12 @@ vi.mock("@/db", () => ({
     insert: vi.fn(() => ({
       values: vi.fn().mockResolvedValue([{ id: "mock-log-id" }]),
     })),
-  },
-}));
+  };
+  return {
+    db: mockDb,
+    withTenant: vi.fn(async (_schoolId: string, cb: (tx: typeof mockDb) => any) => cb(mockDb)),
+  };
+});
 
 describe("POST /api/razorpay/order", () => {
   const originalEnv = { ...process.env };
