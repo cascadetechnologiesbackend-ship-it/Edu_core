@@ -1,5 +1,6 @@
 import { withTenant } from "@/db";
 import {
+  accountingVendors,
   feeInvoices,
   rteReimbursementClaims,
   students,
@@ -56,7 +57,7 @@ export async function getSubLedgerReport(
   const asOfMs = new Date(`${asOfDateIso}T00:00:00.000Z`).getTime();
 
   return withTenant(schoolId, async (tx) => {
-    const [invoices, studentRows, rteClaims, vendorVouchers, carriedFromYearsMap] =
+    const [invoices, studentRows, rteClaims, vendorVouchers, carriedFromYearsMap, vendorMasters] =
       await Promise.all([
         tx.query.feeInvoices.findMany({
           where: and(
@@ -94,11 +95,23 @@ export async function getSubLedgerReport(
             eq(vouchers.schoolId, schoolId),
             eq(vouchers.status, "POSTED"),
             eq(vouchers.partyType, "VENDOR"),
-            inArray(vouchers.voucherType, ["PURCHASE", "PAYMENT"]),
+            inArray(vouchers.voucherType, ["PURCHASE", "PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE"]),
           ),
         }),
         getCarriedFromYearIdsByStudent(schoolId, tx),
+        typeof tx.query?.accountingVendors?.findMany === "function"
+          ? tx.query.accountingVendors.findMany({
+              where: and(
+                eq(accountingVendors.schoolId, schoolId),
+                isNull(accountingVendors.deletedAt),
+              ),
+            })
+          : Promise.resolve([]),
       ]);
+
+    const vendorMap = new Map<string, any>(
+      (vendorMasters || []).map((v: any) => [v.id, v]),
+    );
 
     const studentMap = new Map(
       studentRows.map((s) => [
@@ -232,7 +245,10 @@ export async function getSubLedgerReport(
     for (const v of vendorVouchers) {
       const partyKey = v.partyId || "GENERAL_VENDOR";
       const amtPaise = toPaise(v.amount);
-      const signedPaise = v.voucherType === "PURCHASE" ? amtPaise : -amtPaise;
+      const signedPaise =
+        v.voucherType === "PURCHASE" || v.voucherType === "CREDIT_NOTE"
+          ? amtPaise
+          : -amtPaise;
       const ageDays = Math.max(
         0,
         Math.floor(
@@ -271,19 +287,26 @@ export async function getSubLedgerReport(
 
     const creditors: SubLedgerPartyRow[] = Array.from(creditorMap.values())
       .map((c) => {
-        const total = c.b0 + c.b31 + c.b61 + c.b90;
+        const vendor = vendorMap.get(c.partyId);
+        const openingP = vendor ? toPaise(vendor.openingBalance || "0") : 0n;
+        const b90Total = c.b90 + openingP;
+        const total = c.b0 + c.b31 + c.b61 + b90Total;
         return {
           partyId: c.partyId,
           partyType: "VENDOR" as const,
           partyLabel:
             c.partyId === "GENERAL_VENDOR"
               ? "General Vendors"
+              : vendor
+              ? `${vendor.name} (${vendor.vendorCode})`
               : `Vendor ${c.partyId.slice(0, 8)}`,
-          referenceCode: c.partyId.slice(0, 8).toUpperCase(),
+          referenceCode: vendor
+            ? vendor.gstin || vendor.pan || vendor.vendorCode
+            : c.partyId.slice(0, 8).toUpperCase(),
           bucket0_30: fromPaise(c.b0 > 0n ? c.b0 : 0n),
           bucket31_60: fromPaise(c.b31 > 0n ? c.b31 : 0n),
           bucket61_90: fromPaise(c.b61 > 0n ? c.b61 : 0n),
-          bucket90Plus: fromPaise(c.b90 > 0n ? c.b90 : 0n),
+          bucket90Plus: fromPaise(b90Total > 0n ? b90Total : 0n),
           totalOutstanding: fromPaise(total > 0n ? total : 0n),
           items: c.items,
         };
