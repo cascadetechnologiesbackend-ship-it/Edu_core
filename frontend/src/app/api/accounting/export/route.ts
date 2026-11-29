@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { and, eq, gte, lte } from "drizzle-orm";
+import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { withTenant } from "@/db";
-import { chartOfAccounts, schools, vouchers } from "@/db/schema";
+import { academicYears, chartOfAccounts, costCentres, schools, vouchers } from "@/db/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { getDayBook } from "@schoolmitra/backend/lib/dayBookService";
 import { getAccountLedgerStatement } from "@schoolmitra/backend/lib/ledgerStatementService";
@@ -11,6 +11,8 @@ import {
   generateTrialBalanceReport,
   generateIncomeExpenditureReport,
   generateBalanceSheetReport,
+  generateReceiptsAndPaymentsReport,
+  generateBudgetVsActualReport,
   generateGstSummaryReport,
   generateTdsPayableReport,
   generateCashFlowReport,
@@ -43,7 +45,7 @@ export async function GET(req: Request) {
 
     if (format === "tally" || report === "tally") {
       const tallyData = await withTenant(school.id, async (tx) => {
-        const [sch, coa, vRows] = await Promise.all([
+        const [sch, coa, ccRows, vRows] = await Promise.all([
           tx.query.schools.findFirst({
             where: eq(schools.id, school.id),
             columns: { name: true },
@@ -52,6 +54,12 @@ export async function GET(req: Request) {
             where: and(
               eq(chartOfAccounts.schoolId, school.id),
               eq(chartOfAccounts.isActive, true),
+            ),
+          }),
+          tx.query.costCentres.findMany({
+            where: and(
+              eq(costCentres.schoolId, school.id),
+              eq(costCentres.isActive, true),
             ),
           }),
           tx.query.vouchers.findMany({
@@ -66,12 +74,19 @@ export async function GET(req: Request) {
         ]);
 
         const accMap = new Map(coa.map((c) => [c.id, c.name]));
+        const ccMap = new Map(ccRows.map((c) => [c.id, c.name]));
         return generateTallyXml({
           schoolName: sch?.name || school.name,
           accounts: coa.map((c) => ({
             code: c.code,
             name: c.name,
             type: c.type,
+            subGroup: c.subGroup,
+          })),
+          costCentres: ccRows.map((c) => ({
+            code: c.code,
+            name: c.name,
+            category: c.category,
           })),
           vouchers: vRows.map((v) => ({
             voucherNumber: v.voucherNumber,
@@ -83,6 +98,10 @@ export async function GET(req: Request) {
               accountName: accMap.get(l.accountId) || "Suspense",
               debitAmount: l.debitAmount,
               creditAmount: l.creditAmount,
+              costCentreName:
+                (l.costCentreId ? ccMap.get(l.costCentreId) : null) ||
+                (v.costCentreId ? ccMap.get(v.costCentreId) : null) ||
+                null,
             })),
           })),
         });
@@ -195,6 +214,45 @@ export async function GET(req: Request) {
         ...data.incomeRows.map((r) => ["INCOME", r.code, r.name, r.balance]),
         ...data.expenditureRows.map((r) => ["EXPENSE", r.code, r.name, r.balance]),
       ];
+    } else if (report === "receipts-payments") {
+      title = "Receipts & Payments Account";
+      const data = await generateReceiptsAndPaymentsReport(school.id, { startDate, endDate });
+      headers = ["Side", "Code", "Account Head", "Group", "Amount"];
+      rows = [
+        ["OPENING BALANCE", "1000", "Cash-in-Hand (Opening)", "Cash-in-Hand", data.openingCashBalance],
+        ["OPENING BALANCE", "1010", "Bank Balances (Opening)", "Bank Accounts", data.openingBankBalance],
+        ...data.receiptRows.map((r) => ["RECEIPT", r.code, r.name, r.subGroup, r.amount]),
+        ...data.paymentRows.map((r) => ["PAYMENT", r.code, r.name, r.subGroup, r.amount]),
+        ["CLOSING BALANCE", "1000", "Cash-in-Hand (Closing)", "Cash-in-Hand", data.closingCashBalance],
+        ["CLOSING BALANCE", "1010", "Bank Balances (Closing)", "Bank Accounts", data.closingBankBalance],
+      ];
+    } else if (report === "budget") {
+      title = "Budget vs Actual Report";
+      const ay = await withTenant(school.id, (tx) =>
+        tx.query.academicYears.findFirst({
+          where: eq(academicYears.schoolId, school.id),
+          orderBy: [desc(academicYears.isActive), desc(academicYears.startDate)],
+          columns: { id: true },
+        }),
+      );
+      const data = ay
+        ? await generateBudgetVsActualReport(school.id, ay.id)
+        : { rows: [] };
+      headers = ["Code", "Account Head", "Type", "Budget Allocated", "Actual Spent", "Variance", "Utilization %"];
+      rows = data.rows.map((r) => {
+        const b = Number(r.budgetAmount || 0);
+        const a = Number(r.actualAmount || 0);
+        const util = b > 0 ? `${((a / b) * 100).toFixed(1)}%` : "0.0%";
+        return [
+          r.code,
+          r.name,
+          r.type,
+          r.budgetAmount,
+          r.actualAmount,
+          r.variance,
+          util,
+        ];
+      });
     } else if (report === "balance-sheet") {
       title = "Balance Sheet";
       const data = await generateBalanceSheetReport(school.id, { asOfDate: endDate });

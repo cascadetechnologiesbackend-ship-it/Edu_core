@@ -722,26 +722,90 @@ export async function generateTdsPayableReport(
       ? new Date(options.endDate).toISOString().slice(0, 10)
       : "2099-12-31";
 
-    const vRows = await tx.query.vouchers.findMany({
-      where: and(
-        eq(vouchers.schoolId, schoolId),
-        eq(vouchers.status, "POSTED"),
-        gte(vouchers.voucherDate, startIso),
-        lte(vouchers.voucherDate, endIso),
-      ),
-    });
+    const [vRows, coaRows] = await Promise.all([
+      tx.query.vouchers.findMany({
+        where: and(
+          eq(vouchers.schoolId, schoolId),
+          eq(vouchers.status, "POSTED"),
+          gte(vouchers.voucherDate, startIso),
+          lte(vouchers.voucherDate, endIso),
+        ),
+        with: { lines: true },
+      }),
+      typeof tx.query?.chartOfAccounts?.findMany === "function"
+        ? tx.query.chartOfAccounts.findMany({
+            where: eq(chartOfAccounts.schoolId, schoolId),
+            columns: { id: true, code: true, name: true, subGroup: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const tdsCoaIds = new Set(
+      coaRows
+        .filter(
+          (a) =>
+            a.code === "2400" ||
+            a.code.startsWith("240") ||
+            (a.name.toUpperCase().includes("TDS") && a.subGroup === "Duties & Taxes"),
+        )
+        .map((a) => a.id),
+    );
 
     let totalGrossPaise = 0n;
     let totalTdsPaise = 0n;
-    const rows = [];
+    let totalRemittedPaise = 0n;
+    const rows: Array<{
+      voucherId: string;
+      voucherNumber: string;
+      voucherDate: string;
+      partyId: string | null;
+      grossAmount: string;
+      tdsRate: string;
+      tdsPayable: string;
+      netPayable: string;
+    }> = [];
 
     for (const v of vRows) {
-      if (v.voucherType !== "PAYMENT" && v.voucherType !== "PURCHASE") continue;
-      const rateNum = Number(v.tdsRate || 0);
-      if (rateNum <= 0) continue;
+      const voucherLinesList = Array.isArray((v as any).lines)
+        ? ((v as any).lines as Array<{
+            accountId: string;
+            debitAmount: string;
+            creditAmount: string;
+          }>)
+        : [];
+
+      let lineTdsCreditPaise = 0n;
+      let lineTdsDebitPaise = 0n;
+      for (const l of voucherLinesList) {
+        if (!tdsCoaIds.has(l.accountId)) continue;
+        lineTdsCreditPaise += toPaise(l.creditAmount);
+        lineTdsDebitPaise += toPaise(l.debitAmount);
+      }
+
+      if (lineTdsDebitPaise > 0n) {
+        totalRemittedPaise += lineTdsDebitPaise;
+      }
+
       const grossPaise = toPaise(v.amount);
-      const rateBps = BigInt(Math.round(rateNum * 100)); // 1% = 100 bps
-      const tdsPaise = (grossPaise * rateBps) / 10000n;
+      const rateNum = Number(v.tdsRate || 0);
+
+      let tdsPaise = 0n;
+      let effectiveRate = rateNum;
+      if (lineTdsCreditPaise > 0n) {
+        tdsPaise = lineTdsCreditPaise;
+        if (effectiveRate <= 0 && grossPaise > 0n) {
+          effectiveRate = Number((tdsPaise * 10000n) / grossPaise) / 100;
+        }
+      } else if (
+        (v.voucherType === "PAYMENT" || v.voucherType === "PURCHASE") &&
+        rateNum > 0
+      ) {
+        const rateBps = BigInt(Math.round(rateNum * 100));
+        tdsPaise = (grossPaise * rateBps) / 10000n;
+      }
+
+      if (tdsPaise <= 0n) continue;
+
       totalGrossPaise += grossPaise;
       totalTdsPaise += tdsPaise;
       rows.push({
@@ -750,9 +814,9 @@ export async function generateTdsPayableReport(
         voucherDate: v.voucherDate,
         partyId: v.partyId,
         grossAmount: fromPaise(grossPaise),
-        tdsRate: rateNum.toFixed(2),
+        tdsRate: effectiveRate.toFixed(2),
         tdsPayable: fromPaise(tdsPaise),
-        netPayable: fromPaise(grossPaise - tdsPaise),
+        netPayable: fromPaise(grossPaise >= tdsPaise ? grossPaise - tdsPaise : 0n),
       });
     }
 
@@ -760,6 +824,8 @@ export async function generateTdsPayableReport(
       rows,
       totalGross: fromPaise(totalGrossPaise),
       totalTdsPayable: fromPaise(totalTdsPaise),
+      totalTdsRemitted: fromPaise(totalRemittedPaise),
+      netTdsPayableBalance: fromPaise(totalTdsPaise - totalRemittedPaise),
     };
   });
 }
@@ -925,6 +991,258 @@ export async function generateBudgetVsActualReport(
       totalBudget: fromPaise(totalBudgetPaise),
       totalActual: fromPaise(totalActualPaise),
       totalVariance: fromPaise(totalBudgetPaise - totalActualPaise),
+    };
+  });
+}
+
+export interface ReceiptsPaymentsHeadRow {
+  accountId: string;
+  code: string;
+  name: string;
+  subGroup: string;
+  amount: string;
+}
+
+export interface ReceiptsAndPaymentsReport {
+  startDate: string;
+  endDate: string;
+  openingCashBalance: string;
+  openingBankBalance: string;
+  openingTotal: string;
+  closingCashBalance: string;
+  closingBankBalance: string;
+  closingTotal: string;
+  receiptRows: ReceiptsPaymentsHeadRow[];
+  paymentRows: ReceiptsPaymentsHeadRow[];
+  totalReceipts: string;
+  totalPayments: string;
+  grandTotalReceiptSide: string;
+  grandTotalPaymentSide: string;
+  isTiedOut: boolean;
+}
+
+/**
+ * Generates an Indian School Society / Trust Receipts & Payments Account for [startDate..endDate].
+ * Invariant: Opening Cash+Bank + Total Receipts === Total Payments + Closing Cash+Bank.
+ */
+export async function generateReceiptsAndPaymentsReport(
+  schoolId: string,
+  options?: DateFilterOptions,
+): Promise<ReceiptsAndPaymentsReport> {
+  return withTenant(schoolId, async (tx) => {
+    const startIso = options?.startDate
+      ? new Date(options.startDate).toISOString().slice(0, 10)
+      : "2000-01-01";
+    const endIso = options?.endDate
+      ? new Date(options.endDate).toISOString().slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+
+    const startDt = new Date(`${startIso}T00:00:00.000Z`);
+    const endDt = new Date(`${endIso}T23:59:59.999Z`);
+
+    const [accounts, ledgerRows] = await Promise.all([
+      tx.query.chartOfAccounts.findMany({
+        where: eq(chartOfAccounts.schoolId, schoolId),
+      }),
+      tx.query.accountLedgerTransactions.findMany({
+        where: and(
+          eq(accountLedgerTransactions.schoolId, schoolId),
+          lte(accountLedgerTransactions.transactionDate, endDt),
+        ),
+      }),
+    ]);
+
+    const accMap = new Map(accounts.map((a) => [a.id, a]));
+    const isCashAcc = (a: { code: string; subGroup?: string | null; name: string }) =>
+      a.code === "1000" ||
+      a.code === "1005" ||
+      a.subGroup === "Cash-in-Hand" ||
+      a.name.toUpperCase().includes("CASH-IN-HAND") ||
+      a.name.toUpperCase().includes("PETTY CASH");
+    const isBankAcc = (a: { code: string; subGroup?: string | null; name: string }) =>
+      !isCashAcc(a) &&
+      (a.code.startsWith("1010") ||
+        a.subGroup === "Bank Accounts" ||
+        a.name.toUpperCase().includes("BANK"));
+
+    const cashIds = new Set(accounts.filter(isCashAcc).map((a) => a.id));
+    const bankIds = new Set(accounts.filter(isBankAcc).map((a) => a.id));
+    const cashOrBankIds = new Set<string>([...cashIds, ...bankIds]);
+
+    let openingCashP = 0n;
+    let openingBankP = 0n;
+
+    for (const acc of accounts) {
+      if (!cashOrBankIds.has(acc.id)) continue;
+      const openAbsP = toPaise(acc.openingBalance || "0");
+      const signedOpenP = acc.openingBalanceType === "CREDIT" ? -openAbsP : openAbsP;
+      if (cashIds.has(acc.id)) openingCashP += signedOpenP;
+      else openingBankP += signedOpenP;
+    }
+
+    // Group in-period rows by voucher/transaction number to pair Cash/Bank legs with counter heads
+    const periodGroups = new Map<string, typeof ledgerRows>();
+
+    for (const row of ledgerRows) {
+      const txDt = new Date(row.transactionDate);
+      const amtP = toPaise(row.amount);
+
+      const drAccId =
+        row.voucherLineId || row.sourceType !== "JOURNAL_VOUCHER"
+          ? row.debitAccountId
+          : row.transactionType === "DEBIT"
+            ? row.debitAccountId
+            : null;
+      const crAccId =
+        row.voucherLineId || row.sourceType !== "JOURNAL_VOUCHER"
+          ? row.creditAccountId
+          : row.transactionType === "CREDIT"
+            ? row.creditAccountId
+            : null;
+
+      if (txDt < startDt) {
+        if (drAccId && cashIds.has(drAccId)) openingCashP += amtP;
+        if (crAccId && cashIds.has(crAccId)) openingCashP -= amtP;
+        if (drAccId && bankIds.has(drAccId)) openingBankP += amtP;
+        if (crAccId && bankIds.has(crAccId)) openingBankP -= amtP;
+        continue;
+      }
+
+      const groupKey = row.voucherId || row.transactionNumber || row.id;
+      const arr = periodGroups.get(groupKey) || [];
+      arr.push(row);
+      periodGroups.set(groupKey, arr);
+    }
+
+    const receiptHeadMap = new Map<string, bigint>();
+    const paymentHeadMap = new Map<string, bigint>();
+
+    let closingCashP = openingCashP;
+    let closingBankP = openingBankP;
+
+    for (const groupRows of periodGroups.values()) {
+      let cashDrP = 0n;
+      let cashCrP = 0n;
+      const nonCashCredits: Array<{ accountId: string; amountP: bigint }> = [];
+      const nonCashDebits: Array<{ accountId: string; amountP: bigint }> = [];
+
+      for (const row of groupRows) {
+        const amtP = toPaise(row.amount);
+        const drAccId =
+          row.voucherLineId || row.sourceType !== "JOURNAL_VOUCHER"
+            ? row.debitAccountId
+            : row.transactionType === "DEBIT"
+              ? row.debitAccountId
+              : null;
+        const crAccId =
+          row.voucherLineId || row.sourceType !== "JOURNAL_VOUCHER"
+            ? row.creditAccountId
+            : row.transactionType === "CREDIT"
+              ? row.creditAccountId
+              : null;
+
+        if (drAccId) {
+          if (cashIds.has(drAccId)) {
+            closingCashP += amtP;
+            cashDrP += amtP;
+          } else if (bankIds.has(drAccId)) {
+            closingBankP += amtP;
+            cashDrP += amtP;
+          } else {
+            nonCashDebits.push({ accountId: drAccId, amountP: amtP });
+          }
+        }
+        if (crAccId) {
+          if (cashIds.has(crAccId)) {
+            closingCashP -= amtP;
+            cashCrP += amtP;
+          } else if (bankIds.has(crAccId)) {
+            closingBankP -= amtP;
+            cashCrP += amtP;
+          } else {
+            nonCashCredits.push({ accountId: crAccId, amountP: amtP });
+          }
+        }
+      }
+
+      const netCashFlowP = cashDrP - cashCrP;
+      if (netCashFlowP === 0n) continue; // Internal Contra transfer between Cash & Bank
+
+      if (netCashFlowP > 0n) {
+        const totalCrWeight = nonCashCredits.reduce((s, c) => s + c.amountP, 0n);
+        if (nonCashCredits.length === 0 || totalCrWeight === 0n) {
+          receiptHeadMap.set("UNCLASSIFIED", (receiptHeadMap.get("UNCLASSIFIED") ?? 0n) + netCashFlowP);
+        } else {
+          let distributed = 0n;
+          nonCashCredits.forEach((c, idx) => {
+            const share =
+              idx === nonCashCredits.length - 1
+                ? netCashFlowP - distributed
+                : (netCashFlowP * c.amountP) / totalCrWeight;
+            distributed += share;
+            receiptHeadMap.set(c.accountId, (receiptHeadMap.get(c.accountId) ?? 0n) + share);
+          });
+        }
+      } else {
+        const outP = -netCashFlowP;
+        const totalDrWeight = nonCashDebits.reduce((s, d) => s + d.amountP, 0n);
+        if (nonCashDebits.length === 0 || totalDrWeight === 0n) {
+          paymentHeadMap.set("UNCLASSIFIED", (paymentHeadMap.get("UNCLASSIFIED") ?? 0n) + outP);
+        } else {
+          let distributed = 0n;
+          nonCashDebits.forEach((d, idx) => {
+            const share =
+              idx === nonCashDebits.length - 1
+                ? outP - distributed
+                : (outP * d.amountP) / totalDrWeight;
+            distributed += share;
+            paymentHeadMap.set(d.accountId, (paymentHeadMap.get(d.accountId) ?? 0n) + share);
+          });
+        }
+      }
+    }
+
+    const toHeadRows = (map: Map<string, bigint>): ReceiptsPaymentsHeadRow[] =>
+      Array.from(map.entries())
+        .filter(([, amtP]) => amtP > 0n)
+        .map(([accId, amtP]) => {
+          const acc = accMap.get(accId);
+          return {
+            accountId: accId,
+            code: acc?.code || "MISC",
+            name: acc?.name || "Other Cash Receipt / Payment",
+            subGroup: acc?.subGroup || "General",
+            amount: fromPaise(amtP),
+          };
+        })
+        .sort((a, b) => a.code.localeCompare(b.code));
+
+    const receiptRows = toHeadRows(receiptHeadMap);
+    const paymentRows = toHeadRows(paymentHeadMap);
+
+    const totalReceiptsP = Array.from(receiptHeadMap.values()).reduce((s, v) => s + v, 0n);
+    const totalPaymentsP = Array.from(paymentHeadMap.values()).reduce((s, v) => s + v, 0n);
+    const openingTotalP = openingCashP + openingBankP;
+    const closingTotalP = closingCashP + closingBankP;
+    const grandReceiptSideP = openingTotalP + totalReceiptsP;
+    const grandPaymentSideP = totalPaymentsP + closingTotalP;
+
+    return {
+      startDate: startIso,
+      endDate: endIso,
+      openingCashBalance: fromPaise(openingCashP),
+      openingBankBalance: fromPaise(openingBankP),
+      openingTotal: fromPaise(openingTotalP),
+      closingCashBalance: fromPaise(closingCashP),
+      closingBankBalance: fromPaise(closingBankP),
+      closingTotal: fromPaise(closingTotalP),
+      receiptRows,
+      paymentRows,
+      totalReceipts: fromPaise(totalReceiptsP),
+      totalPayments: fromPaise(totalPaymentsP),
+      grandTotalReceiptSide: fromPaise(grandReceiptSideP),
+      grandTotalPaymentSide: fromPaise(grandPaymentSideP),
+      isTiedOut: grandReceiptSideP === grandPaymentSideP,
     };
   });
 }

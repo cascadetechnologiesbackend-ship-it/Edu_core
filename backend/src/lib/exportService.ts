@@ -26,6 +26,13 @@ export interface TallyExportAccount {
   code: string;
   name: string;
   type: "ASSET" | "LIABILITY" | "EQUITY" | "REVENUE" | "EXPENSE";
+  subGroup?: string | null | undefined;
+}
+
+export interface TallyExportCostCentre {
+  code: string;
+  name: string;
+  category?: string | undefined;
 }
 
 export interface TallyExportVoucher {
@@ -38,6 +45,7 @@ export interface TallyExportVoucher {
     accountName: string;
     debitAmount: string;
     creditAmount: string;
+    costCentreName?: string | null | undefined;
   }>;
 }
 
@@ -65,15 +73,28 @@ export function generateTallyXml(params: {
   schoolName: string;
   accounts: TallyExportAccount[];
   vouchers: TallyExportVoucher[];
+  costCentres?: TallyExportCostCentre[] | undefined;
 }): string {
   const postedVouchers = params.vouchers.filter((v) => v.status === "POSTED");
+
+  const costCentreMessages = (params.costCentres || [])
+    .map(
+      (cc) => `        <TALLYMESSAGE xmlns:UDF="TallyUDF">
+          <COSTCENTRE NAME="${escapeXml(cc.name)}" ACTION="Create">
+            <NAME>${escapeXml(cc.name)}</NAME>
+            <CATEGORY>Primary Cost Category</CATEGORY>
+            <ADDITIONALNAME>${escapeXml(cc.code)}</ADDITIONALNAME>
+          </COSTCENTRE>
+        </TALLYMESSAGE>`,
+    )
+    .join("\n");
 
   const ledgerMessages = params.accounts
     .map(
       (acc) => `        <TALLYMESSAGE xmlns:UDF="TallyUDF">
           <LEDGER NAME="${escapeXml(acc.name)}" ACTION="Create">
             <NAME>${escapeXml(acc.name)}</NAME>
-            <PARENT>${escapeXml(mapTallyGroup(acc.type))}</PARENT>
+            <PARENT>${escapeXml(acc.subGroup?.trim() || mapTallyGroup(acc.type))}</PARENT>
             <ADDITIONALNAME>${escapeXml(acc.code)}</ADDITIONALNAME>
           </LEDGER>
         </TALLYMESSAGE>`,
@@ -97,10 +118,20 @@ export function generateTallyXml(params: {
             ? `-${fromPaise(absPaise)}`
             : fromPaise(absPaise);
 
+          const ccXml = line.costCentreName
+            ? `\n              <CATEGORYALLOCATIONS.LIST>
+                <CATEGORY>Primary Cost Category</CATEGORY>
+                <COSTCENTREALLOCATIONS.LIST>
+                  <NAME>${escapeXml(line.costCentreName)}</NAME>
+                  <AMOUNT>${signedFormatted}</AMOUNT>
+                </COSTCENTREALLOCATIONS.LIST>
+              </CATEGORYALLOCATIONS.LIST>`
+            : "";
+
           return `            <ALLLEDGERENTRIES.LIST>
               <LEDGERNAME>${escapeXml(line.accountName)}</LEDGERNAME>
               <ISDEEMEDPOSITIVE>${isDebit ? "Yes" : "No"}</ISDEEMEDPOSITIVE>
-              <AMOUNT>${signedFormatted}</AMOUNT>
+              <AMOUNT>${signedFormatted}</AMOUNT>${ccXml}
             </ALLLEDGERENTRIES.LIST>`;
         })
         .join("\n");
@@ -137,7 +168,7 @@ ${entriesXml}
         </STATICVARIABLES>
       </REQUESTDESC>
       <REQUESTDATA>
-${ledgerMessages}
+${costCentreMessages ? `${costCentreMessages}\n` : ""}${ledgerMessages}
 ${voucherMessages}
       </REQUESTDATA>
     </IMPORTDATA>

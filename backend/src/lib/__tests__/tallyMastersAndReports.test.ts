@@ -17,10 +17,12 @@ const { mockTx, mockWithTenant } = vi.hoisted(() => {
       students: { findMany: vi.fn() },
       rteReimbursementClaims: { findMany: vi.fn() },
       feeCarryForwards: { findMany: vi.fn() },
+      bankReconciliationItems: { findMany: vi.fn() },
     },
     insert: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+    execute: vi.fn().mockResolvedValue({ rows: [] }),
   };
 
   return {
@@ -50,6 +52,12 @@ import {
   upsertBudgetAllocation,
 } from "../tallyMastersService";
 import { getSubLedgerReport } from "../subLedgerService";
+import {
+  generateReceiptsAndPaymentsReport,
+  generateTdsPayableReport,
+} from "../financialReportsEngine";
+import { autoMatchBankStatementItems } from "../bankReconciliationService";
+import { generateTallyXml } from "../exportService";
 
 function makeInsertChain(rows: unknown[] = [{ id: "coa-new", code: "5490", name: "Sports Repairs", type: "EXPENSE", subGroup: "Indirect Expenses" }]) {
   const chain: Record<string, any> = {
@@ -348,5 +356,199 @@ describe("Phase T3: Vendors, Cost Centres P&L, Budgets CRUD & Creditor Sub-Ledge
     expect(sub.creditors[0]?.partyLabel).toBe("Vikram Scientific Works (VND-SCI)");
     expect(sub.creditors[0]?.referenceCode).toBe("07AABCV1234L1Z2");
     expect(sub.creditors[0]?.totalOutstanding).toBe("12000.00");
+  });
+});
+
+describe("Phase T6: Receipts & Payments, TDS 2400 Ledger, BRS Multi-Match & Tally XML Hierarchy", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("computes tied-out Receipts & Payments Account with internal Contra exclusion", async () => {
+    mockTx.query.chartOfAccounts.findMany.mockResolvedValueOnce([
+      { id: "c-1000", code: "1000", name: "Cash-in-Hand", subGroup: "Cash-in-Hand", openingBalance: "1000.00", openingBalanceType: "DEBIT" },
+      { id: "b-1010", code: "1010-SBI", name: "SBI Current A/c", subGroup: "Bank Accounts", openingBalance: "5000.00", openingBalanceType: "DEBIT" },
+      { id: "r-4000", code: "4000", name: "Tuition Fee Revenue", subGroup: "Direct Incomes", openingBalance: "0", openingBalanceType: "CREDIT" },
+      { id: "e-5100", code: "5100", name: "Staff Salary", subGroup: "Indirect Expenses", openingBalance: "0", openingBalanceType: "DEBIT" },
+    ]);
+
+    mockTx.query.accountLedgerTransactions.findMany.mockResolvedValueOnce([
+      // Fee Receipt: Dr Bank ₹12000 / Cr Tuition ₹12000
+      {
+        id: "l1",
+        voucherId: "v-rcp",
+        voucherLineId: "vl1",
+        sourceType: "FEE_PAYMENT",
+        transactionType: "DEBIT",
+        transactionDate: new Date("2026-11-10T00:00:00Z"),
+        debitAccountId: "b-1010",
+        creditAccountId: null,
+        amount: "12000.00",
+      },
+      {
+        id: "l2",
+        voucherId: "v-rcp",
+        voucherLineId: "vl2",
+        sourceType: "FEE_PAYMENT",
+        transactionType: "CREDIT",
+        transactionDate: new Date("2026-11-10T00:00:00Z"),
+        debitAccountId: null,
+        creditAccountId: "r-4000",
+        amount: "12000.00",
+      },
+      // Internal Contra: Dr Cash ₹2000 / Cr Bank ₹2000 (excluded from Receipts/Payments external flows!)
+      {
+        id: "l3",
+        voucherId: "v-con",
+        voucherLineId: "vl3",
+        sourceType: "ADJUSTMENT",
+        transactionType: "DEBIT",
+        transactionDate: new Date("2026-11-11T00:00:00Z"),
+        debitAccountId: "c-1000",
+        creditAccountId: null,
+        amount: "2000.00",
+      },
+      {
+        id: "l4",
+        voucherId: "v-con",
+        voucherLineId: "vl4",
+        sourceType: "ADJUSTMENT",
+        transactionType: "CREDIT",
+        transactionDate: new Date("2026-11-11T00:00:00Z"),
+        debitAccountId: null,
+        creditAccountId: "b-1010",
+        amount: "2000.00",
+      },
+      // Salary Payment: Dr Salary ₹4500 / Cr Bank ₹4500
+      {
+        id: "l5",
+        voucherId: "v-sal",
+        voucherLineId: "vl5",
+        sourceType: "PAYROLL",
+        transactionType: "DEBIT",
+        transactionDate: new Date("2026-11-12T00:00:00Z"),
+        debitAccountId: "e-5100",
+        creditAccountId: null,
+        amount: "4500.00",
+      },
+      {
+        id: "l6",
+        voucherId: "v-sal",
+        voucherLineId: "vl6",
+        sourceType: "PAYROLL",
+        transactionType: "CREDIT",
+        transactionDate: new Date("2026-11-12T00:00:00Z"),
+        debitAccountId: null,
+        creditAccountId: "b-1010",
+        amount: "4500.00",
+      },
+    ]);
+
+    const rp = await generateReceiptsAndPaymentsReport("sch-1", {
+      startDate: "2026-11-01",
+      endDate: "2026-11-30",
+    });
+
+    expect(rp.openingTotal).toBe("6000.00");
+    expect(rp.totalReceipts).toBe("12000.00");
+    expect(rp.totalPayments).toBe("4500.00");
+    expect(rp.closingCashBalance).toBe("3000.00");
+    expect(rp.closingBankBalance).toBe("10500.00");
+    expect(rp.closingTotal).toBe("13500.00");
+    expect(rp.isTiedOut).toBe(true);
+  });
+
+  it("extracts statutory TDS deductions posted to COA 2400 even without voucher.tdsRate", async () => {
+    mockTx.query.vouchers.findMany.mockResolvedValueOnce([
+      {
+        id: "v-pur-tds",
+        voucherNumber: "PUR-901",
+        voucherType: "PURCHASE",
+        voucherDate: "2026-11-15",
+        partyId: "vnd-1",
+        amount: "10000.00",
+        tdsRate: "0.00",
+        lines: [
+          { accountId: "exp-rep", debitAmount: "10000.00", creditAmount: "0.00" },
+          { accountId: "coa-2400", debitAmount: "0.00", creditAmount: "200.00" },
+          { accountId: "coa-2200", debitAmount: "0.00", creditAmount: "9800.00" },
+        ],
+      },
+    ]);
+    mockTx.query.chartOfAccounts.findMany.mockResolvedValueOnce([
+      { id: "coa-2400", code: "2400", name: "TDS Payable", subGroup: "Duties & Taxes" },
+    ]);
+
+    const report = await generateTdsPayableReport("sch-1", {
+      startDate: "2026-11-01",
+      endDate: "2026-11-30",
+    });
+    expect(report.totalTdsPayable).toBe("200.00");
+    expect(report.rows[0]?.tdsRate).toBe("2.00");
+    expect(report.rows[0]?.netPayable).toBe("9800.00");
+  });
+
+  it("holds ambiguous BRS multi-match statement lines for manual confirmation instead of blind match", async () => {
+    mockTx.query.bankReconciliationItems.findMany.mockResolvedValueOnce([
+      {
+        id: "st-amb",
+        statementDate: "2026-11-28",
+        direction: "CREDIT",
+        amount: "3000.00",
+        reference: "UPI",
+        description: "Student Fee",
+      },
+    ]);
+    mockTx.query.accountLedgerTransactions.findMany.mockResolvedValueOnce([
+      {
+        id: "gl-a",
+        bankAccountId: "bank-1",
+        transactionDate: new Date("2026-11-28T00:00:00Z"),
+        transactionType: "DEBIT",
+        debitAccountId: "coa-b",
+        creditAccountId: null,
+        amount: "3000.00",
+      },
+      {
+        id: "gl-b",
+        bankAccountId: "bank-1",
+        transactionDate: new Date("2026-11-28T00:00:00Z"),
+        transactionType: "DEBIT",
+        debitAccountId: "coa-b",
+        creditAccountId: null,
+        amount: "3000.00",
+      },
+    ]);
+
+    const res = await autoMatchBankStatementItems("sch-1", "bank-1", "u-1");
+    expect(res.matchedCount).toBe(0);
+    expect(res.ambiguousCount).toBe(1);
+  });
+
+  it("emits Tally subGroup parents and Cost Centre XML allocations in generateTallyXml", () => {
+    const xml = generateTallyXml({
+      schoolName: "Oakridge Academy",
+      accounts: [
+        { code: "1010-1", name: "HDFC School", type: "ASSET", subGroup: "Bank Accounts" },
+        { code: "5100", name: "Bus Fuel", type: "EXPENSE", subGroup: "Direct Expenses" },
+      ],
+      costCentres: [{ code: "BUS-01", name: "Transport Fleet" }],
+      vouchers: [
+        {
+          voucherNumber: "PAY-77",
+          voucherType: "PAYMENT",
+          voucherDate: "2026-11-29",
+          narration: "Diesel refill",
+          status: "POSTED",
+          lines: [
+            { accountName: "Bus Fuel", debitAmount: "4000.00", creditAmount: "0.00", costCentreName: "Transport Fleet" },
+            { accountName: "HDFC School", debitAmount: "0.00", creditAmount: "4000.00" },
+          ],
+        },
+      ],
+    });
+    expect(xml).toContain("<PARENT>Bank Accounts</PARENT>");
+    expect(xml).toContain('<COSTCENTRE NAME="Transport Fleet" ACTION="Create">');
+    expect(xml).toContain("<NAME>Transport Fleet</NAME>");
   });
 });

@@ -18,6 +18,7 @@ import {
   importBankStatementLines,
   manualMatchBankStatementItem,
   parseBankStatementBuffer,
+  postBrsAdjustmentVoucher,
 } from "@schoolmitra/backend/lib/bankReconciliationService";
 import { executeYearEndClosing } from "@schoolmitra/backend/lib/yearEndClosingService";
 import {
@@ -996,6 +997,48 @@ export async function updatePettyCashSettingsAction(input: {
     return {
       success: false as const,
       error: err instanceof Error ? err.message : "Failed to update petty cash settings",
+    };
+  }
+}
+
+export async function postBrsAdjustmentAction(input: {
+  itemId: string;
+  contraAccountId: string;
+  narration?: string | undefined;
+  costCentreId?: string | undefined;
+}) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const res = await postBrsAdjustmentVoucher(
+      school.id,
+      input.itemId,
+      {
+        contraAccountId: input.contraAccountId,
+        narration: input.narration,
+        costCentreId: input.costCentreId,
+      },
+      {
+        userId: ctx.userId,
+        email: ctx.email || "accountant@schoolmitra.internal",
+        role: ctx.role,
+      },
+    );
+    revalidatePath("/school/accounting/bank-reconciliation");
+    revalidatePath("/school/accounts/bank-reconciliation");
+    revalidatePath("/accountant/bank-reconciliation");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers");
+    safeRevalidateFinancePaths();
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to post BRS adjusting entry",
     };
   }
 }
