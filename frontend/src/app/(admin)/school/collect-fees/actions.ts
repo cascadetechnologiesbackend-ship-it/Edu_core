@@ -43,6 +43,7 @@ import {
 import { archiveReceiptPdfToS3 } from "@/workers/financeAutomation";
 import { invalidateFinanceOnPayment } from "@/lib/financeCache";
 import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
+import { recordChequeInstrument } from "@schoolmitra/backend/lib/chequeAndPettyCashService";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,6 +81,9 @@ export interface MultiInvoiceCollectionPayload {
   transactionReference?: string | null;
   remarks?: string | null;
   idempotencyKey?: string;
+  chequeDate?: string | null;
+  drawnOnBank?: string | null;
+  isPostDated?: boolean;
 }
 
 interface CachedLookup {
@@ -804,6 +808,9 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
     let bankAccountId: string | null = null;
     let transactionReference: string | null = null;
     let remarks: string | null = null;
+    let chequeDate: string | null = null;
+    let drawnOnBank: string | null = null;
+    let isPostDated = false;
 
     if (input instanceof FormData) {
       const payloadStr = input.get("payload") as string;
@@ -816,6 +823,9 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
         transactionReference = parsed.transactionReference || null;
         remarks = parsed.remarks || null;
         idempotencyKey = parsed.idempotencyKey || null;
+        chequeDate = parsed.chequeDate || null;
+        drawnOnBank = parsed.drawnOnBank || null;
+        isPostDated = Boolean(parsed.isPostDated);
       } else {
         const invoiceId = input.get("invoiceId") as string;
         const amountPaidStr = input.get("amountPaid") as string;
@@ -824,6 +834,9 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
         remarks = (input.get("remarks") as string) || null;
         bankAccountId = (input.get("bankAccountId") as string) || null;
         idempotencyKey = (input.get("idempotencyKey") as string) || null;
+        chequeDate = (input.get("chequeDate") as string) || null;
+        drawnOnBank = (input.get("drawnOnBank") as string) || null;
+        isPostDated = input.get("isPostDated") === "true";
 
         const amountPaid = parseFloat(amountPaidStr);
         if (invoiceId && !isNaN(amountPaid) && amountPaid > 0) {
@@ -838,6 +851,9 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
       transactionReference = input.transactionReference || null;
       remarks = input.remarks || null;
       idempotencyKey = input.idempotencyKey || null;
+      chequeDate = input.chequeDate || null;
+      drawnOnBank = input.drawnOnBank || null;
+      isPostDated = Boolean(input.isPostDated);
     }
 
     if (!items || items.length === 0) {
@@ -1207,7 +1223,7 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
           });
         }
 
-        await postSystemVoucher({
+        const postedVoucherRes = await postSystemVoucher({
           schoolId: school.id,
           voucherType: "RECEIPT",
           voucherDate: new Date(),
@@ -1217,10 +1233,35 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
           sourceType: "FEE_PAYMENT",
           sourceId: primaryPaymentId,
           bankAccountId: bankAccountId === "CASH" ? null : bankAccountId,
+          instrumentNumber: paymentMethod === "CHEQUE" ? transactionReference : null,
+          instrumentDate: paymentMethod === "CHEQUE" ? chequeDate : null,
           actorUserId: ctx.userId,
           lines: voucherLines,
           tx,
         });
+
+        if (paymentMethod === "CHEQUE") {
+          await recordChequeInstrument(
+            school.id,
+            {
+              direction: "INWARD_FEE",
+              chequeNumber: transactionReference || baseReceiptNumber,
+              chequeDate: chequeDate || new Date().toISOString().slice(0, 10),
+              isPostDated,
+              drawnOnBank: drawnOnBank || null,
+              amount: totalAmountPaid,
+              partyType: "STUDENT",
+              partyId: resolvedStudentId || null,
+              partyName: studentDisplayInfo.studentName,
+              studentFeeInvoiceIds: recordedInvoiceIds,
+              bankAccountId: bankAccountId === "CASH" ? null : bankAccountId,
+              voucherId: postedVoucherRes?.voucher?.id || null,
+              paymentId: primaryPaymentId,
+              createdById: ctx.userId,
+            },
+            tx,
+          );
+        }
       }
 
       if (resolvedStudentId) {
