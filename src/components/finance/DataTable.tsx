@@ -1,13 +1,23 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
   useReactTable,
   getCoreRowModel,
+  getSortedRowModel,
+  SortingState,
   flexRender,
   ColumnDef as TanStackColumnDef,
 } from "@tanstack/react-table";
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "./EmptyState";
 
@@ -59,6 +69,8 @@ export function DataTable<TData>({
   emptyState,
   className,
 }: DataTableProps<TData>) {
+  const [sorting, setSorting] = useState<SortingState>([]);
+
   const tanstackColumns = useMemo<TanStackColumnDef<TData, any>[]>(() => {
     return columns.map((col) => {
       const colDef: any = {
@@ -84,7 +96,10 @@ export function DataTable<TData>({
   const table = useReactTable({
     data,
     columns: tanstackColumns,
+    state: { sorting },
+    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     manualPagination: true,
     pageCount: Math.ceil(totalRows / pageSize),
   });
@@ -101,16 +116,34 @@ export function DataTable<TData>({
                 key={headerGroup.id}
                 className="border-b border-border/40 bg-muted/40"
               >
-                {headerGroup.headers.map((header) => (
-                  <th
-                    key={header.id}
-                    className="p-3.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider select-none whitespace-nowrap"
-                  >
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(header.column.columnDef.header, header.getContext())}
-                  </th>
-                ))}
+                {headerGroup.headers.map((header) => {
+                  const canSort = header.column.getCanSort();
+                  const sorted = header.column.getIsSorted();
+                  return (
+                    <th
+                      key={header.id}
+                      onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+                      className={cn(
+                        "p-3.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider select-none whitespace-nowrap",
+                        canSort && "cursor-pointer hover:text-foreground transition-colors",
+                      )}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(header.column.columnDef.header, header.getContext())}
+                        {canSort &&
+                          (sorted === "asc" ? (
+                            <ArrowUp className="w-3.5 h-3.5 text-primary" />
+                          ) : sorted === "desc" ? (
+                            <ArrowDown className="w-3.5 h-3.5 text-primary" />
+                          ) : (
+                            <ArrowUpDown className="w-3.5 h-3.5 opacity-40" />
+                          ))}
+                      </span>
+                    </th>
+                  );
+                })}
                 {actions && (
                   <th className="p-3.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider text-right whitespace-nowrap">
                     Actions

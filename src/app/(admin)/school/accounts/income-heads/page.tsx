@@ -1,10 +1,11 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { incomeHeads } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
+import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { ListOrdered, Plus, TrendingUp, CheckCircle2, XCircle } from "lucide-react";
 import { createIncomeHead, toggleIncomeHeadStatus } from "./actions";
@@ -13,15 +14,24 @@ export default async function IncomeHeadsPage() {
   const session = await auth();
   if (!session?.user?.schoolId) redirect("/login");
 
+  const access = assertRouteAccess(session.user.role, "/school/accounts/income-heads", {
+    id: session.user.id,
+    email: session.user.email ?? undefined,
+    schoolId: session.user.schoolId,
+  });
+  if (!access.allowed) redirect(access.redirectUrl || "/login");
+
   const schoolId = session.user.schoolId;
 
-  const heads = await db.query.incomeHeads.findMany({
-    where: eq(incomeHeads.schoolId, schoolId),
-    with: {
-      vouchers: true,
-    },
-    orderBy: [desc(incomeHeads.createdAt)],
-  });
+  const heads = await withTenant(schoolId, (tx) =>
+    tx.query.incomeHeads.findMany({
+      where: eq(incomeHeads.schoolId, schoolId),
+      with: {
+        vouchers: true,
+      },
+      orderBy: [desc(incomeHeads.createdAt)],
+    }),
+  );
 
   return (
     <div className="space-y-6">

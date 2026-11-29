@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import {
   createManualVoucher,
+  editDraftVoucher,
   approveManualVoucher,
+  clearPostDatedVoucher,
   rejectManualVoucher,
   cancelPostedVoucher,
 } from "@schoolmitra/backend/lib/voucherPostingService";
@@ -17,8 +19,11 @@ import {
 import { executeYearEndClosing } from "@schoolmitra/backend/lib/yearEndClosingService";
 import {
   createManualVoucherSchema,
+  updateDraftVoucherSchema,
   type CreateManualVoucherInput,
+  type UpdateDraftVoucherInput,
 } from "@schoolmitra/validators";
+import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
 
 export async function createManualVoucherAction(input: CreateManualVoucherInput) {
   try {
@@ -42,10 +47,17 @@ export async function createManualVoucherAction(input: CreateManualVoucherInput)
         amount: parsed.amount,
         tdsRate: parsed.tdsRate,
         bankAccountId: parsed.bankAccountId ?? null,
+        costCentreId: parsed.costCentreId ?? null,
+        billReference: parsed.billReference ?? null,
+        isPostDated: parsed.isPostDated,
+        pdcDate: parsed.pdcDate ?? null,
+        instrumentNumber: parsed.instrumentNumber ?? null,
+        instrumentDate: parsed.instrumentDate ?? null,
         submitForApproval: parsed.submitForApproval,
         attachments: parsed.attachments,
         lines: parsed.lines.map((l) => ({
           accountId: l.accountId,
+          costCentreId: l.costCentreId ?? parsed.costCentreId ?? null,
           debitAmount: l.debitAmount,
           creditAmount: l.creditAmount,
           taxRate: l.taxRate,
@@ -61,6 +73,9 @@ export async function createManualVoucherAction(input: CreateManualVoucherInput)
     );
     revalidatePath("/accountant/vouchers");
     revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/school/accounting/vouchers/approvals");
+    revalidatePath("/accountant/vouchers/approvals");
+    safeRevalidateFinancePaths();
     return {
       success: true as const,
       voucherNumber: res.voucher.voucherNumber,
@@ -74,7 +89,71 @@ export async function createManualVoucherAction(input: CreateManualVoucherInput)
   }
 }
 
-export async function approveVoucherAction(voucherId: string) {
+export async function editDraftVoucherAction(input: UpdateDraftVoucherInput) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const parsed = updateDraftVoucherSchema.parse(input);
+    const res = await editDraftVoucher(
+      school.id,
+      parsed.voucherId,
+      {
+        academicYearId: parsed.academicYearId ?? null,
+        voucherType: parsed.voucherType,
+        voucherDate: parsed.voucherDate,
+        narration: parsed.narration,
+        partyType: parsed.partyType ?? null,
+        partyId: parsed.partyId ?? null,
+        amount: parsed.amount,
+        tdsRate: parsed.tdsRate,
+        bankAccountId: parsed.bankAccountId ?? null,
+        costCentreId: parsed.costCentreId ?? null,
+        billReference: parsed.billReference ?? null,
+        isPostDated: parsed.isPostDated,
+        pdcDate: parsed.pdcDate ?? null,
+        instrumentNumber: parsed.instrumentNumber ?? null,
+        instrumentDate: parsed.instrumentDate ?? null,
+        submitForApproval: ctx.role === "ACCOUNTANT" ? true : parsed.submitForApproval,
+        attachments: parsed.attachments,
+        lines: parsed.lines.map((l) => ({
+          accountId: l.accountId,
+          costCentreId: l.costCentreId ?? parsed.costCentreId ?? null,
+          debitAmount: l.debitAmount,
+          creditAmount: l.creditAmount,
+          taxRate: l.taxRate,
+          taxAmount: l.taxAmount,
+          particulars: l.particulars ?? null,
+        })),
+      },
+      {
+        userId: ctx.userId,
+        email: ctx.email || "accountant@schoolmitra.internal",
+        role: ctx.role,
+      },
+    );
+    revalidatePath("/accountant/vouchers");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers/approvals");
+    revalidatePath("/school/accounting/vouchers/approvals");
+    safeRevalidateFinancePaths();
+    return {
+      success: true as const,
+      voucherNumber: res.voucher.voucherNumber,
+      status: res.voucher.status,
+    };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to update voucher",
+    };
+  }
+}
+
+export async function approveVoucherAction(voucherId: string, bankAccountId?: string | null) {
   try {
     const ctx = await requireAuth([
       "SUPER_ADMIN",
@@ -82,18 +161,56 @@ export async function approveVoucherAction(voucherId: string) {
       "PRINCIPAL",
     ] as const);
     const school = await requireSchool(ctx);
-    const posted = await approveManualVoucher(school.id, voucherId, {
-      userId: ctx.userId,
-      email: ctx.email || "admin@schoolmitra.internal",
-      role: ctx.role,
-    });
+    const posted = await approveManualVoucher(
+      school.id,
+      voucherId,
+      {
+        userId: ctx.userId,
+        email: ctx.email || "admin@schoolmitra.internal",
+        role: ctx.role,
+      },
+      bankAccountId,
+    );
+    revalidatePath("/accountant/vouchers");
+    revalidatePath("/school/accounting/vouchers");
     revalidatePath("/accountant/vouchers/approvals");
     revalidatePath("/school/accounting/vouchers/approvals");
+    safeRevalidateFinancePaths();
     return { success: true as const, voucherNumber: posted?.voucherNumber };
   } catch (err) {
     return {
       success: false as const,
       error: err instanceof Error ? err.message : "Failed to approve voucher",
+    };
+  }
+}
+
+export async function clearPostDatedVoucherAction(voucherId: string, clearingDate?: string) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "PRINCIPAL",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const posted = await clearPostDatedVoucher(
+      school.id,
+      voucherId,
+      {
+        userId: ctx.userId,
+        email: ctx.email || "admin@schoolmitra.internal",
+        role: ctx.role,
+      },
+      clearingDate,
+    );
+    revalidatePath("/accountant/vouchers");
+    revalidatePath("/school/accounting/vouchers");
+    safeRevalidateFinancePaths();
+    return { success: true as const, voucherNumber: posted?.voucherNumber };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to clear PDC voucher",
     };
   }
 }

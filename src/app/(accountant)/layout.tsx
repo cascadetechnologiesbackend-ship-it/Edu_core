@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { schools } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import type { UserRole } from "@/lib/roleConfig";
+import { FinancePaletteMount } from "@/components/finance/FinanceCommandPalette";
 
 export const metadata: Metadata = {
   title: {
@@ -81,6 +82,7 @@ export default async function AccountantLayout({
       >
         {children}
       </AdminShell>
+      <FinancePaletteMount userRole={effectiveRole} />
     </SessionProvider>
   );
 }

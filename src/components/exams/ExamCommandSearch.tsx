@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { Command } from "cmdk";
 import {
   FileSpreadsheet,
@@ -141,17 +141,29 @@ export function ExamCommandSearch({
   userRole = "SUPER_ADMIN",
 }: ExamCommandSearchProps) {
   const router = useRouter();
+  const pathname = usePathname() || "";
   const [search, setSearch] = useState("");
 
-  // Global keyboard shortcut handler: Cmd+K / Ctrl+K
+  // Avoid Cmd+K collision with Admin CommandPalette / Accountant FinanceCommandPalette:
+  // Global keyboard shortcut active on non-admin exam/teacher/student routes; header button works everywhere.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || e.key === "/") {
-        // Only trigger if not typing in an input or textarea
+      if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !open)) {
+        const isFinanceOrAdminWorkspace =
+          pathname.startsWith("/school/") ||
+          pathname.startsWith("/accountant") ||
+          pathname.startsWith("/fees") ||
+          pathname.startsWith("/dashboard") ||
+          pathname.startsWith("/students") ||
+          pathname.startsWith("/admissions") ||
+          pathname.startsWith("/hr") ||
+          pathname.startsWith("/settings");
+        if (isFinanceOrAdminWorkspace) return;
         const target = e.target as HTMLElement;
         if (
           target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable
         ) {
           return;
@@ -163,7 +175,7 @@ export function ExamCommandSearch({
 
     document.addEventListener("keydown", down);
     return () => document.removeEventListener("keydown", down);
-  }, [open, onOpenChange]);
+  }, [open, onOpenChange, pathname]);
 
   if (!open) return null;
 

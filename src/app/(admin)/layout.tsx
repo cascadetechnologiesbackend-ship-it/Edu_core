@@ -10,6 +10,7 @@ import { SessionProvider } from "next-auth/react";
 import { verifyImpersonationToken } from "@/lib/impersonation";
 import { FpsOverlay } from "@/components/dev/FpsOverlay";
 import { CommandPalette } from "@/components/ui/CommandPalette";
+import { FinancePaletteMount } from "@/components/finance/FinanceCommandPalette";
 
 export const metadata: Metadata = {
   title: {
@@ -143,6 +144,7 @@ export default async function AdminLayout({
         </AdminShell>
 
         <CommandPalette />
+        <FinancePaletteMount userRole={effectiveRole} />
         <FpsOverlay />
       </div>
     </SessionProvider>
