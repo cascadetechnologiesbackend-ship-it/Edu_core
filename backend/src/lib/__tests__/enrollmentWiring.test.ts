@@ -65,16 +65,18 @@ describe("S13 Layer 3: Enrollment Backfill & Marks Entry Matrix Wiring Drill", (
       .returning();
     schoolId = school!.id;
 
-    const [ay] = await db
-      .insert(academicYears)
-      .values({
-        schoolId,
-        label: `2026-2027 EW ${runId}`,
-        startDate: new Date("2026-04-01"),
-        endDate: new Date("2027-03-31"),
-        isActive: true,
-      })
-      .returning();
+    const [ay] = await withTenant(schoolId, (tx) =>
+      tx
+        .insert(academicYears)
+        .values({
+          schoolId,
+          label: `2026-2027 EW ${runId}`,
+          startDate: new Date("2026-04-01"),
+          endDate: new Date("2027-03-31"),
+          isActive: true,
+        })
+        .returning(),
+    );
     academicYearId = ay!.id;
 
     await withTenant(schoolId, async (tx) => {

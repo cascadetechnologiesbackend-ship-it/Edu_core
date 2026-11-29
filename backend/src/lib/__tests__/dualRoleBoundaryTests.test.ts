@@ -321,10 +321,17 @@ describe("S16 Layer L8: Six Dual-Role Boundary Tests & Guard Matrix", () => {
       __dirname,
       "../../../../frontend/src/app/(admin)/academics/actions/teacher-assignment.actions.ts"
     );
+    const corePath = path.resolve(
+      __dirname,
+      "../../../../frontend/src/app/(admin)/academics/actions/teacher-assignment.core.ts"
+    );
     expect(fs.existsSync(actionsPath)).toBe(true);
-    const content = fs.readFileSync(actionsPath, "utf-8");
+    expect(fs.existsSync(corePath)).toBe(true);
+    const actionsContent = fs.readFileSync(actionsPath, "utf-8");
+    const coreContent = fs.readFileSync(corePath, "utf-8");
 
+    expect(actionsContent).toContain("upsertClassTeacherAssignmentCore");
     // Verifies transactional mirror write into sections.classTeacherId
-    expect(content).toContain("classTeacherId: params.teacherId");
+    expect(coreContent).toContain("classTeacherId: params.teacherId");
   });
 });

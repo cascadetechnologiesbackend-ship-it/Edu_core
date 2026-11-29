@@ -624,6 +624,13 @@
       "when": 1795880000000,
       "tag": "0088_rls_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1795890000000,
+      "tag": "0089_rls_platform_read_and_app_role",
+      "breakpoints": true
     }
   ]
 }

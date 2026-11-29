@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   validateSchoolScopedKey,
   getPresignedUploadUrl,
@@ -54,15 +54,17 @@ describe("GAP-006: S3 Tenant Isolation & Path Traversal Guards", () => {
     });
 
     it("returns local fallback URL when AWS credentials are unset", async () => {
-      const originalKeyId = process.env.AWS_ACCESS_KEY_ID;
+      vi.stubEnv("AWS_ACCESS_KEY_ID", "");
+      vi.stubEnv("S3_ACCESS_KEY_ID", "");
+      vi.stubEnv("AWS_SECRET_ACCESS_KEY", "");
+      vi.stubEnv("S3_SECRET_ACCESS_KEY", "");
       try {
-        delete process.env.AWS_ACCESS_KEY_ID;
         const validKey = `${schoolId}/uploads/file.png`;
         const url = await getPresignedUploadUrl(validKey, "image/png");
         expect(url).toContain("/api/upload?key=");
         expect(url).toContain(encodeURIComponent(validKey));
       } finally {
-        if (originalKeyId) process.env.AWS_ACCESS_KEY_ID = originalKeyId;
+        vi.unstubAllEnvs();
       }
     });
   });
@@ -80,9 +82,11 @@ describe("GAP-006: S3 Tenant Isolation & Path Traversal Guards", () => {
     });
 
     it("simulates successful archival and returns local download URL when AWS is unconfigured", async () => {
-      const originalKeyId = process.env.AWS_ACCESS_KEY_ID;
+      vi.stubEnv("AWS_ACCESS_KEY_ID", "");
+      vi.stubEnv("S3_ACCESS_KEY_ID", "");
+      vi.stubEnv("AWS_SECRET_ACCESS_KEY", "");
+      vi.stubEnv("S3_SECRET_ACCESS_KEY", "");
       try {
-        delete process.env.AWS_ACCESS_KEY_ID;
         const receiptKey = `${schoolId}/receipts/RCP-2026-0001.pdf`;
         const uploadResult = await uploadBufferToS3(receiptKey, Buffer.from("PDF content"));
         expect(uploadResult.success).toBe(true);
@@ -92,7 +96,7 @@ describe("GAP-006: S3 Tenant Isolation & Path Traversal Guards", () => {
         expect(downloadUrl).toContain("/api/receipt/download?key=");
         expect(downloadUrl).toContain(encodeURIComponent(receiptKey));
       } finally {
-        if (originalKeyId) process.env.AWS_ACCESS_KEY_ID = originalKeyId;
+        vi.unstubAllEnvs();
       }
     });
   });

@@ -39,7 +39,7 @@ export class TeacherScopeError extends BaseTeacherScopeError {
   }
 }
 
-export const ADMIN_BYPASS_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN"] as const;
+export const ADMIN_BYPASS_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const;
 export const OVERSIGHT_READ_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const;
 
 export function isAdminRole(role?: string): boolean {

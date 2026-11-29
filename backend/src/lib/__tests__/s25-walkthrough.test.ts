@@ -186,7 +186,9 @@ describe("S25 Layer L7: End-to-End Walkthrough Verification (The Honesty Loop)",
         set: vi.fn().mockImplementation((patch: any) => ({
           where: vi.fn().mockImplementation(() => {
             updatedRows.push(patch);
-            return Promise.resolve();
+            const res: any = Promise.resolve();
+            res.returning = vi.fn().mockResolvedValue(deferredLogs);
+            return res;
           }),
         })),
       })),
@@ -212,9 +214,10 @@ describe("S25 Layer L7: End-to-End Walkthrough Verification (The Honesty Loop)",
     expect(vi.mocked(webPushDispatcher.dispatchWebPush).mock.calls[1]![2].title).toBe("Diya Admit Card");
 
     expect(res.flushedCount).toBe(2);
-    expect(updatedRows.length).toBe(2);
-    expect(updatedRows[0]!.status).toBe("DELIVERED");
-    expect(updatedRows[1]!.status).toBe("DELIVERED");
+    const deliveredRows = updatedRows.filter((r) => r.status === "DELIVERED");
+    expect(deliveredRows.length).toBe(2);
+    expect(deliveredRows[0]!.status).toBe("DELIVERED");
+    expect(deliveredRows[1]!.status).toBe("DELIVERED");
   });
 
   it("Act 4: SMS Queue drain decrypts phone, delivers via gateway, records gateway messageId, enforces 500 cap", async () => {
@@ -256,7 +259,9 @@ describe("S25 Layer L7: End-to-End Walkthrough Verification (The Honesty Loop)",
         set: vi.fn().mockImplementation((patch: any) => ({
           where: vi.fn().mockImplementation(() => {
             updatedRows.push(patch);
-            return Promise.resolve();
+            const res: any = Promise.resolve();
+            res.returning = vi.fn().mockResolvedValue(queuedLogs);
+            return res;
           }),
         })),
       })),
@@ -272,9 +277,10 @@ describe("S25 Layer L7: End-to-End Walkthrough Verification (The Honesty Loop)",
       expect.any(Object),
     );
     expect(res.sentCount).toBe(1);
-    expect(updatedRows.length).toBe(1);
-    expect(updatedRows[0]!.status).toBe("SENT");
-    expect(updatedRows[0]!.gatewayMessageId).toBe("gw-sms-998877");
+    const sentRows = updatedRows.filter((r) => r.status === "SENT");
+    expect(sentRows.length).toBe(1);
+    expect(sentRows[0]!.status).toBe("SENT");
+    expect(sentRows[0]!.gatewayMessageId).toBe("gw-sms-998877");
   });
 
   it("Act 5: Fail-closed truth under unconfigured production environment across all 3 channels", async () => {

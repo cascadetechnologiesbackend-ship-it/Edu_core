@@ -270,17 +270,17 @@ export async function drainPendingDomainEvents(options?: {
 
 // ─── BullMQ Queue & Worker Composition ───────────────────────────────────────
 
-const hasRedis = Boolean(
+const shouldStartQueue = Boolean(
   getRedisUrl() || process.env.VALKEY_HOST || process.env.REDIS_HOST,
-);
+) && !process.env.VITEST && process.env.NODE_ENV !== "test";
 
-export const domainEventQueue = hasRedis
-  ? new Queue<DomainEventJobPayload>("domain-events-outbox", {
+export const domainEventQueue = shouldStartQueue
+  ? (new Queue<DomainEventJobPayload>("domain-events-outbox", {
       connection: getBullMQRedisConnection(),
-    })
+    })).on("error", () => {})
   : null;
 
-export const domainEventWorker = hasRedis
+export const domainEventWorker = shouldStartQueue
   ? new Worker<DomainEventJobPayload>(
       "domain-events-outbox",
       async (job: Job<DomainEventJobPayload>) => {

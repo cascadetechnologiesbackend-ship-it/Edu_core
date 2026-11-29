@@ -77,7 +77,9 @@ describe("S25 Layer L4: Quiet-Hours Flush Truth & Payload Integrity", () => {
         where: vi.fn((cond: any) => {
           // Track update
           updatedRows.set(JSON.stringify(vals), cond);
-          return Promise.resolve({ rowCount: 1 });
+          const res: any = Promise.resolve({ rowCount: 1 });
+          res.returning = vi.fn().mockResolvedValue(deferredLogs);
+          return res;
         }),
       })),
     }));

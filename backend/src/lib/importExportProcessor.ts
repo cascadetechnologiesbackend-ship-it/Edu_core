@@ -1509,52 +1509,26 @@ async function handleImport(payload: ImportExportJobPayload): Promise<{
                   throw new Error("className and sectionName are required to enroll new student.");
                 }
 
-                const [inserted] = await sp
-                  .insert(students)
-                  .values({
-                    schoolId,
-                    academicYearId: activeAy.id,
+                const { createImportedStudent } = await import("./studentLifecycleEngine");
+                await createImportedStudent(
+                  schoolId,
+                  {
+                    classId: matchedClassId || undefined,
+                    sectionId: matchedSectionId || undefined,
                     admissionNumber,
-                    firstNameEncrypted,
-                    lastNameEncrypted,
-                    firstNameSearchHash,
-                    lastNameSearchHash,
-                    dateOfBirth: dob,
+                    firstName,
+                    lastName: lastName || null,
+                    dob,
                     gender: genderRaw as any,
                     category: categoryRaw as any,
-                    currentClassId: matchedClassId,
-                    currentSectionId: matchedSectionId,
-                    admissionDate: new Date(),
-                    isActive: true,
-                  })
-                  .returning({ id: students.id });
-
-                if (inserted?.id) {
-                  await sp.insert(studentClassHistory).values({
-                    schoolId,
-                    studentId: inserted.id,
+                    parentName: parentName || null,
+                    parentPhone: parentPhone || null,
+                    parentEmail: parentEmail || null,
                     academicYearId: activeAy.id,
-                    classId: matchedClassId,
-                    sectionId: matchedSectionId,
-                  });
-
-                  if (parentName) {
-                    const cleanPhone = parentPhone.replace(/\D/g, "").slice(-10);
-                    await sp.insert(studentFamilyMembers).values({
-                      schoolId,
-                      studentId: inserted.id,
-                      relation: "FATHER",
-                      nameEncrypted: encryptData(parentName),
-                      mobileEncrypted: cleanPhone ? encryptData(cleanPhone) : null,
-                      emailEncrypted: parentEmail ? encryptData(parentEmail) : null,
-                      mobileSearchHash: cleanPhone ? computeSearchHash(cleanPhone) : null,
-                      emailSearchHash: parentEmail ? computeSearchHash(parentEmail) : null,
-                      isPrimaryContact: true,
-                      isEmergencyContact: true,
-                      hasConsentAuthority: true,
-                    });
-                  }
-                }
+                    performedByUserId: userId,
+                  },
+                  sp,
+                );
               }
               break;
             }

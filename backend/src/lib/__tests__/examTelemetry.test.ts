@@ -23,8 +23,12 @@ describe("S10 Layer 4: Examination UX Telemetry & Retention Drill", () => {
     await seedIsolationSchools();
 
     // Clean prior telemetry events for clean test state
-    await db.delete(usageEvents).where(eq(usageEvents.schoolId, testSchoolAId));
-    await db.delete(usageEvents).where(eq(usageEvents.schoolId, testSchoolBId));
+    await withTenant(testSchoolAId, (tx) =>
+      tx.delete(usageEvents).where(eq(usageEvents.schoolId, testSchoolAId)),
+    );
+    await withTenant(testSchoolBId, (tx) =>
+      tx.delete(usageEvents).where(eq(usageEvents.schoolId, testSchoolBId)),
+    );
   });
 
   describe("4.1: Telemetry Registry Validation & Zero-PII Enforcement", () => {
@@ -125,21 +129,25 @@ describe("S10 Layer 4: Examination UX Telemetry & Retention Drill", () => {
         },
       ];
 
-      await db.insert(usageEvents).values(eventsToInsert);
+      await withTenant(testSchoolAId, (tx) => tx.insert(usageEvents).values(eventsToInsert));
 
       // Verify insertion for School A
-      const recorded = await db.query.usageEvents.findMany({
-        where: eq(usageEvents.schoolId, testSchoolAId),
-      });
+      const recorded = await withTenant(testSchoolAId, (tx) =>
+        tx.query.usageEvents.findMany({
+          where: eq(usageEvents.schoolId, testSchoolAId),
+        }),
+      );
 
       expect(recorded.length).toBe(3);
     });
 
     it("strictly isolates telemetry between tenant boundaries (School B sees 0 School A events)", async () => {
       // Query School B usage events
-      const schoolBEvents = await db.query.usageEvents.findMany({
-        where: eq(usageEvents.schoolId, testSchoolBId),
-      });
+      const schoolBEvents = await withTenant(testSchoolBId, (tx) =>
+        tx.query.usageEvents.findMany({
+          where: eq(usageEvents.schoolId, testSchoolBId),
+        }),
+      );
 
       expect(schoolBEvents.length).toBe(0);
     });
@@ -193,11 +201,13 @@ describe("S10 Layer 4: Examination UX Telemetry & Retention Drill", () => {
         }
       }
 
-      await db.insert(usageEvents).values(rows);
+      await withTenant(testSchoolAId, (tx) => tx.insert(usageEvents).values(rows));
 
-      const totalRecorded = await db.query.usageEvents.findMany({
-        where: eq(usageEvents.schoolId, testSchoolAId),
-      });
+      const totalRecorded = await withTenant(testSchoolAId, (tx) =>
+        tx.query.usageEvents.findMany({
+          where: eq(usageEvents.schoolId, testSchoolAId),
+        }),
+      );
 
       expect(totalRecorded.length).toBeGreaterThan(400);
       console.log(`[TelemetryDrill] Seeded ${totalRecorded.length} representative telemetry events across all exam screens.`);
@@ -234,28 +244,30 @@ describe("S10 Layer 4: Examination UX Telemetry & Retention Drill", () => {
         })),
       ];
 
-      await db.insert(usageEvents).values(testEvents);
+      await withTenant(testSchoolAId, async (tx) => {
+        await tx.insert(usageEvents).values(testEvents);
 
-      // Execute retention purge with 90-day window
-      const purged = await purgeExpiredUsageEvents(testSchoolAId, db as any, 90);
-      expect(purged).toBe(10);
+        // Execute retention purge with 90-day window
+        const purged = await purgeExpiredUsageEvents(testSchoolAId, tx as any, 90);
+        expect(purged).toBe(10);
 
-      // Verify that expired rows were purged and fresh rows remain
-      const remainingExpired = await db.query.usageEvents.findMany({
-        where: and(
-          eq(usageEvents.schoolId, testSchoolAId),
-          eq(usageEvents.elementLabel, "Expired Event"),
-        ),
+        // Verify that expired rows were purged and fresh rows remain
+        const remainingExpired = await tx.query.usageEvents.findMany({
+          where: and(
+            eq(usageEvents.schoolId, testSchoolAId),
+            eq(usageEvents.elementLabel, "Expired Event"),
+          ),
+        });
+        expect(remainingExpired.length).toBe(0);
+
+        const remainingFresh = await tx.query.usageEvents.findMany({
+          where: and(
+            eq(usageEvents.schoolId, testSchoolAId),
+            eq(usageEvents.elementLabel, "Fresh Event"),
+          ),
+        });
+        expect(remainingFresh.length).toBe(5);
       });
-      expect(remainingExpired.length).toBe(0);
-
-      const remainingFresh = await db.query.usageEvents.findMany({
-        where: and(
-          eq(usageEvents.schoolId, testSchoolAId),
-          eq(usageEvents.elementLabel, "Fresh Event"),
-        ),
-      });
-      expect(remainingFresh.length).toBe(5);
     });
   });
 });

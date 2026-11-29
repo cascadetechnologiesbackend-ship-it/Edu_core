@@ -7,8 +7,12 @@
  *
  * HARD ABORT in production — never weaken prod security.
  */
-import pg from "pg";
+import { createRequire } from "module";
 import { readFileSync } from "fs";
+
+const require = createRequire(new URL("../database/package.json", import.meta.url));
+require("dotenv").config();
+const pg = require("pg");
 
 const env = process.env.NODE_ENV ?? "development";
 if (env === "production") {

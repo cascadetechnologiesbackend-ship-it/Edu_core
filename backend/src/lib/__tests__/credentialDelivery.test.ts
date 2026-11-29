@@ -145,25 +145,29 @@ describe("S13 Layer 5: Credential and Notification Decoupling", () => {
     expect(delivery.failureReason).toBeUndefined();
 
     // 3. Verify Decoupled SMS Queue Record
-    const queuedSms = await db.query.smsLogs.findFirst({
-      where: and(
-        eq(smsLogs.schoolId, schoolId),
-        eq(smsLogs.recipientUserId, result.parentUserId!),
-        eq(smsLogs.templateId, "PARENT_WELCOME_CLAIM"),
-      ),
-    });
+    const queuedSms = await withTenant(schoolId, (tx) =>
+      tx.query.smsLogs.findFirst({
+        where: and(
+          eq(smsLogs.schoolId, schoolId),
+          eq(smsLogs.recipientUserId, result.parentUserId!),
+          eq(smsLogs.templateId, "PARENT_WELCOME_CLAIM"),
+        ),
+      }),
+    );
     expect(queuedSms).toBeDefined();
     expect(queuedSms!.status).toBe("QUEUED");
     expect(queuedSms!.messageType).toBe("NOTICE");
 
     // 4. Verify In-App Welcome Notice in notices table
-    const welcomeNotice = await db.query.notices.findFirst({
-      where: and(
-        eq(notices.schoolId, schoolId),
-        eq(notices.audienceType, "PARENTS"),
-      ),
-      orderBy: (n, { desc }) => [desc(n.createdAt)],
-    });
+    const welcomeNotice = await withTenant(schoolId, (tx) =>
+      tx.query.notices.findFirst({
+        where: and(
+          eq(notices.schoolId, schoolId),
+          eq(notices.audienceType, "PARENTS"),
+        ),
+        orderBy: (n, { desc }) => [desc(n.createdAt)],
+      }),
+    );
     expect(welcomeNotice).toBeDefined();
     expect(welcomeNotice!.title).toContain(`Student ${result.admissionNumber} Enrolled`);
     expect(welcomeNotice!.isPublished).toBe(true);
@@ -173,15 +177,17 @@ describe("S13 Layer 5: Credential and Notification Decoupling", () => {
     expect(welcomeNotice!.content).not.toContain("password");
 
     // 5. Verify First-Party Telemetry in usage_events table
-    const usageEvt = await db.query.usageEvents.findFirst({
-      where: and(
-        eq(usageEvents.schoolId, schoolId),
-        eq(usageEvents.screen, "/admissions"),
-        eq(usageEvents.elementId, "btn_enroll_applicant"),
-        eq(usageEvents.userId, ISOLATION_IDS.schoolA.adminUserId),
-      ),
-      orderBy: (u, { desc }) => [desc(u.createdAt)],
-    });
+    const usageEvt = await withTenant(schoolId, (tx) =>
+      tx.query.usageEvents.findFirst({
+        where: and(
+          eq(usageEvents.schoolId, schoolId),
+          eq(usageEvents.screen, "/admissions"),
+          eq(usageEvents.elementId, "btn_enroll_applicant"),
+          eq(usageEvents.userId, ISOLATION_IDS.schoolA.adminUserId),
+        ),
+        orderBy: (u, { desc }) => [desc(u.createdAt)],
+      }),
+    );
     expect(usageEvt).toBeDefined();
     expect(usageEvt!.action).toBe("submit");
     expect(usageEvt!.role).toBe("SCHOOL_ADMIN");
@@ -254,14 +260,16 @@ describe("S13 Layer 5: Credential and Notification Decoupling", () => {
     expect(delivery.cacheInvalidated).toBe(true);
 
     // Verify FAILED row exists in sms_logs with failure_reason
-    const failedSms = await db.query.smsLogs.findFirst({
-      where: and(
-        eq(smsLogs.schoolId, schoolId),
-        eq(smsLogs.recipientUserId, result.parentUserId!),
-        eq(smsLogs.templateId, "PARENT_WELCOME_CLAIM"),
-        eq(smsLogs.status, "FAILED"),
-      ),
-    });
+    const failedSms = await withTenant(schoolId, (tx) =>
+      tx.query.smsLogs.findFirst({
+        where: and(
+          eq(smsLogs.schoolId, schoolId),
+          eq(smsLogs.recipientUserId, result.parentUserId!),
+          eq(smsLogs.templateId, "PARENT_WELCOME_CLAIM"),
+          eq(smsLogs.status, "FAILED"),
+        ),
+      }),
+    );
     expect(failedSms).toBeDefined();
     expect(failedSms!.failureReason).toContain("Simulated SMS Gateway Outage");
   });

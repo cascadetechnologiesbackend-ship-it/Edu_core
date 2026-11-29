@@ -105,6 +105,12 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
           ],
           summary: { grandTotalMarks: 258, totalMaxMarks: 300, percentage: 86.0, overallGrade: "A2", cgpa: 9.0, result: "PASSED", classRank: 1 },
         };
+        await tx.delete(resultSnapshots).where(
+          and(
+            eq(resultSnapshots.setupId, TEST_SETUP_ID),
+            eq(resultSnapshots.studentId, schoolA.studentId),
+          ),
+        );
         await tx.insert(resultSnapshots).values({
           id: "eeeeeee6-6666-4eee-8eee-666666666666",
           schoolId: schoolA.id,
@@ -116,7 +122,10 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
           frozenById: schoolA.adminUserId,
           isCurrent: true,
           publishedAt: new Date(),
-        }).onConflictDoNothing();
+        }).onConflictDoUpdate({
+          target: [resultSnapshots.setupId, resultSnapshots.studentId, resultSnapshots.version],
+          set: { isCurrent: true },
+        });
 
         await tx.insert(reportCardJobs).values({
           id: "eeeeeee7-7777-4eee-8eee-777777777777",

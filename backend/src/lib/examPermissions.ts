@@ -169,39 +169,39 @@ export async function assertTeacherTeaches(params: {
     const { db } = await import("@/db");
     const { classSubjects, sectionSubjectTeachers } = await import("@/db/schema");
     const { eq, and } = await import("drizzle-orm");
+    const { withTenant } = await import("./tenant");
 
-    // 1. Find target classSubject mapping
-    const targetClassSubject = await db.query.classSubjects.findFirst({
-      where: and(
-        eq(classSubjects.schoolId, schoolId),
-        eq(classSubjects.classId, classId),
-        eq(classSubjects.subjectId, subjectId),
-      ),
-    });
-    if (!targetClassSubject) return false;
-
-    // 2. Check section override if sectionId is specified
-    if (sectionId) {
-      const activeSectionOverride = await db.query.sectionSubjectTeachers.findFirst({
+    return await withTenant(schoolId, async (tx) => {
+      // 1. Find target classSubject mapping
+      const targetClassSubject = await tx.query.classSubjects.findFirst({
         where: and(
-          eq(sectionSubjectTeachers.schoolId, schoolId),
-          eq(sectionSubjectTeachers.classSubjectId, targetClassSubject.id),
-          eq(sectionSubjectTeachers.sectionId, sectionId),
-          eq(sectionSubjectTeachers.isActive, true),
+          eq(classSubjects.schoolId, schoolId),
+          eq(classSubjects.classId, classId),
+          eq(classSubjects.subjectId, subjectId),
         ),
       });
+      if (!targetClassSubject) return false;
 
-      if (activeSectionOverride) {
-        // Section override strictly governs this section
-        return activeSectionOverride.teacherId === teacherId;
+      // 2. Check section override if sectionId is specified
+      if (sectionId) {
+        const activeSectionOverride = await tx.query.sectionSubjectTeachers.findFirst({
+          where: and(
+            eq(sectionSubjectTeachers.schoolId, schoolId),
+            eq(sectionSubjectTeachers.classSubjectId, targetClassSubject.id),
+            eq(sectionSubjectTeachers.sectionId, sectionId),
+            eq(sectionSubjectTeachers.isActive, true),
+          ),
+        });
+
+        if (activeSectionOverride) {
+          // Section override strictly governs this section
+          return activeSectionOverride.teacherId === teacherId;
+        }
       }
-    }
 
-    // 3. Fall back to class-wide lead teacher assignment
-    return targetClassSubject.assignedTeacherId === teacherId;
-
-    // Fail closed: Unrelated assignments in the school do NOT grant access
-    return false;
+      // 3. Fall back to class-wide lead teacher assignment
+      return targetClassSubject.assignedTeacherId === teacherId;
+    });
   } catch (err) {
     console.error("[assertTeacherTeaches] Error checking teacher assignment:", err);
     return false;

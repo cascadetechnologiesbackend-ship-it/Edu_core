@@ -219,7 +219,10 @@ export async function cleanDemoTenant(schoolId?: string): Promise<void> {
   });
 
   // 3. Delete School Record itself
-  await db.delete(schools).where(eq(schools.id, targetSchoolId));
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL statement_timeout = 60000;`);
+    await tx.delete(schools).where(eq(schools.id, targetSchoolId));
+  });
 }
 
 const INDIAN_FIRST_NAMES_BOYS = [

@@ -9,7 +9,7 @@ import {
 } from "@/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import type { ExamAuthContext } from "./examPermissions";
-import { withPlatformContext } from "./tenant";
+import { withPlatformContext, withTenant } from "./tenant";
 
 export type TenantDenialError = "TENANT_ACCESS_DENIED" | "RESOURCE_NOT_FOUND";
 
@@ -48,21 +48,23 @@ export async function logExamIsolationViolation(params: {
     const userId = safeUuid(params.userId);
     const schoolId = safeUuid(params.schoolId);
 
-    await db.insert(auditLogs).values({
-      userId,
-      userEmail: params.userEmail || "anonymous@security.internal",
-      userRole: params.userRole || "UNKNOWN",
-      schoolId,
-      action: params.action || "WRITE",
-      tableName: params.tableName,
-      recordId: params.recordId ?? null,
-      purposeId: params.purposeId || "cross_tenant_violation",
-      ipAddress: "0.0.0.0",
-      userAgent: "ExamIsolationGuard",
-      metadata: {
-        timestamp: new Date().toISOString(),
-        ...(params.metadata || {}),
-      },
+    await withTenant(schoolId, async (tx) => {
+      await tx.insert(auditLogs).values({
+        userId,
+        userEmail: params.userEmail || "anonymous@security.internal",
+        userRole: params.userRole || "UNKNOWN",
+        schoolId,
+        action: params.action || "WRITE",
+        tableName: params.tableName,
+        recordId: params.recordId ?? null,
+        purposeId: params.purposeId || "cross_tenant_violation",
+        ipAddress: "0.0.0.0",
+        userAgent: "ExamIsolationGuard",
+        metadata: {
+          timestamp: new Date().toISOString(),
+          ...(params.metadata || {}),
+        },
+      });
     });
   } catch (err) {
     console.error("[logExamIsolationViolation] Failed to insert audit log row:", err);
@@ -79,22 +81,26 @@ export async function verifyExamOwnership(
   ctx?: ExamAuthContext | null,
   actionName = "mutateExam",
 ): Promise<TenantVerificationResult<typeof exams.$inferSelect>> {
-  const ownExam = await db.query.exams.findFirst({
-    where: and(
-      eq(exams.id, examId),
-      eq(exams.schoolId, schoolId),
-      isNull(exams.deletedAt),
-    ),
-  });
+  const ownExam = await withTenant(schoolId, async (tx) =>
+    tx.query.exams.findFirst({
+      where: and(
+        eq(exams.id, examId),
+        eq(exams.schoolId, schoolId),
+        isNull(exams.deletedAt),
+      ),
+    })
+  );
 
   if (ownExam) {
     return { success: true, data: ownExam };
   }
 
   // Cross-tenant check
-  const anyExam = await db.query.exams.findFirst({
-    where: and(eq(exams.id, examId), isNull(exams.deletedAt)),
-  });
+  const anyExam = await withPlatformContext(async (tx) =>
+    tx.query.exams.findFirst({
+      where: and(eq(exams.id, examId), isNull(exams.deletedAt)),
+    })
+  );
 
   if (anyExam && anyExam.schoolId !== schoolId) {
     await logExamIsolationViolation({
@@ -137,20 +143,24 @@ export async function verifySetupOwnership(
   ctx?: ExamAuthContext | null,
   actionName = "mutateSetup",
 ): Promise<TenantVerificationResult<typeof reportCardSetups.$inferSelect>> {
-  const ownSetup = await db.query.reportCardSetups.findFirst({
-    where: and(
-      eq(reportCardSetups.id, setupId),
-      eq(reportCardSetups.schoolId, schoolId),
-    ),
-  });
+  const ownSetup = await withTenant(schoolId, async (tx) =>
+    tx.query.reportCardSetups.findFirst({
+      where: and(
+        eq(reportCardSetups.id, setupId),
+        eq(reportCardSetups.schoolId, schoolId),
+      ),
+    })
+  );
 
   if (ownSetup) {
     return { success: true, data: ownSetup };
   }
 
-  const anySetup = await db.query.reportCardSetups.findFirst({
-    where: eq(reportCardSetups.id, setupId),
-  });
+  const anySetup = await withPlatformContext(async (tx) =>
+    tx.query.reportCardSetups.findFirst({
+      where: eq(reportCardSetups.id, setupId),
+    })
+  );
 
   if (anySetup && anySetup.schoolId !== schoolId) {
     await logExamIsolationViolation({
@@ -193,9 +203,11 @@ export async function verifyClassOwnership(
   ctx?: ExamAuthContext | null,
   actionName = "mutateClassScope",
 ): Promise<TenantVerificationResult<typeof classes.$inferSelect>> {
-  const ownClass = await db.query.classes.findFirst({
-    where: and(eq(classes.id, classId), eq(classes.schoolId, schoolId)),
-  });
+  const ownClass = await withTenant(schoolId, async (tx) =>
+    tx.query.classes.findFirst({
+      where: and(eq(classes.id, classId), eq(classes.schoolId, schoolId)),
+    })
+  );
 
   if (ownClass) {
     return { success: true, data: ownClass };
@@ -248,9 +260,11 @@ export async function verifyStudentOwnership(
   ctx?: ExamAuthContext | null,
   actionName = "mutateStudentExam",
 ): Promise<TenantVerificationResult<typeof students.$inferSelect>> {
-  const ownStudent = await db.query.students.findFirst({
-    where: and(eq(students.id, studentId), eq(students.schoolId, schoolId)),
-  });
+  const ownStudent = await withTenant(schoolId, async (tx) =>
+    tx.query.students.findFirst({
+      where: and(eq(students.id, studentId), eq(students.schoolId, schoolId)),
+    })
+  );
 
   if (ownStudent) {
     return { success: true, data: ownStudent };
@@ -303,20 +317,24 @@ export async function verifyScheduleOwnership(
   ctx?: ExamAuthContext | null,
   actionName = "mutateSchedule",
 ): Promise<TenantVerificationResult<typeof examSchedules.$inferSelect>> {
-  const ownSchedule = await db.query.examSchedules.findFirst({
-    where: and(
-      eq(examSchedules.id, scheduleId),
-      eq(examSchedules.schoolId, schoolId),
-    ),
-  });
+  const ownSchedule = await withTenant(schoolId, async (tx) =>
+    tx.query.examSchedules.findFirst({
+      where: and(
+        eq(examSchedules.id, scheduleId),
+        eq(examSchedules.schoolId, schoolId),
+      ),
+    })
+  );
 
   if (ownSchedule) {
     return { success: true, data: ownSchedule };
   }
 
-  const anySchedule = await db.query.examSchedules.findFirst({
-    where: eq(examSchedules.id, scheduleId),
-  });
+  const anySchedule = await withPlatformContext(async (tx) =>
+    tx.query.examSchedules.findFirst({
+      where: eq(examSchedules.id, scheduleId),
+    })
+  );
 
   if (anySchedule && anySchedule.schoolId !== schoolId) {
     await logExamIsolationViolation({

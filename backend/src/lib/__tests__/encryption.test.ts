@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import crypto from "crypto";
 import {
   encryptData,
@@ -106,10 +106,15 @@ describe("AES-256-GCM Authenticated Encryption", () => {
     });
 
     it("falls back to default key in development or test with warning", () => {
-      const fallback = resolveKey(undefined, "test");
-      expect(fallback).toBe(
-        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      );
+      vi.stubEnv("ENCRYPTION_KEY", "");
+      try {
+        const fallback = resolveKey(undefined, "test");
+        expect(fallback).toBe(
+          "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 });
