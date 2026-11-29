@@ -145,7 +145,7 @@ export default async function AccountsDashboardPage() {
             SELECT 
               (SELECT COALESCE(SUM(CAST(amount AS numeric)), 0) FROM income_vouchers WHERE school_id = ${schoolId}) AS total_incomes,
               (SELECT COALESCE(SUM(CAST(amount AS numeric)), 0) FROM expense_vouchers WHERE school_id = ${schoolId} AND status = 'APPROVED') AS total_approved_expenses,
-              (SELECT COALESCE(SUM(CAST(amount_paid AS numeric)), 0) FROM fee_payments WHERE school_id = ${schoolId}) AS total_fees
+              (SELECT COALESCE(SUM(CAST(amount_paid AS numeric)), 0) FROM fee_payments WHERE school_id = ${schoolId} AND is_cancelled = false AND status != 'REVERSED') AS total_fees
           `),
           db.query.expenseVouchers.findMany({
             where: and(

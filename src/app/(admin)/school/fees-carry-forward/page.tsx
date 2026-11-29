@@ -1,16 +1,21 @@
 export const dynamic = "force-dynamic";
 
-import { db, withTenant } from "@/db";
+import { withTenant } from "@/db";
 import { academicYears, feeInvoices, feeCarryForwards, classes, sections } from "@/db/schema";
-import { eq, and, gt, desc } from "drizzle-orm";
+import { eq, and, gt, desc, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 import { CarryForwardClient } from "./CarryForwardClient";
 import { decryptData } from "@/lib/encryption";
+import { getCarriedFromYearIdsByStudent } from "@schoolmitra/backend/lib/feeCarryForwardService";
 
-export default async function FeesCarryForwardPage() {
+export default async function FeesCarryForwardPage({
+  searchParams,
+}: {
+  searchParams?: { fromYearId?: string };
+}) {
   const session = await auth();
   if (!session?.user?.schoolId) redirect("/login");
 
@@ -21,11 +26,72 @@ export default async function FeesCarryForwardPage() {
 
   const schoolId = session.user.schoolId;
 
-  // 1. Fetch academic years
-  const allYears = await db.query.academicYears.findMany({
-    where: eq(academicYears.schoolId, schoolId),
-    orderBy: [desc(academicYears.startDate)],
-  });
+  const { allYears, allClasses, allSections, selectedFromYear, pendingInvoices, carriedFromMap, pastMigrations } =
+    await withTenant(schoolId, async (tx) => {
+      const years = await tx.query.academicYears.findMany({
+        where: eq(academicYears.schoolId, schoolId),
+        orderBy: [desc(academicYears.startDate)],
+      });
+
+      const requestedYear = searchParams?.fromYearId
+        ? years.find((y) => y.id === searchParams.fromYearId)
+        : undefined;
+      const defaultFromYear =
+        requestedYear ||
+        years.find((y) => !y.isActive) ||
+        years.find((y) => y.isActive) ||
+        years[0] ||
+        null;
+
+      if (!defaultFromYear) {
+        return {
+          allYears: years,
+          allClasses: [],
+          allSections: [],
+          selectedFromYear: null,
+          pendingInvoices: [],
+          carriedFromMap: new Map<string, Set<string>>(),
+          pastMigrations: [],
+        };
+      }
+
+      const [classesRows, sectionsRows, invoicesRows, carriedMap, migrations] = await Promise.all([
+        tx.query.classes.findMany({ where: eq(classes.schoolId, schoolId) }),
+        tx.query.sections.findMany({ where: eq(sections.schoolId, schoolId) }),
+        tx.query.feeInvoices.findMany({
+          where: and(
+            eq(feeInvoices.schoolId, schoolId),
+            eq(feeInvoices.academicYearId, defaultFromYear.id),
+            gt(feeInvoices.balanceAmount, "0"),
+            isNull(feeInvoices.deletedAt),
+          ),
+          with: {
+            student: true,
+          },
+        }),
+        getCarriedFromYearIdsByStudent(schoolId, tx),
+        tx.query.feeCarryForwards.findMany({
+          where: eq(feeCarryForwards.schoolId, schoolId),
+          with: {
+            student: true,
+            fromAcademicYear: true,
+            toAcademicYear: true,
+          },
+          orderBy: [desc(feeCarryForwards.createdAt)],
+          limit: 25,
+        }),
+      ]);
+
+      return {
+        allYears: years,
+        allClasses: classesRows,
+        allSections: sectionsRows,
+        selectedFromYear: defaultFromYear,
+        pendingInvoices: invoicesRows,
+        carriedFromMap: carriedMap,
+        pastMigrations: migrations,
+      };
+    });
 
   if (allYears.length === 0) {
     return (
@@ -35,44 +101,18 @@ export default async function FeesCarryForwardPage() {
     );
   }
 
-  // 2. Fetch classes, sections & pending invoices lookup under tenant RLS context
-  const activeYear = allYears.find((y) => y.isActive) || allYears[0];
-  if (!activeYear) {
+  if (!selectedFromYear) {
     return (
       <div className="p-8 text-center text-gray-500">
-        No active academic session found.
+        No academic session found.
       </div>
     );
   }
 
-  const { allClasses, allSections, pendingInvoices } = await withTenant(
-    schoolId,
-    async (tx) => {
-      const [classesRows, sectionsRows, invoicesRows] = await Promise.all([
-        tx.query.classes.findMany({ where: eq(classes.schoolId, schoolId) }),
-        tx.query.sections.findMany({ where: eq(sections.schoolId, schoolId) }),
-        tx.query.feeInvoices.findMany({
-          where: and(
-            eq(feeInvoices.schoolId, schoolId),
-            eq(feeInvoices.academicYearId, activeYear.id),
-            gt(feeInvoices.balanceAmount, "0")
-          ),
-          with: {
-            student: true,
-          },
-        }),
-      ]);
-      return {
-        allClasses: classesRows,
-        allSections: sectionsRows,
-        pendingInvoices: invoicesRows,
-      };
-    }
-  );
   const classMap = new Map(allClasses.map((c) => [c.id, c.displayName]));
   const sectionMap = new Map(allSections.map((s) => [s.id, s.name]));
 
-  // Consolidate balance dues per student
+  // Consolidate balance dues per student (excluding CANCELLED/WAIVED and already-transferred years)
   const studentMap = new Map<
     string,
     {
@@ -87,8 +127,12 @@ export default async function FeesCarryForwardPage() {
 
   for (const inv of pendingInvoices) {
     if (!inv.student) continue;
+    if (inv.status === "CANCELLED" || inv.status === "WAIVED") continue;
+    if (carriedFromMap.get(inv.studentId)?.has(selectedFromYear.id)) continue;
+
     const existing = studentMap.get(inv.studentId);
     const bal = parseFloat(inv.balanceAmount || "0");
+    if (bal <= 0) continue;
     if (existing) {
       existing.pendingDue += bal;
     } else {
@@ -108,18 +152,6 @@ export default async function FeesCarryForwardPage() {
   const studentsWithDues = Array.from(studentMap.values()).sort(
     (a, b) => b.pendingDue - a.pendingDue
   );
-
-  // 4. Fetch past carry forward records
-  const pastMigrations = await db.query.feeCarryForwards.findMany({
-    where: eq(feeCarryForwards.schoolId, schoolId),
-    with: {
-      student: true,
-      fromAcademicYear: true,
-      toAcademicYear: true,
-    },
-    orderBy: [desc(feeCarryForwards.createdAt)],
-    limit: 25,
-  });
 
   const formattedPastMigrations = pastMigrations.map((m) => {
     const sFirst = m.student ? decryptData(m.student.firstNameEncrypted) || "" : "";
@@ -165,6 +197,7 @@ export default async function FeesCarryForwardPage() {
           name: y.label,
           isActive: y.isActive,
         }))}
+        initialFromYearId={selectedFromYear.id}
         studentsWithDues={studentsWithDues}
         previousMigrations={formattedPastMigrations}
       />

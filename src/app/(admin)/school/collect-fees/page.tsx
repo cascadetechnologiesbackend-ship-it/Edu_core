@@ -14,7 +14,22 @@ import { assertQueryBudget } from "@schoolmitra/database";
 
 import { assertRouteAccess } from "@/lib/routeGuards";
 
-export default async function CollectFeesPage() {
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function CollectFeesPage({
+  searchParams,
+}: {
+  searchParams?: { studentId?: string; invoiceId?: string };
+}) {
+  const initialStudentId =
+    searchParams?.studentId && UUID_REGEX.test(searchParams.studentId.trim())
+      ? searchParams.studentId.trim()
+      : undefined;
+  const initialInvoiceId =
+    searchParams?.invoiceId && UUID_REGEX.test(searchParams.invoiceId.trim())
+      ? searchParams.invoiceId.trim()
+      : undefined;
   const session = await getCachedSession();
   if (!session?.user?.schoolId) redirect("/login");
 
@@ -100,6 +115,8 @@ export default async function CollectFeesPage() {
         schoolName={data.activeSchool.name}
         schoolAddress={schoolAddress}
         schoolPhone={data.activeSchool.phone}
+        initialStudentId={initialStudentId}
+        initialInvoiceId={initialInvoiceId}
       />
     </div>
   );

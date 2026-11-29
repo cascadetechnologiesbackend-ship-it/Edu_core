@@ -217,6 +217,22 @@ export default async function FeesDashboardPage({
           const ayFilter = selectedAyId
             ? sql`AND fi.academic_year_id = ${selectedAyId}`
             : sql``;
+          const notCarriedForwardFilter = !selectedAyId
+            ? sql`AND NOT EXISTS (
+                SELECT 1
+                FROM fee_carry_forwards fcf
+                JOIN fee_invoices cf_inv
+                  ON cf_inv.school_id = fcf.school_id
+                 AND cf_inv.student_id = fcf.student_id
+                 AND cf_inv.academic_year_id = fcf.to_academic_year_id
+                 AND cf_inv.invoice_number LIKE 'CF-%'
+                 AND cf_inv.deleted_at IS NULL
+                WHERE fcf.school_id = fi.school_id
+                  AND fcf.student_id = fi.student_id
+                  AND fcf.from_academic_year_id = fi.academic_year_id
+                  AND fcf.status IN ('APPLIED', 'SETTLED')
+              )`
+            : sql``;
 
           const cachedBands23 = await getCachedFinanceData<CachedBands23Payload>(
             schoolId,
@@ -279,6 +295,7 @@ export default async function FeesDashboardPage({
               WHERE fi.school_id = ${schoolId}
                 AND fi.deleted_at IS NULL
                 ${ayFilter}
+                ${notCarriedForwardFilter}
             ),
             top_defaulters AS (
               SELECT
@@ -297,6 +314,7 @@ export default async function FeesDashboardPage({
                 AND fi.status NOT IN ('PAID', 'WAIVED', 'CANCELLED')
                 AND CAST(fi.balance_amount AS numeric) > 0
                 ${ayFilter}
+                ${notCarriedForwardFilter}
               GROUP BY fi.student_id, s.admission_number, s.first_name_encrypted, s.last_name_encrypted, s.current_class_id
               ORDER BY "dueAmount" DESC
               LIMIT 10
@@ -348,6 +366,7 @@ export default async function FeesDashboardPage({
                 AND fi.status != 'CANCELLED'
                 AND s.current_class_id IS NOT NULL
                 ${ayFilter}
+                ${notCarriedForwardFilter}
               GROUP BY s.current_class_id
             )
             SELECT

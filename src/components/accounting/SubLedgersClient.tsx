@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import type { SubLedgerPartyRow } from "@schoolmitra/backend/lib/subLedgerService";
 
 interface Props {
@@ -82,12 +83,18 @@ export function SubLedgersClient({
               <th className="px-4 py-3 font-medium text-right">61–90</th>
               <th className="px-4 py-3 font-medium text-right">90+</th>
               <th className="px-4 py-3 font-medium text-right">Total</th>
+              {tab === "DEBTORS" && (
+                <th className="px-4 py-3 font-medium text-right">Collect</th>
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {activeList.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                <td
+                  colSpan={tab === "DEBTORS" ? 7 : 6}
+                  className="px-4 py-8 text-center text-slate-500"
+                >
                   No outstanding items in this sub-ledger.
                 </td>
               </tr>
@@ -112,10 +119,23 @@ export function SubLedgersClient({
                     <td className="px-4 py-3 text-right font-mono font-semibold">
                       ₹{p.totalOutstanding}
                     </td>
+                    {tab === "DEBTORS" && (
+                      <td
+                        className="px-4 py-3 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Link
+                          href={`/school/collect-fees?studentId=${encodeURIComponent(p.partyId)}` as any}
+                          className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#248A3D] hover:bg-[#1f7232] text-white text-xs font-semibold transition"
+                        >
+                          Collect
+                        </Link>
+                      </td>
+                    )}
                   </tr>
                   {expandedId === p.partyId && (
                     <tr key={`${p.partyId}-items`} className="bg-slate-50">
-                      <td colSpan={6} className="px-6 py-3">
+                      <td colSpan={tab === "DEBTORS" ? 7 : 6} className="px-6 py-3">
                         <div className="text-xs font-semibold text-slate-700 mb-1">
                           Document Drill-Down
                         </div>
@@ -123,12 +143,22 @@ export function SubLedgersClient({
                           {p.items.map((it) => (
                             <div
                               key={it.documentId}
-                              className="p-2 rounded bg-white border border-slate-200 text-xs flex justify-between"
+                              className="p-2 rounded bg-white border border-slate-200 text-xs flex items-center justify-between gap-2"
                             >
                               <span>
                                 {it.documentNumber} ({it.dueDate}, {it.ageDays}d)
                               </span>
-                              <span className="font-mono font-semibold">₹{it.amount}</span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-mono font-semibold">₹{it.amount}</span>
+                                {tab === "DEBTORS" && (
+                                  <Link
+                                    href={`/school/collect-fees?studentId=${encodeURIComponent(p.partyId)}&invoiceId=${encodeURIComponent(it.documentId)}` as any}
+                                    className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                                  >
+                                    Collect
+                                  </Link>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>

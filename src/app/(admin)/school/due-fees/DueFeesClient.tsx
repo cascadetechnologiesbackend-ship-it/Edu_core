@@ -434,7 +434,7 @@ export function DueFeesClient({
               </button>
 
               <Link
-                href="/school/collect-fees"
+                href={`/school/collect-fees?studentId=${encodeURIComponent(row.studentId)}&invoiceId=${encodeURIComponent(row.id)}` as any}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#248A3D] hover:bg-[#1f7232] dark:bg-[#30D158] dark:text-black text-white transition active:scale-95 shadow-sm"
               >
                 <CreditCard className="w-3 h-3" />

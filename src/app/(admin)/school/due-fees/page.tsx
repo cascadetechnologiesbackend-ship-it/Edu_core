@@ -223,6 +223,23 @@ export default async function DueFeesPage({
             ? sql`AND (fi.due_date > ${cursorDate} OR (fi.due_date = ${cursorDate} AND fi.id > ${cursorId}::uuid))`
             : sql``;
 
+        const notCarriedForwardFilter = !ayId
+          ? sql`AND NOT EXISTS (
+              SELECT 1
+              FROM fee_carry_forwards fcf
+              JOIN fee_invoices cf_inv
+                ON cf_inv.school_id = fcf.school_id
+               AND cf_inv.student_id = fcf.student_id
+               AND cf_inv.academic_year_id = fcf.to_academic_year_id
+               AND cf_inv.invoice_number LIKE 'CF-%'
+               AND cf_inv.deleted_at IS NULL
+              WHERE fcf.school_id = fi.school_id
+                AND fcf.student_id = fi.student_id
+                AND fcf.from_academic_year_id = fi.academic_year_id
+                AND fcf.status IN ('APPLIED', 'SETTLED')
+            )`
+          : sql``;
+
         return await withTenant(schoolId, async (tx) => {
           // 1. Fetch dropdown metadata in a single SQL query
           const metaRes = await tx.execute(sql`
@@ -271,6 +288,7 @@ export default async function DueFeesPage({
               ${minDueFilter}
               ${maxDueFilter}
               ${searchFilter}
+              ${notCarriedForwardFilter}
           `);
 
           const bRow = (bucketsRes.rows?.[0] || {}) as Record<string, number>;
@@ -322,6 +340,7 @@ export default async function DueFeesPage({
               ${maxDueFilter}
               ${searchFilter}
               ${bracketFilter}
+              ${notCarriedForwardFilter}
               ${cursorFilter}
             ORDER BY fi.due_date ASC, fi.id ASC
             LIMIT ${PAGE_SIZE + 1}
@@ -351,7 +370,11 @@ export default async function DueFeesPage({
                 ? `${inv.className || "Class"} - ${inv.sectionName}`
                 : inv.className || "Unassigned",
               classId: inv.classId || "",
-              feeHeadName: inv.feeHeadName || "Tuition / General Fee",
+              feeHeadName:
+                inv.feeHeadName ||
+                (typeof inv.invoiceNumber === "string" && inv.invoiceNumber.startsWith("CF-")
+                  ? "Carried Forward Balance"
+                  : "Tuition / General Fee"),
               dueDate: inv.dueDate
                 ? new Date(inv.dueDate).toISOString()
                 : new Date().toISOString(),

@@ -1,8 +1,8 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
-import { paymentGatewayLogs, accountLedgerTransactions } from "@/db/schema";
-import { eq, desc, inArray } from "drizzle-orm";
+import { withTenant } from "@/db";
+import { paymentGatewayLogs, accountLedgerTransactions, feePayments } from "@/db/schema";
+import { eq, desc, and } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
@@ -11,6 +11,10 @@ import {
   ReconciliationClient,
   GatewayLogRow,
 } from "./ReconciliationClient";
+import {
+  extractRazorpayPaymentId,
+  parseGatewayMetadata,
+} from "@/lib/onlinePaymentSettlementService";
 import { DollarSign } from "lucide-react";
 
 export default async function OnlinePaymentsPage() {
@@ -19,37 +23,94 @@ export default async function OnlinePaymentsPage() {
 
   const schoolId = session.user.schoolId;
 
-  const [logs, reconciledLedgers] = await Promise.all([
-    db.query.paymentGatewayLogs.findMany({
-      where: eq(paymentGatewayLogs.schoolId, schoolId),
-      with: {
-        invoice: true,
-      },
-      orderBy: [desc(paymentGatewayLogs.createdAt)],
-      limit: 200,
-    }),
-    db.query.accountLedgerTransactions.findMany({
-      where: eq(accountLedgerTransactions.schoolId, schoolId),
-      columns: {
-        sourceId: true,
-      },
-    }),
-  ]);
+  const { logs, reconciledLedgers, onlinePayments } = await withTenant(
+    schoolId,
+    async (tx) => {
+      const [gatewayRows, ledgerRows, paymentRows] = await Promise.all([
+        tx.query.paymentGatewayLogs.findMany({
+          where: eq(paymentGatewayLogs.schoolId, schoolId),
+          with: {
+            invoice: true,
+          },
+          orderBy: [desc(paymentGatewayLogs.createdAt)],
+          limit: 200,
+        }),
+        tx.query.accountLedgerTransactions.findMany({
+          where: eq(accountLedgerTransactions.schoolId, schoolId),
+          columns: {
+            sourceId: true,
+          },
+        }),
+        tx.query.feePayments.findMany({
+          where: and(
+            eq(feePayments.schoolId, schoolId),
+            eq(feePayments.paymentMethod, "ONLINE"),
+          ),
+          columns: {
+            id: true,
+            transactionReference: true,
+            receiptGroupId: true,
+            receiptNumber: true,
+          },
+        }),
+      ]);
 
-  const reconciledSet = new Set(reconciledLedgers.map((r) => r.sourceId).filter(Boolean));
+      return {
+        logs: gatewayRows,
+        reconciledLedgers: ledgerRows,
+        onlinePayments: paymentRows,
+      };
+    },
+  );
 
-  const mappedLogs: GatewayLogRow[] = logs.map((log) => ({
-    id: log.id,
-    gateway: log.gateway,
-    gatewayOrderId: log.gatewayOrderId || undefined,
-    gatewayPaymentId: log.gatewayPaymentId || undefined,
-    invoiceNumber: log.invoice?.invoiceNumber || undefined,
-    amount: parseFloat(log.amount || "0"),
-    status: log.status,
-    isReconciled: reconciledSet.has(log.id),
-    webhookPayload: log.webhookPayload || undefined,
-    createdAt: log.createdAt ? new Date(log.createdAt).toISOString() : new Date().toISOString(),
-  }));
+  const reconciledSourceIds = new Set(
+    reconciledLedgers.map((r) => r.sourceId).filter(Boolean),
+  );
+  const paymentIdsByGatewayRef = new Map<string, string[]>();
+
+  for (const pmt of onlinePayments) {
+    const gwPaymentId = extractRazorpayPaymentId(
+      pmt.transactionReference,
+      pmt.receiptGroupId,
+    );
+    if (!gwPaymentId) continue;
+    const list = paymentIdsByGatewayRef.get(gwPaymentId) || [];
+    list.push(pmt.id);
+    paymentIdsByGatewayRef.set(gwPaymentId, list);
+  }
+
+  const mappedLogs: GatewayLogRow[] = logs.map((log) => {
+    const meta = parseGatewayMetadata(log.webhookPayload);
+    const matchedPaymentIds = log.gatewayPaymentId
+      ? paymentIdsByGatewayRef.get(log.gatewayPaymentId) || []
+      : [];
+    const metaPaymentIds = Array.isArray(meta.paymentIds)
+      ? meta.paymentIds.filter((id: unknown): id is string => typeof id === "string")
+      : [];
+
+    const isReconciled =
+      reconciledSourceIds.has(log.id) ||
+      matchedPaymentIds.some((pid) => reconciledSourceIds.has(pid)) ||
+      metaPaymentIds.some((pid: string) => reconciledSourceIds.has(pid)) ||
+      Boolean(meta.ledgerSynced);
+
+    return {
+      id: log.id,
+      gateway: log.gateway,
+      gatewayOrderId: log.gatewayOrderId || undefined,
+      gatewayPaymentId: log.gatewayPaymentId || undefined,
+      invoiceNumber: log.invoice?.invoiceNumber || undefined,
+      voucherNumber:
+        typeof meta.voucherNumber === "string" ? meta.voucherNumber : undefined,
+      amount: parseFloat(log.amount || "0"),
+      status: log.status,
+      isReconciled,
+      webhookPayload: log.webhookPayload || undefined,
+      createdAt: log.createdAt
+        ? new Date(log.createdAt).toISOString()
+        : new Date().toISOString(),
+    };
+  });
 
   return (
     <div className="space-y-6">

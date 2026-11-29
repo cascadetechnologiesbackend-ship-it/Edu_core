@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { triggerFeeRemindersAction } from "./actions";
 
@@ -184,12 +185,13 @@ export default function DefaulterListClient({
               <th className="px-4 py-3 font-medium text-right">Balance</th>
               <th className="px-4 py-3 font-medium">Status</th>
               <th className="px-4 py-3 font-medium">Reminder Tiers</th>
+              <th className="px-4 py-3 font-medium text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                   No pending or overdue invoices match this filter.
                 </td>
               </tr>
@@ -240,6 +242,14 @@ export default function DefaulterListClient({
                     {!row.reminderSentD7 &&
                       !row.reminderSentD15 &&
                       !row.reminderSentD30 && <span>—</span>}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <Link
+                      href={`/school/collect-fees?studentId=${encodeURIComponent(row.studentId)}&invoiceId=${encodeURIComponent(row.invoiceId)}` as any}
+                      className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#248A3D] hover:bg-[#1f7232] text-white text-xs font-semibold transition"
+                    >
+                      Collect
+                    </Link>
                   </td>
                 </tr>
               ))
