@@ -202,7 +202,7 @@ export function QuickActionBar({
                 item.variant === "danger" &&
                   "bg-rose-600 hover:bg-rose-700 text-white shadow-rose-500/20",
                 (!item.variant || item.variant === "outline") &&
-                  "bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 dark:bg-card dark:hover:bg-muted/60 dark:text-foreground dark:border-border/40"
+                  "bg-card hover:bg-muted/60 text-foreground border border-border/40"
               )}
             >
               <Icon className="w-4 h-4" />

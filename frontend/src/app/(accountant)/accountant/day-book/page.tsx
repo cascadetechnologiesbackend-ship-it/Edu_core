@@ -1,3 +1,4 @@
+import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { loadDayBookPageData } from "@/components/accounting/loaders";
 import { DayBookClient } from "@/components/accounting/DayBookClient";
 
@@ -14,5 +15,10 @@ export default async function AccountantDayBookPage({
     sp.startDate,
     sp.endDate,
   );
-  return <DayBookClient basePath="/accountant" {...data} />;
+  return (
+    <div className="container mx-auto p-4 md:p-6 space-y-6 max-w-7xl">
+      <FinanceTabs activeSection="accounts" userRole="ACCOUNTANT" />
+      <DayBookClient basePath="/accountant" {...data} />
+    </div>
+  );
 }

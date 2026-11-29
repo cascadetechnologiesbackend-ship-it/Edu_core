@@ -12,9 +12,9 @@ import { assertQueryBudget } from "@schoolmitra/database";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
 import { Calculator } from "lucide-react";
-import Link from "next/link";
 import { getSubLedgerReport } from "@schoolmitra/backend/lib/subLedgerService";
 import { generateIncomeExpenditureReport } from "@schoolmitra/backend/lib/financialReportsEngine";
+import { GatewayOfAccountsCard } from "@/components/accounting/GatewayOfAccountsCard";
 import {
   AccountantDashboardClient,
   AccountantDashboardData,
@@ -398,47 +398,29 @@ export default async function AccountantDashboardPage({
         <QuickActionBar userRole={ctx.role} />
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-card p-4 rounded-2xl border border-border/40">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-card p-4 rounded-2xl border border-border/40">
         <div>
           <div className="text-xs text-muted-foreground">RTE State Receivables</div>
-          <div className="text-base font-bold">
+          <div className="text-base font-bold font-mono tabular-nums">
             ₹{totalRteReceivable.toLocaleString("en-IN")}
           </div>
         </div>
         <div>
           <div className="text-xs text-muted-foreground">Vendor Payables</div>
-          <div className="text-base font-bold">
+          <div className="text-base font-bold font-mono tabular-nums">
             ₹{totalPayables.toLocaleString("en-IN")}
           </div>
         </div>
         <div>
           <div className="text-xs text-muted-foreground">MTD Income / Expense</div>
-          <div className="text-base font-bold">
+          <div className="text-base font-bold font-mono tabular-nums">
             ₹{(mtdIe?.totalIncome || 0).toLocaleString("en-IN")} / ₹
             {(mtdIe?.totalExpenditure || 0).toLocaleString("en-IN")}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <Link href="/accountant/vouchers" className="underline text-indigo-600">
-            Vouchers
-          </Link>
-          <Link href="/accountant/day-book" className="underline text-indigo-600">
-            Day Book
-          </Link>
-          <Link href="/accountant/sub-ledgers" className="underline text-indigo-600">
-            Sub-Ledgers
-          </Link>
-          <Link href="/accountant/bank-reconciliation" className="underline text-indigo-600">
-            BRS
-          </Link>
-          <Link href="/accountant/reports" className="underline text-indigo-600">
-            Reports
-          </Link>
-          <Link href="/accountant/audit" className="underline text-indigo-600">
-            Audit
-          </Link>
-        </div>
       </div>
+
+      <GatewayOfAccountsCard basePath="/accountant" userRole={ctx.role} />
 
       <AccountantDashboardClient data={dashboardData} />
     </div>

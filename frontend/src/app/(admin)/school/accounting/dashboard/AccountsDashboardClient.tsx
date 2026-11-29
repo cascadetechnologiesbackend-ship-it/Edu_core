@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { MoneyKpi } from "@/components/finance/MoneyKpi";
 import { StatusBadge } from "@/components/finance/StatusBadge";
 import { approveExpenseVoucher } from "@/app/(admin)/school/accounts/expenses/actions";
+import { GatewayOfAccountsCard } from "@/components/accounting/GatewayOfAccountsCard";
 import { cn } from "@/lib/utils";
 
 export interface PendingExpenseItem {
@@ -112,6 +113,8 @@ export function AccountsDashboardClient({
 
   return (
     <div className="space-y-8">
+      <GatewayOfAccountsCard basePath="/school/accounting" userRole={userRole} />
+
       {/* Band 1: Cash Position & Treasury KPIs */}
       <div>
         <div className="mb-3 flex items-center justify-between">

@@ -58,25 +58,56 @@ export async function requireAccountingPage(
 
 export async function loadVouchersPageData(routePath: string) {
   const { ctx, school } = await requireAccountingPage(routePath);
-  const data = await withTenant(school.id, async (tx) => {
-    const [vRows, coaRows] = await Promise.all([
-      tx.query.vouchers.findMany({
-        where: eq(vouchers.schoolId, school.id),
-        orderBy: [desc(vouchers.voucherDate), desc(vouchers.createdAt)],
-        limit: 100,
-      }),
-      tx.query.chartOfAccounts.findMany({
-        where: and(
-          eq(chartOfAccounts.schoolId, school.id),
-          eq(chartOfAccounts.isActive, true),
-        ),
-        columns: { id: true, code: true, name: true, type: true },
-      }),
-    ]);
-    return { vRows, coaRows };
-  });
+  const [data, vendorRows, costCentreRows] = await Promise.all([
+    withTenant(school.id, async (tx) => {
+      const [vRows, coaRows, bankRows] = await Promise.all([
+        tx.query.vouchers.findMany({
+          where: eq(vouchers.schoolId, school.id),
+          with: { lines: true },
+          orderBy: [desc(vouchers.voucherDate), desc(vouchers.createdAt)],
+          limit: 100,
+        }),
+        tx.query.chartOfAccounts.findMany({
+          where: and(
+            eq(chartOfAccounts.schoolId, school.id),
+            eq(chartOfAccounts.isActive, true),
+          ),
+          columns: {
+            id: true,
+            code: true,
+            name: true,
+            type: true,
+            subGroup: true,
+            tdsSection: true,
+            gstRate: true,
+          },
+        }),
+        tx.query.bankAccounts.findMany({
+          where: and(
+            eq(bankAccounts.schoolId, school.id),
+            eq(bankAccounts.isActive, true),
+          ),
+          columns: {
+            id: true,
+            bankName: true,
+            accountName: true,
+            accountNumber: true,
+          },
+        }),
+      ]);
+      return { vRows, coaRows, bankRows };
+    }),
+    listAccountingVendors(school.id).catch(() => []),
+    listCostCentres(school.id).catch(() => []),
+  ]);
+
+  const coaMap = new Map(data.coaRows.map((a) => [a.id, a]));
+  const ccMap = new Map(costCentreRows.map((c) => [c.id, `${c.code} — ${c.name}`]));
+  const vendorMap = new Map(vendorRows.map((v) => [v.id, `${v.name} (${v.vendorCode})`]));
 
   return {
+    userRole: ctx.role,
+    schoolName: school.name,
     vouchers: data.vRows.map((v) => ({
       id: v.id,
       voucherNumber: v.voucherNumber,
@@ -87,9 +118,38 @@ export async function loadVouchersPageData(routePath: string) {
       status: v.status,
       sourceType: v.sourceType,
       rejectionReason: v.rejectionReason,
+      partyType: v.partyType,
+      partyId: v.partyId,
+      partyLabel:
+        v.partyType === "VENDOR" && v.partyId ? vendorMap.get(v.partyId) || "Vendor" : null,
+      bankAccountId: v.bankAccountId,
+      costCentreId: v.costCentreId,
+      costCentreLabel: v.costCentreId ? ccMap.get(v.costCentreId) || null : null,
+      billReference: v.billReference,
+      isPostDated: Boolean(v.isPostDated),
+      pdcDate: v.pdcDate,
+      instrumentNumber: v.instrumentNumber,
+      instrumentDate: v.instrumentDate,
+      lines: (v.lines || []).map((l) => {
+        const acc = coaMap.get(l.accountId);
+        return {
+          id: l.id,
+          accountId: l.accountId,
+          accountCode: acc?.code || "",
+          accountName: acc?.name || l.accountId,
+          debitAmount: l.debitAmount,
+          creditAmount: l.creditAmount,
+          costCentreId: l.costCentreId,
+          costCentreLabel: l.costCentreId ? ccMap.get(l.costCentreId) || null : null,
+        };
+      }),
     })),
     accounts: data.coaRows,
+    vendors: vendorRows.filter((v) => v.isActive),
+    costCentres: costCentreRows.filter((c) => c.isActive),
+    bankAccounts: data.bankRows,
     canCancel: APPROVER_ROLES.includes(ctx.role as any),
+    canApprove: APPROVER_ROLES.includes(ctx.role as any),
   };
 }
 
