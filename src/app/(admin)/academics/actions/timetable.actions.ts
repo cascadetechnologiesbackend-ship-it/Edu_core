@@ -170,11 +170,7 @@ export type SaveTimetablePeriodResult =
     };
 
 function safeGetRequestContext() {
-  try {
-    return getClientRequestContext();
-  } catch {
-    return { ipAddress: "127.0.0.1", userAgent: "system/server-action" };
-  }
+  return getClientRequestContext();
 }
 
 function slotsTimeOverlap(

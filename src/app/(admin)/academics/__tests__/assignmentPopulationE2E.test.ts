@@ -253,7 +253,11 @@ vi.mock("next/headers", () => ({
 }));
 
 vi.mock("@/db", () => ({
-  db: mockTx,
+  db: {
+    ...mockTx,
+    transaction: vi.fn(async (cb: any) => cb(mockTx)),
+    execute: vi.fn().mockResolvedValue([]),
+  },
   withTenant: vi.fn(async (_schoolId: string, cb: any) => cb(mockTx)),
 }));
 
