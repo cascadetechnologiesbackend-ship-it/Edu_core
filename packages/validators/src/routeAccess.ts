@@ -73,14 +73,17 @@ const ROLE_EXTRA_ROUTES: Record<UserRole, readonly string[]> = {
   HR_MANAGER: [
     "/profile",
     "/hr/payroll",
+    "/hr-manager",
     "/school/rooms",
   ],
   LIBRARIAN: [
     "/profile",
+    "/librarian",
     "/school/rooms",
   ],
   TRANSPORT_MANAGER: [
     "/profile",
+    "/transport-manager",
     "/school/rooms",
   ],
   TEACHER: [

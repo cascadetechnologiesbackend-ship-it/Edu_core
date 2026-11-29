@@ -181,8 +181,10 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
     defaultDashboard: "/student/dashboard",
     navItems: [
       { label: "Student Hub", href: "/student/dashboard", icon: "LayoutDashboard" },
-      { label: "Timetable & Classes", href: "/student/dashboard?tab=timetable", icon: "Calendar" },
-      { label: "My Report Cards", href: "/student/dashboard?tab=grades", icon: "Award" },
+      { label: "Homework", href: "/student/homework", icon: "BookOpen" },
+      { label: "Timetable", href: "/student/timetable", icon: "Calendar" },
+      { label: "Marks & Results", href: "/student/marks", icon: "Award" },
+      { label: "Syllabus", href: "/student/syllabus", icon: "FileText" },
     ],
   },
   DRIVER: {
