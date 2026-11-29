@@ -18,6 +18,12 @@ import {
 } from "@schoolmitra/backend/lib/bankReconciliationService";
 import { executeYearEndClosing } from "@schoolmitra/backend/lib/yearEndClosingService";
 import {
+  createCustomLedgerAccount,
+  updateLedgerAccount,
+  getOpeningBalanceEquityChartAccountId,
+} from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { postManualOpeningBalance } from "@schoolmitra/backend/lib/openingBalanceService";
+import {
   createManualVoucherSchema,
   updateDraftVoucherSchema,
   type CreateManualVoucherInput,
@@ -371,6 +377,160 @@ export async function executeYearEndClosingAction(input: {
     return {
       success: false as const,
       error: err instanceof Error ? err.message : "Year-end closing failed",
+    };
+  }
+}
+
+export async function createLedgerAccountAction(input: {
+  code: string;
+  name: string;
+  type: "ASSET" | "LIABILITY" | "EQUITY" | "REVENUE" | "EXPENSE";
+  subGroup?: string | null;
+  parentCode?: string | null;
+  gstApplicability?: string;
+  hsnSacCode?: string | null;
+  gstRate?: number;
+  tdsSection?: string | null;
+  isPettyCash?: boolean;
+  description?: string | null;
+}) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+    const school = await requireSchool(ctx);
+    const created = await createCustomLedgerAccount(school.id, input, {
+      userId: ctx.userId,
+      email: ctx.email || "accountant@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/ledgers");
+    revalidatePath("/accountant/ledgers");
+    safeRevalidateFinancePaths();
+    return { success: true as const, account: created };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to create ledger account",
+    };
+  }
+}
+
+export async function updateLedgerAccountAction(
+  accountId: string,
+  input: {
+    name?: string;
+    subGroup?: string | null;
+    parentCode?: string | null;
+    gstApplicability?: string;
+    hsnSacCode?: string | null;
+    gstRate?: number;
+    tdsSection?: string | null;
+    isPettyCash?: boolean;
+    description?: string | null;
+    isActive?: boolean;
+  },
+) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
+    const school = await requireSchool(ctx);
+    const updated = await updateLedgerAccount(school.id, accountId, input, {
+      userId: ctx.userId,
+      email: ctx.email || "admin@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/ledgers");
+    revalidatePath("/accountant/ledgers");
+    safeRevalidateFinancePaths();
+    return { success: true as const, account: updated };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to update ledger account",
+    };
+  }
+}
+
+export async function postOpeningBalancesAction(input: {
+  voucherDate: string;
+  narration?: string;
+  entries: Array<{
+    accountId: string;
+    side: "DEBIT" | "CREDIT";
+    amount: number;
+  }>;
+  autoBalanceWithOpeningEquity?: boolean;
+}) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
+    const school = await requireSchool(ctx);
+
+    const validEntries = (input.entries || []).filter(
+      (e) => e.accountId && Number.isFinite(e.amount) && e.amount > 0,
+    );
+    if (validEntries.length === 0) {
+      throw new Error("Enter at least one opening balance greater than ₹0.00.");
+    }
+
+    let totalDrPaise = 0;
+    let totalCrPaise = 0;
+    const lines = validEntries.map((e) => {
+      const paise = Math.round(e.amount * 100);
+      if (e.side === "DEBIT") totalDrPaise += paise;
+      else totalCrPaise += paise;
+      return {
+        accountId: e.accountId,
+        debitAmount: e.side === "DEBIT" ? (paise / 100).toFixed(2) : "0",
+        creditAmount: e.side === "CREDIT" ? (paise / 100).toFixed(2) : "0",
+        particulars: "Go-live Opening Balance",
+      };
+    });
+
+    const diffPaise = totalDrPaise - totalCrPaise;
+    if (diffPaise !== 0) {
+      if (!input.autoBalanceWithOpeningEquity) {
+        throw new Error(
+          `Opening balances do not tally (Debits ₹${(totalDrPaise / 100).toFixed(2)} vs Credits ₹${(totalCrPaise / 100).toFixed(2)}). Enable auto-balance with 3000 Opening Balance Equity or adjust entries.`,
+        );
+      }
+      const eqAccountId = await getOpeningBalanceEquityChartAccountId(school.id);
+      if (!eqAccountId) {
+        throw new Error("3000 Opening Balance Equity account missing.");
+      }
+      const absDiffStr = (Math.abs(diffPaise) / 100).toFixed(2);
+      lines.push({
+        accountId: eqAccountId,
+        debitAmount: diffPaise < 0 ? absDiffStr : "0",
+        creditAmount: diffPaise > 0 ? absDiffStr : "0",
+        particulars: "Balancing Offset -> 3000 Opening Balance Equity",
+      });
+    }
+
+    if (lines.length < 2) {
+      throw new Error("Opening balance journal requires at least 2 balanced ledger lines.");
+    }
+
+    const res = await postManualOpeningBalance(
+      school.id,
+      input.voucherDate,
+      lines,
+      {
+        userId: ctx.userId,
+        email: ctx.email || "admin@schoolmitra.internal",
+        role: ctx.role,
+      },
+      input.narration?.trim() || "Go-live Opening Balance Entry",
+    );
+
+    revalidatePath("/school/accounting/ledgers");
+    revalidatePath("/accountant/ledgers");
+    safeRevalidateFinancePaths();
+    return {
+      success: true as const,
+      voucherNumber: res.voucher.voucherNumber,
+    };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to post opening balances",
     };
   }
 }

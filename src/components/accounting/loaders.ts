@@ -13,6 +13,7 @@ import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { getDayBook } from "@schoolmitra/backend/lib/dayBookService";
 import { getAccountLedgerStatement } from "@schoolmitra/backend/lib/ledgerStatementService";
+import { getChartOfAccountsTree } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
 import { getSubLedgerReport } from "@schoolmitra/backend/lib/subLedgerService";
 import { getBrsReport } from "@schoolmitra/backend/lib/bankReconciliationService";
 import { previewYearEndClosing } from "@schoolmitra/backend/lib/yearEndClosingService";
@@ -135,16 +136,33 @@ export async function loadDayBookPageData(
   return { startDate: s, endDate: e, ...res };
 }
 
+export async function loadCoaDirectoryPageData(routePath: string) {
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const accounts = await getChartOfAccountsTree(school.id);
+  return {
+    accounts,
+    userRole: ctx.role,
+    canEdit: ctx.role === "SUPER_ADMIN" || ctx.role === "SCHOOL_ADMIN",
+    canCreate: ctx.role !== "PRINCIPAL",
+  };
+}
+
 export async function loadLedgerPageData(
   routePath: string,
   accountId: string,
   startDate?: string,
   endDate?: string,
 ) {
-  const { school } = await requireAccountingPage(routePath);
-  const s = startDate || "2026-04-01";
-  const e = endDate || new Date().toISOString().slice(0, 10);
-  return getAccountLedgerStatement(school.id, accountId, s, e);
+  const { ctx, school } = await requireAccountingPage(routePath);
+  const now = new Date();
+  const fyStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const s = startDate || `${fyStartYear}-04-01`;
+  const e = endDate || now.toISOString().slice(0, 10);
+  const statement = await getAccountLedgerStatement(school.id, accountId, s, e);
+  return {
+    ...statement,
+    userRole: ctx.role,
+  };
 }
 
 export async function loadSubLedgersPageData(routePath: string) {
