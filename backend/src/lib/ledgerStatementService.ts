@@ -76,8 +76,23 @@ export async function getAccountLedgerStatement(
 
     for (const t of allAccountTx) {
       const amtPaise = toPaise(t.amount || "0");
-      const drPaise = t.debitAccountId === accountId ? amtPaise : 0n;
-      const crPaise = t.creditAccountId === accountId ? amtPaise : 0n;
+      const isLegacyDualJv =
+        !t.voucherLineId &&
+        t.sourceType === "JOURNAL_VOUCHER" &&
+        t.debitAccountId &&
+        t.creditAccountId;
+      if (isLegacyDualJv) {
+        if (t.transactionType === "DEBIT" && t.debitAccountId !== accountId) continue;
+        if (t.transactionType === "CREDIT" && t.creditAccountId !== accountId) continue;
+      }
+      const drPaise =
+        t.debitAccountId === accountId && (!isLegacyDualJv || t.transactionType === "DEBIT")
+          ? amtPaise
+          : 0n;
+      const crPaise =
+        t.creditAccountId === accountId && (!isLegacyDualJv || t.transactionType === "CREDIT")
+          ? amtPaise
+          : 0n;
       const delta = isDebitPositive ? drPaise - crPaise : crPaise - drPaise;
 
       if (t.transactionDate < start) {
@@ -123,6 +138,10 @@ export async function getAccountLedgerStatement(
         code: account.code,
         name: account.name,
         type: account.type,
+        subGroup: account.subGroup ?? null,
+        gstApplicability: account.gstApplicability ?? "EXEMPT",
+        hsnSacCode: account.hsnSacCode ?? null,
+        tdsSection: account.tdsSection ?? null,
         normalSide: isDebitPositive ? ("DEBIT" as const) : ("CREDIT" as const),
       },
       startDate,

@@ -1,10 +1,12 @@
 "use server";
 
-import { db } from "@/db";
-import { expenseHeads } from "@/db/schema";
+import { withTenant } from "@/db";
+import { expenseHeads, chartOfAccounts } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { revalidatePath } from "next/cache";
+import { getExpenseHeadChartAccountId } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
 
 export async function createExpenseHead(formData: FormData) {
   const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
@@ -16,16 +18,27 @@ export async function createExpenseHead(formData: FormData) {
 
   if (!name) throw new Error("Expense Head name is required.");
 
-  await db.insert(expenseHeads).values({
-    schoolId: school.id,
-    name,
-    code,
-    description,
-    isActive: true,
+  await withTenant(school.id, async (tx) => {
+    const [created] = await tx
+      .insert(expenseHeads)
+      .values({
+        schoolId: school.id,
+        name,
+        code,
+        description,
+        isActive: true,
+      })
+      .returning();
+
+    if (created?.id) {
+      await getExpenseHeadChartAccountId(school.id, created.id, tx);
+    }
   });
 
   revalidatePath("/school/accounts/expense-heads");
   revalidatePath("/school/accounts/expenses");
+  revalidatePath("/school/accounting/ledgers");
+  safeRevalidateFinancePaths();
   return { success: true };
 }
 
@@ -33,14 +46,24 @@ export async function toggleExpenseHeadStatus(id: string, isActive: boolean) {
   const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
   const school = await requireSchool(ctx);
 
-  await db
-    .update(expenseHeads)
-    .set({
-      isActive,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(expenseHeads.id, id), eq(expenseHeads.schoolId, school.id)));
+  await withTenant(school.id, async (tx) => {
+    await tx
+      .update(expenseHeads)
+      .set({
+        isActive,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(expenseHeads.id, id), eq(expenseHeads.schoolId, school.id)));
+
+    const coaCode = `5010-${id.slice(0, 8).toUpperCase()}`;
+    await tx
+      .update(chartOfAccounts)
+      .set({ isActive, updatedAt: new Date() })
+      .where(and(eq(chartOfAccounts.schoolId, school.id), eq(chartOfAccounts.code, coaCode)));
+  });
 
   revalidatePath("/school/accounts/expense-heads");
+  revalidatePath("/school/accounting/ledgers");
+  safeRevalidateFinancePaths();
   return { success: true };
 }

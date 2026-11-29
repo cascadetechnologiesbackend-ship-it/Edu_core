@@ -1,3 +1,4 @@
+import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { loadLedgerPageData } from "@/components/accounting/loaders";
 import { LedgerStatementClient } from "@/components/accounting/LedgerStatementClient";
 
@@ -18,5 +19,10 @@ export default async function SchoolAccountingLedgerPage({
     sp.startDate,
     sp.endDate,
   );
-  return <LedgerStatementClient {...data} />;
+  return (
+    <div className="container mx-auto p-4 md:p-6 space-y-6 max-w-7xl">
+      <FinanceTabs activeSection="accounts" userRole={data.userRole} />
+      <LedgerStatementClient basePath="/school/accounting" {...data} />
+    </div>
+  );
 }
