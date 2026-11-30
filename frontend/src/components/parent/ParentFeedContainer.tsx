@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { TodayStrip } from "./TodayStrip";
 import { ParentIdentityHeader, type StudentWardOption } from "./ParentIdentityHeader";
 import { FeedCard } from "./FeedCard";
@@ -51,10 +51,12 @@ const AssessmentDetailModal = dynamic(
 );
 
 import type { DerivedFeedCard } from "@/lib/parentEventEngine/types";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowUp, RotateCw, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { queryKeys, type QueryScope } from "@/lib/queryKeys";
+import { useOptionalQueryScope } from "@/lib/clientCacheLifecycle";
 
 export interface ParentFeedContainerProps {
   initialCards: DerivedFeedCard[];
@@ -63,6 +65,7 @@ export interface ParentFeedContainerProps {
   locale?: string;
   now?: Date;
   isNightOverride?: boolean;
+  tenantScope?: QueryScope | undefined;
 }
 
 export function isNightChoreography(date: Date = new Date()): boolean {
@@ -77,11 +80,18 @@ export function ParentFeedContainer({
   locale = "en",
   now,
   isNightOverride,
+  tenantScope,
 }: ParentFeedContainerProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const scope = useOptionalQueryScope(tenantScope);
   const [activeStudentId, setActiveStudentId] = useState(currentStudent.id);
   const [lastSeenCount, setLastSeenCount] = useState(initialCards.length);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  useEffect(() => {
+    setActiveStudentId(currentStudent.id);
+  }, [currentStudent.id]);
 
   // Modal states for one-tap detail views (AC-13)
   const [selectedHomework, setSelectedHomework] = useState<any | null>(null);
@@ -91,16 +101,27 @@ export function ParentFeedContainer({
 
   const isNight = isNightOverride ?? isNightChoreography(now ?? new Date());
 
+  const fetchFeedForStudent = useCallback(async (studentId: string): Promise<DerivedFeedCard[]> => {
+    const res = await fetch(`/api/parent/feed?studentId=${encodeURIComponent(studentId)}`);
+    if (!res.ok) {
+      throw new Error(`Parent feed HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    return Array.isArray(json.cards) ? json.cards : [];
+  }, []);
+
   // Poll for latest feed cards
   const { data: cards = initialCards, refetch } = useQuery<DerivedFeedCard[]>({
-    queryKey: ["parent-feed", activeStudentId],
+    queryKey: queryKeys.parentFeed(scope, activeStudentId),
     queryFn: async () => {
-      const res = await fetch(`/api/parent/feed?studentId=${activeStudentId}`);
-      if (!res.ok) return initialCards;
-      const json = await res.json();
-      return json.cards || [];
+      try {
+        return await fetchFeedForStudent(activeStudentId);
+      } catch {
+        return activeStudentId === currentStudent.id ? initialCards : [];
+      }
     },
-    initialData: initialCards,
+    ...(activeStudentId === currentStudent.id ? { initialData: initialCards } : {}),
+    staleTime: 60 * 1000,
     refetchInterval: (query) => {
       if (isNight) return false;
       const currentList = query.state.data ?? initialCards;
@@ -108,6 +129,18 @@ export function ParentFeedContainer({
       return hasTier1 ? 60000 : 300000;
     },
   });
+
+  const handlePrefetchStudent = useCallback(
+    (studentId: string) => {
+      if (!studentId || studentId === activeStudentId) return;
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.parentFeed(scope, studentId),
+        queryFn: () => fetchFeedForStudent(studentId),
+        staleTime: 60 * 1000,
+      });
+    },
+    [activeStudentId, fetchFeedForStudent, queryClient, scope],
+  );
 
   const handleStudentSelect = (id: string) => {
     setActiveStudentId(id);
@@ -434,6 +467,7 @@ export function ParentFeedContainer({
         currentStudent={selectedStudent}
         availableStudents={availableStudents}
         onSelectStudent={handleStudentSelect}
+        onPrefetchStudent={handlePrefetchStudent}
       />
 
       {/* 2. Today Strip with Pull/Click to Refresh */}

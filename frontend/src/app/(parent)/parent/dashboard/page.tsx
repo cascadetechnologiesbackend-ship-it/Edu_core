@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import Link from "next/link";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { db, withTenant, type Db } from "@/db";
 import {
@@ -794,9 +795,11 @@ export default async function ParentDashboardPage({
         currentStudent={displayStudent}
         availableStudents={availableStudents}
         locale={searchParams?.locale || "en"}
+        tenantScope={{ schoolId: school.id, userId: ctx.userId, role: ctx.role }}
       />
-      <a
+      <Link
         href="/parent/bus"
+        prefetch={false}
         className="flex items-center justify-between rounded-2xl border border-indigo-500/25 bg-slate-900/80 px-4 py-3.5 hover:bg-slate-900 transition-colors"
       >
         <div>
@@ -814,7 +817,7 @@ export default async function ParentDashboardPage({
         <span className="text-xs font-semibold text-indigo-400 shrink-0 ml-3">
           {searchParams?.locale === "hi" ? "खोलें →" : "Open →"}
         </span>
-      </a>
+      </Link>
     </div>
   );
 }

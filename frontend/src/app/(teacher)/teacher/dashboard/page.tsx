@@ -214,6 +214,7 @@ export default async function TeacherDashboardPage({
       isDayComplete={isDayComplete}
       previewContext={previewContext}
       isDemo={Boolean((school as any).isDemo)}
+      tenantScope={{ schoolId, userId: ctx.userId, role: ctx.role }}
     />
   );
 }

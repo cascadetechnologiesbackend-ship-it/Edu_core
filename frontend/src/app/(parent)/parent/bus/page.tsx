@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/queryKeys";
+import { useOptionalQueryScope } from "@/lib/clientCacheLifecycle";
 import {
   ArrowLeft,
   Bus,
@@ -32,23 +34,15 @@ const BusLiveMap = dynamic(() => import("@/components/parent/BusLiveMap"), {
 
 export default function ParentBusPage() {
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const scope = useOptionalQueryScope();
 
-  // Fetch parent students list or use active student
+  // Fetch bus tracking endpoint with tenant-scoped query key
   const { data: busData, isLoading, refetch, isFetching } = useQuery({
-    queryKey: ["parent-bus-tracking", selectedStudentId],
+    queryKey: queryKeys.parentBus(scope, selectedStudentId),
     queryFn: async () => {
-      // First get studentId from feed context if not set
-      let studentId = selectedStudentId;
-      if (!studentId) {
-        const studentRes = await fetch("/api/parent/feed");
-        if (studentRes.ok) {
-          const studentJson = await studentRes.json();
-          // Fallback or use studentId if provided
-        }
-      }
-
-      // Fetch bus tracking endpoint
-      const res = await fetch(`/api/parent/bus${studentId ? `?studentId=${studentId}` : ""}`);
+      const res = await fetch(
+        `/api/parent/bus${selectedStudentId ? `?studentId=${encodeURIComponent(selectedStudentId)}` : ""}`,
+      );
       if (!res.ok) {
         throw new Error("Failed to load bus data");
       }
