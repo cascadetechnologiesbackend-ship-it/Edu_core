@@ -24,11 +24,16 @@ export const DEFAULT_FINANCE_PRIMARY_TABS: FinanceTabItem[] = [
 ];
 
 export const DEFAULT_FINANCE_OVERFLOW_TABS: FinanceTabItem[] = [
+  { id: "accounts-hub", label: "Accounts Hub", href: "/school/accounting/dashboard" },
   { id: "reports", label: "Reports", href: "/fees/reports" },
   { id: "pricing-matrix", label: "Pricing Matrix", href: "/school/fee-structures" },
   { id: "assign-fees", label: "Assign Fees", href: "/school/assign-fees" },
   { id: "fee-heads", label: "Fee Heads", href: "/school/fee-types" },
   { id: "fee-groups", label: "Fee Groups", href: "/school/fee-groups" },
+  { id: "installments", label: "Installment Plans", href: "/school/installment-plans" },
+  { id: "late-policy", label: "Late Fee Policy", href: "/school/fees-late-policy" },
+  { id: "concession-approvals", label: "Concession Approvals", href: "/school/concession-approvals" },
+  { id: "defaulters", label: "Defaulter List", href: "/school/defaulter-list" },
   { id: "due-slips", label: "Due Slips", href: "/school/generate-due-slip" },
   { id: "challans", label: "Challans", href: "/school/fee-challans" },
   { id: "refunds", label: "Refunds", href: "/school/refunds" },
@@ -78,6 +83,7 @@ export const ACCOUNTANT_FINANCE_PRIMARY_TABS: FinanceTabItem[] = [
 ];
 
 export const ACCOUNTANT_FINANCE_OVERFLOW_TABS: FinanceTabItem[] = [
+  { id: "accounts-hub", label: "Accounts Hub", href: "/school/accounting/dashboard" },
   { id: "refunds", label: "Refunds", href: "/school/refunds" },
   { id: "challans", label: "Challans", href: "/school/fee-challans" },
   { id: "due-slips", label: "Due Slips", href: "/school/generate-due-slip" },
@@ -177,7 +183,9 @@ export function FinanceTabs({
     <div className={cn("relative w-fit max-w-full p-1.5 rounded-2xl bg-muted/40 border border-border/40", className)}>
       <nav className="flex flex-wrap items-center gap-1" aria-label="Finance Navigation Tabs">
         {effectivePrimary.map((tab) => {
-          const isActive = pathname === tab.href || pathname.startsWith(tab.href + "/");
+          const isActive =
+            pathname === tab.href ||
+            (!isOverflowActive && pathname.startsWith(tab.href + "/"));
           const activeColorClass =
             activeSection === "accounts"
               ? "bg-card text-[#00875A] dark:text-[#63E6BE] shadow-sm font-bold border border-border/40"
@@ -223,7 +231,9 @@ export function FinanceTabs({
               className={cn(
                 "inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 outline-none",
                 isOverflowActive
-                  ? "bg-card text-[#248A3D] dark:text-[#30D158] font-bold border border-border/40 shadow-sm"
+                  ? activeSection === "accounts"
+                    ? "bg-card text-[#00875A] dark:text-[#63E6BE] font-bold border border-border/40 shadow-sm"
+                    : "bg-card text-[#248A3D] dark:text-[#30D158] font-bold border border-border/40 shadow-sm"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
               )}
               aria-expanded={dropdownOpen}
@@ -240,7 +250,7 @@ export function FinanceTabs({
                   className="fixed inset-0 z-40"
                   onClick={() => setDropdownOpen(false)}
                 />
-                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-card border border-border/40 shadow-level-3 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150 text-card-foreground">
+                <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-56 max-h-80 overflow-y-auto rounded-2xl bg-card border border-border/40 shadow-level-3 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150 text-card-foreground">
                   <div className="px-3 py-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                     Setup & Operations
                   </div>
