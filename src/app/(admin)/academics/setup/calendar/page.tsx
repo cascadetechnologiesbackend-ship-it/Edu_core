@@ -1,5 +1,5 @@
 import { Metadata } from "next";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { getActiveAcademicYear } from "../../actions/auth-helper";
 import {

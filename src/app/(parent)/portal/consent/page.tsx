@@ -1,7 +1,7 @@
 import { db, withTenant } from "@/db";
 import { students, consentPurposes, consentRecords } from "@/db/schema";
 import { eq, and, isNotNull } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import Link from "next/link";
 import ConsentPortalClient from "./ConsentPortalClient";
 import { decryptData } from "@/lib/encryption";

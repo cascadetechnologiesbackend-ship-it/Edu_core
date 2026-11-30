@@ -1,5 +1,5 @@
 import { Metadata } from "next";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { getBellSchedule } from "../../actions/timetable.actions";
 import BellScheduleClient from "./BellScheduleClient";

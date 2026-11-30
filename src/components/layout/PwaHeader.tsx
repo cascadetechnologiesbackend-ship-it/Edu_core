@@ -5,8 +5,16 @@ import { secureSignOut } from "@/lib/authClient";
 import { LogOut, Sun, Moon, Sparkles, Search } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
-import { ExamCommandSearch } from "@/components/exams/ExamCommandSearch";
-import { RoleCommandPalette } from "@/components/ui/RoleCommandPalette";
+import dynamic from "next/dynamic";
+
+const ExamCommandSearch = dynamic(
+  () => import("@/components/exams/ExamCommandSearch").then((m) => m.ExamCommandSearch),
+  { ssr: false }
+);
+const RoleCommandPalette = dynamic(
+  () => import("@/components/ui/RoleCommandPalette").then((m) => m.RoleCommandPalette),
+  { ssr: false }
+);
 
 interface PwaHeaderProps {
   role: "TEACHER" | "PARENT" | "DRIVER" | "STUDENT";

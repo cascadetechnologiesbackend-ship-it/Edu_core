@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { withTenant } from "@/db";
 import { feeHeads } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { ListOrdered, Plus, CheckCircle2, XCircle, Tag, ShieldAlert } from "lucide-react";

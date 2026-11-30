@@ -15,7 +15,7 @@ import {
   auditLogs,
 } from "@/db/schema";
 import { eq, and, inArray, isNull } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import { decryptData } from "@/lib/encryption";
 import { evaluateHallTicketEligibility } from "@/lib/hallTicketEligibility";
 import { getClientRequestContext } from "@/lib/requestContext";

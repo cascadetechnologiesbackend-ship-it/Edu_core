@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { db, withTenant } from "@/db";
 import { feeStructures, feeHeads, classes, academicYears } from "@/db/schema";
 import { eq, and, desc, asc } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";

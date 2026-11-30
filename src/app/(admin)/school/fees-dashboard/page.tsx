@@ -4,7 +4,8 @@ import { db, withTenant } from "@/db";
 import { schools } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getCachedSchool } from "@/lib/schoolCache";
 import { decryptData } from "@/lib/encryption";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
@@ -85,10 +86,7 @@ export default async function FeesDashboardPage({
 
         let activeSchool = masterConfig?.activeSchool ?? null;
         if (!activeSchool) {
-          const schoolRow = await db.query.schools.findFirst({
-            where: eq(schools.id, schoolId),
-            columns: { id: true, name: true },
-          });
+          const schoolRow = await getCachedSchool(schoolId);
           if (!schoolRow) return null;
           activeSchool = { id: schoolRow.id, name: schoolRow.name };
         }

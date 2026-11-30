@@ -3,7 +3,8 @@ import { gradeRules, schools } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { Metadata } from "next";
 import { GradeRulesManager } from "./GradeRulesManager";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getCachedSchool } from "@/lib/schoolCache";
 import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
@@ -23,9 +24,7 @@ export default async function GradingSettingsPage() {
   if (!session?.user?.schoolId) redirect("/login");
 
   // Scope query to the session's school — never use findFirst() without WHERE
-  const school = await db.query.schools.findFirst({
-    where: eq(schools.id, session.user.schoolId),
-  });
+  const school = await getCachedSchool(session.user.schoolId);
 
   const allRules = school
     ? await db.query.gradeRules.findMany({

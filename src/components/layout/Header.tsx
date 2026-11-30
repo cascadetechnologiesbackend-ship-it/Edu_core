@@ -16,7 +16,12 @@ import { useSession } from "next-auth/react";
 import { secureSignOut } from "@/lib/authClient";
 import { useState, useEffect, useRef } from "react";
 import { useTheme } from "next-themes";
-import { ExamCommandSearch } from "@/components/exams/ExamCommandSearch";
+import dynamic from "next/dynamic";
+
+const ExamCommandSearch = dynamic(
+  () => import("@/components/exams/ExamCommandSearch").then((m) => m.ExamCommandSearch),
+  { ssr: false }
+);
 
 interface BreadcrumbItem {
   label: string;

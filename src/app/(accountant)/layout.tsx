@@ -4,13 +4,11 @@ import React from "react";
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/layout/AdminShell";
 import { getCachedSession } from "@/lib/serverAuth";
+import { getCachedSchool } from "@/lib/schoolCache";
 import { redirect } from "next/navigation";
 import { SessionProvider } from "next-auth/react";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
-import { eq } from "drizzle-orm";
 import type { UserRole } from "@/lib/roleConfig";
-import { FinancePaletteMount } from "@/components/finance/FinanceCommandPalette";
+import { DeferredAdminPalettes } from "@/components/ui/DeferredAdminPalettes";
 
 export const metadata: Metadata = {
   title: {
@@ -47,10 +45,7 @@ export default async function AccountantLayout({
 
   let schoolName = "SchoolMitra ERP";
   if (session.user.schoolId) {
-    const school = await db.query.schools.findFirst({
-      where: eq(schools.id, session.user.schoolId),
-      columns: { name: true },
-    });
+    const school = await getCachedSchool(session.user.schoolId);
     if (school?.name) {
       schoolName = school.name;
     }
@@ -82,7 +77,7 @@ export default async function AccountantLayout({
       >
         {children}
       </AdminShell>
-      <FinancePaletteMount userRole={effectiveRole} />
+      <DeferredAdminPalettes userRole={effectiveRole} includeGlobalPalette={false} />
     </SessionProvider>
   );
 }

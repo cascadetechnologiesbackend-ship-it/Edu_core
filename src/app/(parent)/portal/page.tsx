@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import { feeInvoices, students, feePayments, auditLogs, notices, classes, sections } from "@/db/schema";
 import { eq, desc, isNotNull, inArray, and } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import { decryptData } from "@/lib/encryption";
 import { getClientRequestContext } from "@/lib/requestContext";
 import { getStudentAdvanceBalance } from "@/lib/advanceFeesEngine";
