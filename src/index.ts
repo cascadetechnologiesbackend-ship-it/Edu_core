@@ -12,53 +12,56 @@ const globalForDb = globalThis as unknown as {
   pool: Pool | undefined;
 };
 
-const pool =
-  globalForDb.pool ??
-  new Pool(createPoolConfig(getAppDatabaseUrl()));
-
-if (process.env["NODE_ENV"] !== "production") {
-  globalForDb.pool = pool;
-}
-
-// S5-T1: Enforce non-owner role on all application database connections
-// DDL migrations and seed scripts continue to run with table-owner identity.
 const skipSetRole =
   process.env["DB_SKIP_SET_ROLE"] === "true" ||
   process.env["npm_lifecycle_event"]?.includes("seed") ||
   process.env["npm_lifecycle_event"]?.includes("migrate") ||
   process.env["npm_lifecycle_event"]?.includes("reset");
 
+const poolConfig = createPoolConfig(getAppDatabaseUrl());
+
 if (!skipSetRole) {
-  pool.on("connect", (client) => {
-    client
-      .query("SET ROLE schoolmitra_app;")
-      .then(async () => {
-        if (
-          process.env["DEBUG_DB_ROLES"] === "true" ||
-          process.env["NODE_ENV"] === "development"
-        ) {
-          try {
-            const res = await client.query(
-              "SELECT current_user, current_setting('role', true) AS active_role;",
-            );
-            console.log(
-              `[DB Pool] Connection established as ${res.rows[0]?.current_user} (role: ${res.rows[0]?.active_role})`,
-            );
-          } catch {}
-        }
-      })
-      .catch((err) => {
-        console.error(
-          "[FATAL] Failed to set role schoolmitra_app on application connection:",
-          err?.message || err,
+  // S5-T1: Enforce non-owner role via synchronous `onConnect` hook before client checkout.
+  // Eliminates concurrent query/SET ROLE race and pg@9 "client already executing a query" warnings.
+  (poolConfig as unknown as { onConnect?: (client: any) => Promise<void> }).onConnect = async (
+    client: any,
+  ) => {
+    try {
+      await client.query("SET ROLE schoolmitra_app;");
+      if (
+        process.env["DEBUG_DB_ROLES"] === "true" ||
+        process.env["NODE_ENV"] === "development"
+      ) {
+        try {
+          const res = await client.query(
+            "SELECT current_user, current_setting('role', true) AS active_role;",
+          );
+          console.log(
+            `[DB Pool] Connection established as ${res.rows[0]?.current_user} (role: ${res.rows[0]?.active_role})`,
+          );
+        } catch {}
+      }
+    } catch (err: any) {
+      console.error(
+        "[FATAL] Failed to set role schoolmitra_app on application connection:",
+        err?.message || err,
+      );
+      if (process.env["NODE_ENV"] === "production") {
+        throw new Error(
+          `Production DB connection failed to assume schoolmitra_app: ${err?.message || err}`,
         );
-        if (process.env["NODE_ENV"] === "production") {
-          // Hard fail-closed in production (S6-T0)
-          client.emit("error", new Error(`Production DB connection failed to assume schoolmitra_app: ${err?.message || err}`));
-          process.exit(1);
-        }
-      });
-  });
+      }
+      throw err;
+    }
+  };
+}
+
+const pool =
+  globalForDb.pool ??
+  new Pool(poolConfig);
+
+if (process.env["NODE_ENV"] !== "production") {
+  globalForDb.pool = pool;
 }
 
 import { BudgetQueryLogger } from "./queryLogger";
