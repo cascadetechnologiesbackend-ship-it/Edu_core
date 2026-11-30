@@ -146,3 +146,71 @@ Every data element is strictly classified before caching. Invariant: **Never cac
 - **Cold Boot Latency**: Standalone Docker container boot finishes in `2.8s` (requirement: $\le 10\text{s}$).
 - **Database Connection Pool**: PgBouncer transaction mode with `DATABASE_POOL_MIN=4`, `DATABASE_POOL_MAX=25`.
 - **Health Check Ping**: `/api/health` queried every 2 minutes prevents container spindown during operational school hours (07:00 – 19:00 IST).
+
+---
+
+### 7. EDUCORE Global Performance Engine (P0 → P6 Empirical Verification — 2026-11-30)
+
+Executed on branch `engineering/global-performance-engine` (base `v11.66.0` @ `bcdff62`) across Phases `P0` (`1c69e3e`) through `P5` (`bdf0b8e`) and `P6` validation against isolated local production server (`next start -p 3099`, PostgreSQL `16.14` on `127.0.0.1:5444`).
+
+#### 7.1 Bundle Budget Remediation (`.next-p0` → `.next-p6`, gzip KB)
+
+| Route / Layout | P0 Baseline | P6 Verified | Budget | Status |
+|---|---|---|---|---|
+| **App Shell (Shared Chunks)** | 80.1 KB | **81.0 KB** | 100 KB | **PASS** |
+| **`/(admin)/hr/page`** | 228.8 KB (**FAIL**) | **93.5 KB** | 170 KB | **PASS** |
+| **`/(admin)/school/fee-audit/page`** | 186.4 KB (**FAIL**) | **138.6 KB** | 170 KB | **PASS** |
+| **`/(admin)/students/page`** | 170.5 KB (**FAIL**) | **116.4 KB** | 170 KB | **PASS** |
+| **`/(admin)/hr/staff/[id]/page`** | 169.1 KB | **128.3 KB** | 170 KB | **PASS** |
+| **`/(admin)/school/import-center/page`** | 167.4 KB | **152.6 KB** | 170 KB | **PASS** |
+| **`/(admin)/layout`** | 153.6 KB | **124.2 KB** | 170 KB | **PASS** |
+| **`/(parent)/layout`** | 142.7 KB | **116.2 KB** | 170 KB | **PASS** |
+| **`/(teacher)/layout`** | 140.4 KB | **113.9 KB** | 170 KB | **PASS** |
+| **`/(accountant)/layout`** | 140.3 KB | **123.2 KB** | 170 KB | **PASS** |
+| **`/(parent)/parent/dashboard/page`** | 164.9 KB | **156.9 KB** | 170 KB | **PASS** |
+| **`/(teacher)/teacher/dashboard/page`** | 151.0 KB | **137.5 KB** | 170 KB | **PASS** |
+| **`/(student)/student/dashboard/page`** | 144.1 KB | **145.1 KB** | 170 KB | **PASS** |
+
+*Result*: `frontend/scripts/check-bundle-budgets.mjs` reports **ALL BUNDLE BUDGETS PASSED (PF-R02)** across all routes (`0 FAIL`), and `docs/architecture/bundle-baseline.json` has been updated from `.next-p6`.
+
+#### 7.2 Playwright Core Web Vitals (P0 → P6 Against Local `next start -p 3099`)
+
+| Profile & Route | P0 TTFB / LCP | P6 TTFB / LCP | P6 FCP | P6 CLS | Notes |
+|---|---|---|---|---|---|
+| Desktop `/login` | 34ms / 572ms | 74ms / 1032ms | 404ms | 0.0002 | Warm server compile variance |
+| Desktop `/dashboard` | 86ms / 444ms | **87ms / 344ms** | 344ms | **0** | P4 L1 `data_phase` hit `0.02–0.04ms` (vs `32 dbTx` at P0) |
+| Desktop `/students` | 98ms / 544ms | **63ms / 184ms** | 184ms | **0** | `domNodes=1470` (above 1200 target) |
+| Desktop `/school/fees-dashboard` | 157ms / 484ms | **65ms / 236ms** | 128ms | **0** | `domNodes=1770` (above 1200 target) |
+| Desktop `/teacher/dashboard` | 65ms / 168ms | 45ms / 724ms | 316ms | 0.0001 | 0 page errors |
+| Desktop `/teacher/grading` | 58ms / 324ms | **60ms / 208ms** | 128ms | **0** | 0 page errors |
+| Desktop `/parent/dashboard` | 64ms / 748ms | 50ms / 868ms | 220ms | 0.0001 | 0 page errors |
+| Desktop `/student/dashboard` | 161ms / 1024ms | **105ms / 288ms** | 288ms | **0** | Fixed student dashboard redirect loop (`defaultDashboard`) |
+| Desktop `/accountant/vouchers` | 1785ms / 2060ms | **65ms / 260ms** | **260ms** | **0** | Eliminated cold 2s spike (`sequential tx` + pool prewarm) |
+| Mobile 4x CPU `/dashboard` | — | **80ms / 708ms** | 708ms | **0** | $\le 1.8\text{s}$ SLA |
+| Mobile 4x CPU `/teacher/dashboard` | 65ms / 1284ms | **36ms / 804ms** | 260ms | 0.0007 | $-37.4\%$ LCP |
+| Mobile 4x CPU `/parent/dashboard` | 77ms / 1416ms | **39ms / 644ms** | 332ms | 0.0007 | $-54.5\%$ LCP |
+| Mobile 4x CPU `/student/dashboard` | 112ms / 472ms | **57ms / 272ms** | 272ms | 0.0011 | $-42.4\%$ LCP |
+
+- **Warm SPA Navigations** (after bounded `ModulePrepEngine` warmup `maxConcurrent=2`, `prefetch={false}` on nav links): `/students` `298ms`, `/teacher/classes` `287ms`, `/student/homework` `279ms`.
+- **Teacher Feed GET Zero-Write Parity (P3)**: Verified `teacherFeedDbWritesOnGet: 0` across 5 consecutive polls (`pg_stat_user_tables`).
+
+#### 7.3 Multi-Tenant Concurrency & Isolation Load Harness (`scripts/load-test-multitenant.mjs`)
+
+18 real authenticated sessions across **4 tenants** (`demo-cbse`, `demo-icse`, `demo-state`, `demo-international`) and **5 roles** (`SCHOOL_ADMIN`, `ACCOUNTANT`, `TEACHER`, `PARENT`, `STUDENT`) executed against a single un-clustered local `next start` process (`DATABASE_POOL_MAX=10`):
+
+| Stage (VUs) | Reqs Completed | Throughput | p50 / p95 / p99 Latency | Net Err / 5xx | Cross-Tenant Leaks | PG Pool Peak |
+|---|---|---|---|---|---|---|
+| **50 VUs** (3 reqs/VU) | **150 / 150** (100%) | 25.48 RPS | 1425ms / 2790ms / 3197ms | **0 / 0** | **0** | total 12, active 4, idleTx 10, waiting 0 |
+| **200 VUs** (3 reqs/VU) | **600 / 600** (100%) | 26.89 RPS | 5524ms / 11239ms / 12814ms | **0 / 0** | **0** | total 12, active 9, idleTx 10, waiting 5 |
+| **500 VUs** (3 reqs/VU) | **1102 / 1500** (73.5%) | 31.49 RPS | 9201ms / 16316ms / 18368ms | 398 / 30 (`timeout exceeded when trying to connect`) | **0** | total 12, active 6, idleTx 10, waiting 5 |
+
+- **Saturation Analysis**: Single-node `next start` + `pool max=10` sustains `200` concurrent burst VUs with zero failures and **zero cross-tenant leaks across all 1,852 completed responses**. At `500` simultaneous burst VUs on one Windows Node process, throughput saturates at ~`31.5 RPS` bounded by the 10-connection DB pool (`30` `pg-pool` connect timeouts) and OS socket backlog (`398` `ECONNRESET`/`ECONNREFUSED`), confirming production sizing requirements (`DATABASE_POOL_MAX >= 25` via PgBouncer + multi-worker replicas) for 500+ simultaneous un-cached requests.
+
+#### 7.4 Security, RLS & Synchronous Revocation Verification
+
+- **Static Audits**: `audit:exam-rbac` (`0` errors), `audit:unscoped-writes` (`0` findings across 90 files), `audit:lifecycle` (PASS), `scripts/audit-rls-coverage.mjs` (`202/202` tenant tables covered with RLS & FORCE RLS, `0` gaps).
+- **Security Test Suites**: Backend (`14` files, `103/103` passed) and Frontend (`7` files, `64/64` passed).
+- **Live Playwright Security Checks**: `6/6` cross-role route/API denials enforced; zero-delay synchronous revocation (`users.is_active = false` → immediate redirect to `/login`) verified.
+- **Open Pre-Existing Findings Recorded**:
+  1. `backend/src/lib/serverAuth.ts` (`getCachedSession`) queries `users` + `userRoles` even when `session.user.role === "SUPER_ADMIN"`, causing `requireAuth(["SUPER_ADMIN"])` calls (`startImpersonationAction`, `/api/super-admin/impersonation/exit`) to throw `UNAUTHORIZED` for `super_admin_users` logins (`superadmin@schoolos.com`). Left untouched in P6 pending explicit auth change approval.
+  2. `assertRouteAccess` logs `[SECURITY AUDIT] Failed to persist UNAUTHORIZED_ROUTE_ATTEMPT: new row violates row-level security policy for table "audit_logs"` (`42501`), though access blocking/redirection itself is enforced.
