@@ -17,7 +17,7 @@
 
 import { db } from "@/db";
 import { usageEvents, schools } from "@/db/schema";
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, inArray } from "drizzle-orm";
 import { withTenant } from "./tenant";
 
 export const NORTH_STAR_EVENTS = [
@@ -497,7 +497,8 @@ export async function getNorthStarMetricsSummary(
   const computeSummary = async (client: any): Promise<NorthStarSummary> => {
     const events = await client.query.usageEvents.findMany({
       where: and(
-        eq(usageEvents.schoolId, schoolId)
+        eq(usageEvents.schoolId, schoolId),
+        inArray(usageEvents.elementId, [...NORTH_STAR_EVENTS])
       ),
       orderBy: [desc(usageEvents.createdAt)],
       limit: 1000,

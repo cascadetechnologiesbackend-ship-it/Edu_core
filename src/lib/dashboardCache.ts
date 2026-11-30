@@ -1,4 +1,9 @@
 import { redis, isRedisAvailable, recordRedisFailure } from "./rateLimiter";
+import {
+  ensureCacheInvalidationSubscriber,
+  publishCacheInvalidation,
+  registerCacheInvalidationListener,
+} from "./cacheInvalidationBus";
 
 // ─── S2 Dashboard Cache Configuration ──────────────────────────────────────────
 // S2 Freshness Class: 5 minutes TTL (Normative from Spec 4.1 / WS2 / PF-R80)
@@ -14,15 +19,30 @@ export interface MemoryCacheEntry<T> {
 // In-memory L1 cache for sub-millisecond process-level reads
 const MAX_MEMORY_ENTRIES = 500;
 const memoryL1Cache = new Map<string, MemoryCacheEntry<any>>();
+const inFlightDashboard = new Map<string, Promise<any>>();
+
+registerCacheInvalidationListener("dashboard", (event) => {
+  if (event.kind !== "dashboard" || !event.schoolId) return;
+  try {
+    memoryL1Cache.delete(getDashboardCacheKey(event.schoolId));
+  } catch {
+    // Ignore invalid event keys
+  }
+});
 
 function trimDashboardMemoryCache(): void {
-  if (memoryL1Cache.size >= MAX_MEMORY_ENTRIES) {
-    const now = Date.now();
-    for (const [key, entry] of memoryL1Cache.entries()) {
-      if (entry.expiresAt <= now || memoryL1Cache.size >= MAX_MEMORY_ENTRIES) {
-        memoryL1Cache.delete(key);
-      }
+  if (memoryL1Cache.size < MAX_MEMORY_ENTRIES) return;
+  const now = Date.now();
+  // Evict expired entries first before touching active entries
+  for (const [key, entry] of memoryL1Cache.entries()) {
+    if (entry.expiresAt <= now) {
+      memoryL1Cache.delete(key);
     }
+  }
+  while (memoryL1Cache.size >= MAX_MEMORY_ENTRIES) {
+    const oldestKey = memoryL1Cache.keys().next().value;
+    if (!oldestKey) break;
+    memoryL1Cache.delete(oldestKey);
   }
 }
 
@@ -54,12 +74,15 @@ export function getDashboardCacheKey(schoolId: string): string {
  */
 export async function getCachedDashboardSummary<T>(schoolId: string): Promise<T | null> {
   if (!schoolId) return null;
+  ensureCacheInvalidationSubscriber();
   const key = getDashboardCacheKey(schoolId);
 
-  // 1. Memory L1 Check
+  // 1. Memory L1 Check (refresh LRU insertion order on hit)
   const memEntry = memoryL1Cache.get(key);
   if (memEntry) {
     if (Date.now() < memEntry.expiresAt) {
+      memoryL1Cache.delete(key);
+      memoryL1Cache.set(key, memEntry);
       return memEntry.data as T;
     }
     memoryL1Cache.delete(key);
@@ -96,7 +119,9 @@ export async function setCachedDashboardSummary<T>(schoolId: string, data: T): P
   const ttlSeconds = computeJitteredTtlSeconds();
 
   // Populate L1 with 60s TTL for fast process-level warm hits (PF-R80)
+  ensureCacheInvalidationSubscriber();
   trimDashboardMemoryCache();
+  memoryL1Cache.delete(key);
   memoryL1Cache.set(key, {
     data,
     expiresAt: Date.now() + Math.min(60, ttlSeconds) * 1000,
@@ -114,7 +139,42 @@ export async function setCachedDashboardSummary<T>(schoolId: string, data: T): P
 }
 
 /**
- * Tag-invalidates dashboard counters on mutations (attendance mark, fees collected, admissions, leaves).
+ * Single-flight read-through helper coalescing concurrent cache misses
+ * per schoolId onto a single compute invocation to prevent DB pool stampedes.
+ */
+export async function getOrComputeDashboardSummary<T>(
+  schoolId: string,
+  computeFn: () => Promise<T>,
+): Promise<T> {
+  const cached = await getCachedDashboardSummary<T>(schoolId);
+  if (cached !== null) {
+    return cached;
+  }
+
+  const key = getDashboardCacheKey(schoolId);
+  const existingFlight = inFlightDashboard.get(key);
+  if (existingFlight) {
+    return existingFlight as Promise<T>;
+  }
+
+  const promise = (async () => {
+    try {
+      const value = await computeFn();
+      if (value !== undefined && value !== null) {
+        await setCachedDashboardSummary(schoolId, value);
+      }
+      return value;
+    } finally {
+      inFlightDashboard.delete(key);
+    }
+  })();
+
+  inFlightDashboard.set(key, promise);
+  return promise;
+}
+
+/**
+ * Tag-invalidates dashboard counters on mutations and broadcasts L1 eviction across workers.
  */
 export async function invalidateDashboardCache(schoolId: string): Promise<void> {
   if (!schoolId) return;
@@ -123,7 +183,7 @@ export async function invalidateDashboardCache(schoolId: string): Promise<void> 
   // Invalidate Memory L1
   memoryL1Cache.delete(key);
 
-  // Invalidate Redis L2
+  // Invalidate Redis L2 & broadcast cross-process L1 invalidation
   if (isRedisAvailable()) {
     try {
       await redis.del(key);
@@ -131,12 +191,14 @@ export async function invalidateDashboardCache(schoolId: string): Promise<void> 
       recordRedisFailure(err);
       // Fallback ignored
     }
+    await publishCacheInvalidation({ kind: "dashboard", schoolId });
   }
 }
 
 /**
- * Testing helper: resets memory L1 cache
+ * Testing helper: resets memory L1 cache and single-flight map
  */
 export function _resetMemoryCache(): void {
   memoryL1Cache.clear();
+  inFlightDashboard.clear();
 }
