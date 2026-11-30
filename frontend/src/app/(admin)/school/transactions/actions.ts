@@ -186,7 +186,7 @@ export async function cancelTransaction(input: FormData | { paymentId: string; r
       const originalLedgers = await tx.query.accountLedgerTransactions.findMany({
         where: and(
           eq(accountLedgerTransactions.schoolId, school.id),
-          eq(accountLedgerTransactions.sourceType, "FEE_COLLECTION"),
+          inArray(accountLedgerTransactions.sourceType, ["FEE_PAYMENT", "FEE_COLLECTION"]),
           inArray(accountLedgerTransactions.sourceId, reversedPaymentIds),
         ),
       });

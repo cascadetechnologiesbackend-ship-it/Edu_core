@@ -198,7 +198,7 @@ export async function answerAdminFeeQuery(input: { queryId: string; answer: stri
           )
         );
 
-      revalidatePath("/admin/fees/queries");
+      revalidatePath("/fees/queries");
       revalidatePath("/parent/dashboard");
       revalidatePath("/parent/fees");
 
@@ -245,7 +245,7 @@ export async function escalateAdminFeeQuery(input: { queryId: string; note?: str
           and(eq(feeQueries.id, input.queryId), eq(feeQueries.schoolId, school.id))
         );
 
-      revalidatePath("/admin/fees/queries");
+      revalidatePath("/fees/queries");
       revalidatePath("/parent/dashboard");
 
       return { success: true as const, message: "Fee query escalated to Principal." };
