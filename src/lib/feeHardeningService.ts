@@ -378,7 +378,7 @@ export async function requestFeeConcession(
         approvalStatus: "PENDING_APPROVAL",
         requestedById: actor.userId,
         requestedAt: now,
-        isActive: true,
+        isActive: false,
       })
       .returning();
 
@@ -519,8 +519,12 @@ export async function getDefaulterList(schoolId: string, classId?: string) {
     const classMap = new Map(classRows.map((c) => [c.id, c.displayName]));
     const studentMap = new Map(studentRows.map((s) => [s.id, s]));
 
+    const nowMs = Date.now();
     const rows = [];
     for (const inv of invoices) {
+      if (inv.dueDate && new Date(inv.dueDate).getTime() > nowMs) {
+        continue;
+      }
       if (
         inv.academicYearId &&
         carriedFromYearsMap.get(inv.studentId)?.has(inv.academicYearId)

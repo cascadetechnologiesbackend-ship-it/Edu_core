@@ -93,34 +93,34 @@ export async function generateTrialBalanceReport(
   options?: DateFilterOptions,
   executor?: any,
 ): Promise<TrialBalanceReport> {
-  const client = executor || db;
-  await ensureSchoolChartOfAccounts(schoolId, client);
+  const exec = async (client: any): Promise<TrialBalanceReport> => {
+    await ensureSchoolChartOfAccounts(schoolId, client);
 
-  const school = await client.query.schools.findFirst({
-    where: eq(schools.id, schoolId),
-  });
+    const school = await client.query.schools.findFirst({
+      where: eq(schools.id, schoolId),
+    });
 
-  const allAccounts = await client.query.chartOfAccounts.findMany({
-    where: and(
-      eq(chartOfAccounts.schoolId, schoolId),
-      eq(chartOfAccounts.isActive, true),
-    ),
-    orderBy: (t: any, { asc }: any) => [asc(t.code)],
-  });
+    const allAccounts = await client.query.chartOfAccounts.findMany({
+      where: and(
+        eq(chartOfAccounts.schoolId, schoolId),
+        eq(chartOfAccounts.isActive, true),
+      ),
+      orderBy: (t: any, { asc }: any) => [asc(t.code)],
+    });
 
-  const txConditions = [eq(accountLedgerTransactions.schoolId, schoolId)];
-  if (options?.startDate) {
-    txConditions.push(gte(accountLedgerTransactions.transactionDate, new Date(options.startDate)));
-  }
-  if (options?.endDate) {
-    const end = new Date(options.endDate);
-    end.setHours(23, 59, 59, 999);
-    txConditions.push(lte(accountLedgerTransactions.transactionDate, end));
-  }
+    const txConditions = [eq(accountLedgerTransactions.schoolId, schoolId)];
+    if (options?.startDate) {
+      txConditions.push(gte(accountLedgerTransactions.transactionDate, new Date(options.startDate)));
+    }
+    if (options?.endDate) {
+      const end = new Date(options.endDate);
+      end.setUTCHours(23, 59, 59, 999);
+      txConditions.push(lte(accountLedgerTransactions.transactionDate, end));
+    }
 
-  const transactions = await client.query.accountLedgerTransactions.findMany({
-    where: and(...txConditions),
-  });
+    const transactions = await client.query.accountLedgerTransactions.findMany({
+      where: and(...txConditions),
+    });
 
   // Accumulate debits and credits per account
   const debitMap = new Map<string, number>();
@@ -198,18 +198,21 @@ export async function generateTrialBalanceReport(
   const discrepancy = Math.round(Math.abs(roundedDebits - roundedCredits) * 100) / 100;
   const isBalanced = discrepancy < 0.01;
 
-  return {
-    schoolId,
-    schoolName: school?.name || "SchoolMitra Campus",
-    startDate: options?.startDate ? new Date(options.startDate).toISOString() : undefined,
-    endDate: options?.endDate ? new Date(options.endDate).toISOString() : undefined,
-    generatedAt: new Date().toISOString(),
-    rows,
-    totalDebits: roundedDebits,
-    totalCredits: roundedCredits,
-    isBalanced,
-    discrepancy,
+    return {
+      schoolId,
+      schoolName: school?.name || "SchoolMitra Campus",
+      startDate: options?.startDate ? new Date(options.startDate).toISOString() : undefined,
+      endDate: options?.endDate ? new Date(options.endDate).toISOString() : undefined,
+      generatedAt: new Date().toISOString(),
+      rows,
+      totalDebits: roundedDebits,
+      totalCredits: roundedCredits,
+      isBalanced,
+      discrepancy,
+    };
   };
+
+  return executor ? exec(executor) : withTenant(schoolId, exec);
 }
 
 /**
@@ -1053,13 +1056,15 @@ export async function generateReceiptsAndPaymentsReport(
     ]);
 
     const accMap = new Map(accounts.map((a) => [a.id, a]));
-    const isCashAcc = (a: { code: string; subGroup?: string | null; name: string }) =>
-      a.code === "1000" ||
-      a.code === "1005" ||
-      a.subGroup === "Cash-in-Hand" ||
-      a.name.toUpperCase().includes("CASH-IN-HAND") ||
-      a.name.toUpperCase().includes("PETTY CASH");
-    const isBankAcc = (a: { code: string; subGroup?: string | null; name: string }) =>
+    const isCashAcc = (a: { type?: string | null; code: string; subGroup?: string | null; name: string }) =>
+      (!a.type || a.type === "ASSET") &&
+      (a.code === "1000" ||
+        a.code === "1005" ||
+        a.subGroup === "Cash-in-Hand" ||
+        a.name.toUpperCase().includes("CASH-IN-HAND") ||
+        a.name.toUpperCase().includes("PETTY CASH"));
+    const isBankAcc = (a: { type?: string | null; code: string; subGroup?: string | null; name: string }) =>
+      (!a.type || a.type === "ASSET") &&
       !isCashAcc(a) &&
       (a.code.startsWith("1010") ||
         a.subGroup === "Bank Accounts" ||
