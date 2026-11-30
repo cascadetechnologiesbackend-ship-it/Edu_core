@@ -22,8 +22,9 @@ import { and, eq, desc, inArray, sql } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { generateTcNumber } from "@/lib/sequenceGenerator";
 import { getSchoolIdentitySettings } from "@/lib/schoolIdentitySettings";
-import { applyExitFeeCap, toPaise } from "@/lib/feeAssignmentEngine";
+import { applyExitFeeCap, fromPaise, toPaise } from "@/lib/feeAssignmentEngine";
 import { getBoardIdentityForClass } from "@/lib/boardProfileService";
+import { postTcExitSettlementVoucher } from "@/lib/erpAccountingPostingService";
 import {
   ensureScholarRegisterEntry,
   updateScholarRegisterOnExit,
@@ -548,6 +549,33 @@ export async function issueTransferCertificate(
         nccScoutAutoFilled: Boolean(sdmsFacility?.nccScoutParticipated),
       },
     });
+
+    const cappedWaiverPaise =
+      req.feeCapApplied &&
+      typeof req.outstandingFeesPaise === "bigint" &&
+      req.outstandingFeesPaise > 0n
+        ? req.outstandingFeesPaise
+        : 0n;
+    const tcCautionRefund = Number((input as any).cautionRefundAmount || 0);
+    const tcCautionForfeit = Number((input as any).cautionForfeitAmount || 0);
+    if (cappedWaiverPaise > 0n || tcCautionRefund > 0 || tcCautionForfeit > 0) {
+      await postTcExitSettlementVoucher(
+        schoolId,
+        {
+          tcId: tc.id,
+          studentId: student.id,
+          tcNumber: tc.tcNumber,
+          ...(tcCautionRefund > 0 ? { cautionRefundAmount: tcCautionRefund } : {}),
+          ...(tcCautionForfeit > 0 ? { cautionForfeitAmount: tcCautionForfeit } : {}),
+          ...(cappedWaiverPaise > 0n
+            ? { cappedFeeWaiverAmount: fromPaise(cappedWaiverPaise) }
+            : {}),
+          bankAccountId: (input as any).bankAccountId || null,
+        },
+        actor.userId,
+        tx,
+      );
+    }
 
     return {
       ...tc,
