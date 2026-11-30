@@ -115,3 +115,52 @@ export async function syncTeacherFeedCards(
       .where(inArray(teacherFeedCards.id, idsToRemove));
   }
 }
+
+export interface PersistedTeacherFeedStateRow {
+  id: string;
+  cardType: string;
+  payload: any;
+  dismissedAt: Date | string | null;
+}
+
+/**
+ * Pure read-only reconciliation for GET /api/teacher/feed.
+ * Preserves persisted card IDs, dismissedAt filters, and viewedAt markers
+ * without issuing INSERT/UPDATE/DELETE queries on polling reads.
+ */
+export function mergeTeacherFeedWithDbState(
+  derivedCards: DerivedTeacherFeedCard[],
+  existingRows: PersistedTeacherFeedStateRow[],
+): DerivedTeacherFeedCard[] {
+  const existingByKey = new Map<string, PersistedTeacherFeedStateRow>();
+  for (const row of existingRows) {
+    existingByKey.set(getCardDedupKey(row.cardType, row.payload), row);
+  }
+
+  const merged: DerivedTeacherFeedCard[] = [];
+  for (const card of derivedCards) {
+    const existing = existingByKey.get(getCardDedupKey(card.cardType, card.payload));
+    if (existing?.dismissedAt) {
+      continue;
+    }
+
+    const viewedAt =
+      existing?.payload && typeof existing.payload === "object"
+        ? (existing.payload as Record<string, unknown>).viewedAt
+        : undefined;
+
+    merged.push({
+      ...card,
+      id: existing?.id || card.id,
+      payload:
+        viewedAt && (!card.payload || !card.payload.viewedAt)
+          ? { ...card.payload, viewedAt }
+          : card.payload,
+    });
+  }
+
+  return merged.sort((a, b) => {
+    if (b.priority !== a.priority) return b.priority - a.priority;
+    return new Date(b.activatedAt).getTime() - new Date(a.activatedAt).getTime();
+  });
+}
