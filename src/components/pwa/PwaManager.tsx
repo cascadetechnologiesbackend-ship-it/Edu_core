@@ -91,9 +91,12 @@ export function PwaManager() {
         }
       }
     } else if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-      const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+      const normalizedBasePath = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/+$/, "");
       navigator.serviceWorker
-        .register(`${basePath}/sw.js`)
+        .register(`${normalizedBasePath}/sw.js`, {
+          scope: normalizedBasePath ? `${normalizedBasePath}/` : "/",
+          updateViaCache: "none",
+        })
         .then((registration) => {
           if (registration.waiting) {
             setWaitingWorker(registration.waiting);
