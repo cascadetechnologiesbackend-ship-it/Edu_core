@@ -1,10 +1,11 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { feeDueSlips } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
+import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
 import { History, FileText, CheckCircle2 } from "lucide-react";
@@ -15,19 +16,28 @@ export default async function DueSlipHistoryPage() {
   const session = await auth();
   if (!session?.user?.schoolId) redirect("/login");
 
-  const slips = await db.query.feeDueSlips.findMany({
-    where: eq(feeDueSlips.schoolId, session.user.schoolId),
-    with: {
-      class: true,
-      academicYear: true,
-      generatedBy: true,
-    },
-    orderBy: [desc(feeDueSlips.createdAt)],
+  const access = assertRouteAccess(session.user.role, "/school/due-slip-history", {
+    id: session.user.id,
+    email: session.user.email ?? undefined,
+    schoolId: session.user.schoolId,
   });
+  if (!access.allowed) redirect(access.redirectUrl || "/login");
+
+  const slips = await withTenant(session.user.schoolId, (tx) =>
+    tx.query.feeDueSlips.findMany({
+      where: eq(feeDueSlips.schoolId, session.user.schoolId!),
+      with: {
+        class: true,
+        academicYear: true,
+        generatedBy: true,
+      },
+      orderBy: [desc(feeDueSlips.createdAt)],
+    }),
+  );
 
   return (
     <div className="space-y-6">
-      <FinanceTabs activeSection="finance" />
+      <FinanceTabs activeSection="finance" userRole={session.user.role} />
 
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-card p-6 rounded-3xl border border-border/40 shadow-sm">

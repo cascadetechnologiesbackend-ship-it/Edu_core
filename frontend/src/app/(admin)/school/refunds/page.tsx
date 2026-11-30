@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { feeRefunds, bankAccounts, users } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
@@ -29,32 +29,34 @@ export default async function FeeRefundsPage() {
   }
 
   // Fetch refunds and active bank accounts
-  const [allRefunds, schoolBanks, approverUsers] = await Promise.all([
-    db.query.feeRefunds.findMany({
-      where: eq(feeRefunds.schoolId, schoolId),
-      with: {
-        payment: {
-          with: {
-            student: true,
-            invoice: true,
+  const [allRefunds, schoolBanks, approverUsers] = await withTenant(schoolId, (tx) =>
+    Promise.all([
+      tx.query.feeRefunds.findMany({
+        where: eq(feeRefunds.schoolId, schoolId),
+        with: {
+          payment: {
+            with: {
+              student: true,
+              invoice: true,
+            },
           },
         },
-      },
-      orderBy: [desc(feeRefunds.createdAt)],
-      limit: 150,
-    }),
-    db.query.bankAccounts.findMany({
-      where: eq(bankAccounts.schoolId, schoolId),
-      orderBy: [desc(bankAccounts.isActive), desc(bankAccounts.currentBalance)],
-    }),
-    db.query.users.findMany({
-      where: eq(users.schoolId, schoolId),
-      columns: {
-        id: true,
-        email: true,
-      },
-    }),
-  ]);
+        orderBy: [desc(feeRefunds.createdAt)],
+        limit: 150,
+      }),
+      tx.query.bankAccounts.findMany({
+        where: eq(bankAccounts.schoolId, schoolId),
+        orderBy: [desc(bankAccounts.isActive), desc(bankAccounts.currentBalance)],
+      }),
+      tx.query.users.findMany({
+        where: eq(users.schoolId, schoolId),
+        columns: {
+          id: true,
+          email: true,
+        },
+      }),
+    ]),
+  );
 
   const approverMap = new Map(approverUsers.map((u) => [u.id, u.email]));
 

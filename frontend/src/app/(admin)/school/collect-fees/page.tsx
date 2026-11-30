@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { schools, bankAccounts } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getCachedSession } from "@/lib/serverAuth";
@@ -47,14 +47,16 @@ export default async function CollectFeesPage({
   const data = await withDataPhaseTiming("/school/collect-fees", async () => {
     return assertQueryBudget(
       async () => {
-        const [activeSchool, schoolBanks] = await Promise.all([
-          db.query.schools.findFirst({
-            where: eq(schools.id, schoolId),
-          }),
-          db.query.bankAccounts.findMany({
-            where: and(eq(bankAccounts.schoolId, schoolId), eq(bankAccounts.isActive, true)),
-          }),
-        ]);
+        const [activeSchool, schoolBanks] = await withTenant(schoolId, (tx) =>
+          Promise.all([
+            tx.query.schools.findFirst({
+              where: eq(schools.id, schoolId),
+            }),
+            tx.query.bankAccounts.findMany({
+              where: and(eq(bankAccounts.schoolId, schoolId), eq(bankAccounts.isActive, true)),
+            }),
+          ]),
+        );
 
         if (!activeSchool) return null;
 

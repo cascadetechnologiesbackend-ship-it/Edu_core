@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { feeGroups, feeHeads, academicYears } from "@/db/schema";
 import { eq, desc, and, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
@@ -25,36 +25,38 @@ export default async function FeeGroupsPage() {
 
   const schoolId = session.user.schoolId;
 
-  const [groups, heads, years] = await Promise.all([
-    db.query.feeGroups.findMany({
-      where: and(
-        eq(feeGroups.schoolId, schoolId),
-        eq(feeGroups.isActive, true),
-        isNull(feeGroups.deletedAt),
-      ),
-      with: {
-        groupHeads: {
-          with: {
-            feeHead: true,
+  const [groups, heads, years] = await withTenant(schoolId, (tx) =>
+    Promise.all([
+      tx.query.feeGroups.findMany({
+        where: and(
+          eq(feeGroups.schoolId, schoolId),
+          eq(feeGroups.isActive, true),
+          isNull(feeGroups.deletedAt),
+        ),
+        with: {
+          groupHeads: {
+            with: {
+              feeHead: true,
+            },
           },
+          academicYear: true,
         },
-        academicYear: true,
-      },
-      orderBy: [desc(feeGroups.createdAt)],
-    }),
-    db.query.feeHeads.findMany({
-      where: eq(feeHeads.schoolId, schoolId),
-      orderBy: [desc(feeHeads.priority)],
-    }),
-    db.query.academicYears.findMany({
-      where: eq(academicYears.schoolId, schoolId),
-      orderBy: [desc(academicYears.startDate)],
-    }),
-  ]);
+        orderBy: [desc(feeGroups.createdAt)],
+      }),
+      tx.query.feeHeads.findMany({
+        where: eq(feeHeads.schoolId, schoolId),
+        orderBy: [desc(feeHeads.priority)],
+      }),
+      tx.query.academicYears.findMany({
+        where: eq(academicYears.schoolId, schoolId),
+        orderBy: [desc(academicYears.startDate)],
+      }),
+    ]),
+  );
 
   return (
     <div className="space-y-6">
-      <FinanceTabs activeSection="finance" />
+      <FinanceTabs activeSection="finance" userRole={session.user.role} />
 
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-card p-6 rounded-2xl border border-border/40 shadow-sm">
