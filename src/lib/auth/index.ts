@@ -8,6 +8,10 @@ import { eq, sql } from "drizzle-orm";
 import { withAuthContext, withTenant } from "@/lib/tenant";
 import { isDemoEmail } from "@/lib/demoGuardrails";
 
+// Per-invocation marker (GC'd immediately when auth() completes) preventing duplicate users.isActive
+// DB roundtrips between jwt() -> session() within a single auth() call while keeping zero cross-request caching.
+const liveVerifiedTokenRefs = new WeakSet<object>();
+
 export const { auth, signIn, signOut, handlers } = NextAuth({
   ...authConfig,
   callbacks: {
@@ -17,7 +21,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
       if (params.user && token) {
         token.isDemo = (params.user as any).isDemo || false;
       }
-      if (token?.id) {
+      if (token?.id && token.role !== "SUPER_ADMIN") {
         try {
           const schoolId = (token.schoolId as string) || (params.user as any)?.schoolId;
           const queryUser = async (tx: any) => {
@@ -45,6 +49,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
             if (token.mustChangePassword && !dbUser.mustChangePassword) {
               token.mustChangePassword = false;
             }
+            liveVerifiedTokenRefs.add(token);
           }
         } catch { }
       }
@@ -56,7 +61,11 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
       }
       let session = await (authConfig.callbacks?.session ? authConfig.callbacks.session(params) : params.session);
       const currentUser = session?.user;
-      if (currentUser?.id && currentUser.role !== "SUPER_ADMIN") {
+      if (
+        currentUser?.id &&
+        currentUser.role !== "SUPER_ADMIN" &&
+        !(params.token && liveVerifiedTokenRefs.has(params.token))
+      ) {
         try {
           const schoolId = (currentUser as any).schoolId || (params.token?.schoolId as string);
           const queryUser = async (tx: any) => {
