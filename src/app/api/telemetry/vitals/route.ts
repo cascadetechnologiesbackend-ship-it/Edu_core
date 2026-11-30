@@ -48,9 +48,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Ingest into in-memory aggregates
+    // Ingest into normalized route + device-tier in-memory aggregates (zero PII)
     for (const m of batch.metrics) {
-      recordFieldMetric(m.route, m.name, m.value);
+      recordFieldMetric(m.route, m.name, m.value, batch.deviceTier);
     }
 
     vitalsLogger.info(
@@ -61,6 +61,7 @@ export async function POST(req: NextRequest) {
         role: batch.role,
         schoolId: batch.schoolId,
         count: batch.metrics.length,
+        metrics: batch.metrics.map((m) => ({ name: m.name, value: m.value })),
       },
       `[WEB_VITALS] Ingested ${batch.metrics.length} metrics`
     );

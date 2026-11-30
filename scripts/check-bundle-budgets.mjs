@@ -22,10 +22,11 @@ const HEAVY_REPORT_PATTERNS = [
   "/reports",
 ];
 
-const IS_IN_FRONTEND = fs.existsSync(path.join(process.cwd(), ".next")) || path.basename(process.cwd()) === "frontend";
+const DIST_DIR_NAME = process.env.NEXT_DIST_DIR || ".next";
+const IS_IN_FRONTEND = fs.existsSync(path.join(process.cwd(), DIST_DIR_NAME)) || fs.existsSync(path.join(process.cwd(), ".next")) || path.basename(process.cwd()) === "frontend";
 const FRONTEND_DIR = IS_IN_FRONTEND ? process.cwd() : path.join(process.cwd(), "frontend");
 const REPO_ROOT = IS_IN_FRONTEND ? path.resolve(process.cwd(), "..") : process.cwd();
-const NEXT_DIR = path.join(FRONTEND_DIR, ".next");
+const NEXT_DIR = path.resolve(FRONTEND_DIR, DIST_DIR_NAME);
 const BASELINE_PATH = path.join(REPO_ROOT, "docs/architecture/bundle-baseline.json");
 
 if (!fs.existsSync(NEXT_DIR)) {
