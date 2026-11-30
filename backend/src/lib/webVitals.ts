@@ -13,7 +13,7 @@ export const vitalsLogger = pino({
 
 export const metricItemSchema = z.object({
   id: z.string().min(1).max(100),
-  name: z.enum(["LCP", "INP", "CLS", "TTFB", "FCP"]),
+  name: z.enum(["LCP", "INP", "CLS", "TTFB", "FCP", "NAV_COLD", "NAV_WARM", "HYDRATION_ERROR"]),
   value: z.number().nonnegative(),
   route: z.string().min(1).max(200),
   timestamp: z.number().positive(),
@@ -54,14 +54,64 @@ interface MetricAggregate {
   values: number[];
 }
 const fieldMetricsStore = new Map<string, MetricAggregate>();
+const fieldMetricsByDeviceStore = new Map<string, MetricAggregate>();
 
-export function recordFieldMetric(route: string, metricName: string, value: number): void {
-  const key = `${route}:${metricName}`;
-  const existing = fieldMetricsStore.get(key) || { count: 0, values: [] };
+const UUID_SEGMENT_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * Normalize routes to parameterized templates so UUID/numeric IDs neither create
+ * unbounded cardinality nor leak entity identifiers in telemetry buckets (DPDP PF-R111).
+ */
+export function normalizeTelemetryRoute(route: string): string {
+  const withoutQuery = (route || "/").split("?")[0]?.split("#")[0] || "/";
+  const normalized = withoutQuery
+    .replace(UUID_SEGMENT_RE, "[id]")
+    .replace(/\/(\d+)(?=\/|$)/g, "/[num]");
+  return normalized.startsWith("/") ? normalized : `/${normalized}`;
+}
+
+function appendBoundedMetric(store: Map<string, MetricAggregate>, key: string, value: number): void {
+  const existing = store.get(key) || { count: 0, values: [] };
   if (existing.values.length >= 200) existing.values.shift();
   existing.values.push(value);
   existing.count++;
-  fieldMetricsStore.set(key, existing);
+  store.set(key, existing);
+}
+
+export function recordFieldMetric(
+  route: string,
+  metricName: string,
+  value: number,
+  deviceTier?: string
+): void {
+  const safeRoute = normalizeTelemetryRoute(route);
+  appendBoundedMetric(fieldMetricsStore, `${safeRoute}:${metricName}`, value);
+  if (deviceTier) {
+    appendBoundedMetric(fieldMetricsByDeviceStore, `${safeRoute}:${metricName}:${deviceTier}`, value);
+  }
+}
+
+export function getFieldMetricsSummary(): Array<{
+  key: string;
+  count: number;
+  p50: number;
+  p75: number;
+  p95: number;
+}> {
+  const rows: Array<{ key: string; count: number; p50: number; p75: number; p95: number }> = [];
+  for (const [key, agg] of fieldMetricsStore.entries()) {
+    if (agg.values.length === 0) continue;
+    const sorted = [...agg.values].sort((a, b) => a - b);
+    const pct = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))] ?? 0;
+    rows.push({
+      key,
+      count: agg.count,
+      p50: pct(0.5),
+      p75: pct(0.75),
+      p95: pct(0.95),
+    });
+  }
+  return rows;
 }
 
 export function getFieldMetricStats(route: string, metricName: string) {

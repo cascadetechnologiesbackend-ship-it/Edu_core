@@ -96,6 +96,74 @@ export function WebVitalsReporter() {
     }
   }, [appVersion, role, schoolId]);
 
+  const visitedRoutesRef = useRef<Set<string>>(new Set());
+  const navStartRef = useRef<{ from: string; startedAt: number } | null>(null);
+  const currentPathRef = useRef<string>(pathname);
+  currentPathRef.current = pathname;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    visitedRoutesRef.current.add(currentPathRef.current);
+
+    const onClick = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const anchor = target?.closest("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+      if (anchor.target && anchor.target !== "_self") return;
+      const href = anchor.getAttribute("href");
+      if (!href || !href.startsWith("/")) return;
+      const targetPath = href.split("?")[0]?.split("#")[0] || href;
+      if (targetPath !== currentPathRef.current) {
+        navStartRef.current = { from: currentPathRef.current, startedAt: performance.now() };
+      }
+    };
+
+    const onError = (ev: ErrorEvent) => {
+      const msg = (ev.message || "").toLowerCase();
+      if (msg.includes("hydrat") || msg.includes("#418") || msg.includes("#423") || msg.includes("#425")) {
+        bufferRef.current.push({
+          id: `hyd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: "HYDRATION_ERROR",
+          value: 1,
+          route: currentPathRef.current,
+          timestamp: Date.now(),
+        });
+      }
+    };
+
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("error", onError);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("error", onError);
+    };
+  }, []);
+
+  useEffect(() => {
+    const started = navStartRef.current;
+    if (!started || started.from === pathname) {
+      visitedRoutesRef.current.add(pathname);
+      return;
+    }
+    const startTs = started.startedAt;
+    const isWarm = visitedRoutesRef.current.has(pathname);
+    visitedRoutesRef.current.add(pathname);
+    navStartRef.current = null;
+
+    let rafId = 0;
+    rafId = requestAnimationFrame(() => {
+      const elapsedMs = Math.max(0, Math.round((performance.now() - startTs) * 100) / 100);
+      bufferRef.current.push({
+        id: `nav-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: isWarm ? "NAV_WARM" : "NAV_COLD",
+        value: elapsedMs,
+        route: pathname,
+        timestamp: Date.now(),
+      });
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [pathname]);
+
   useReportWebVitals((metric) => {
     // Drop deprecated FID per performance rulebook (PF-R26: INP, never FID)
     if ((metric.name as string) === "FID") return;

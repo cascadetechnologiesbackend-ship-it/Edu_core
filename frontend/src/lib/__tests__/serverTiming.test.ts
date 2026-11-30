@@ -83,3 +83,37 @@ describe("Route-Level Server Timing (Spec 5.0.0 / 6.0.0 & PF-R00)", () => {
     expect(header).toContain('db;dur=45.8;desc="Database Query"');
   });
 });
+
+
+describe("P0 Cache Hit / Miss / Query Count Metadata Tracking", () => {
+  beforeEach(() => {
+    resetRouteTimings();
+  });
+
+  it("captures cacheHit, cacheMiss, and queryCount directly on TimingRecord", () => {
+    const rec = recordRouteTiming("/students", "data_phase", 42.345, {
+      cacheHit: 1,
+      cacheMiss: 0,
+      queryCount: 3,
+      schoolId: "demo-school",
+    });
+
+    expect(rec.durationMs).toBe(42.35);
+    expect(rec.status).toBe("PASS");
+    expect(rec.cacheHit).toBe(1);
+    expect(rec.cacheMiss).toBe(0);
+    expect(rec.queryCount).toBe(3);
+  });
+
+  it("supports boolean cache flags and flags slow routes above TARGET_DATA_PHASE_P95_MS", () => {
+    const slowRec = recordRouteTiming("/accountant/vouchers", "data_phase", TARGET_DATA_PHASE_P95_MS + 120, {
+      cacheHit: false,
+      cacheMiss: true,
+      queryCount: 17,
+    });
+    expect(slowRec.status).toBe("WARN");
+    expect(slowRec.cacheHit).toBe(false);
+    expect(slowRec.cacheMiss).toBe(true);
+    expect(slowRec.queryCount).toBe(17);
+  });
+});

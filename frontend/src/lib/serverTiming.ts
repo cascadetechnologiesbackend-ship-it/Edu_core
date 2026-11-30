@@ -12,13 +12,23 @@ export const serverTimingLogger = pino({
   }),
 }).child({ context: "server-timing" });
 
+export interface TimingMetadata {
+  cacheHit?: number | boolean | undefined;
+  cacheMiss?: number | boolean | undefined;
+  queryCount?: number | undefined;
+  [key: string]: unknown;
+}
+
 export interface TimingRecord {
   route: string;
   operation: string;
   durationMs: number;
   timestamp: number;
   status: "PASS" | "WARN";
-  metadata?: Record<string, unknown> | undefined;
+  cacheHit?: number | boolean | undefined;
+  cacheMiss?: number | boolean | undefined;
+  queryCount?: number | undefined;
+  metadata?: TimingMetadata | undefined;
 }
 
 export interface RoutePercentiles {
@@ -52,12 +62,16 @@ export function recordRouteTiming(
   const roundedMs = Math.round(durationMs * 100) / 100;
   const status: "PASS" | "WARN" = roundedMs <= TARGET_DATA_PHASE_P95_MS ? "PASS" : "WARN";
 
+  const metaObj = (metadata || {}) as TimingMetadata;
   const record: TimingRecord = {
     route,
     operation,
     durationMs: roundedMs,
     timestamp: Date.now(),
     status,
+    cacheHit: metaObj.cacheHit,
+    cacheMiss: metaObj.cacheMiss,
+    queryCount: metaObj.queryCount,
     metadata,
   };
 

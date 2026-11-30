@@ -13,7 +13,7 @@ export const vitalsLogger = pino({
 
 export const metricItemSchema = z.object({
   id: z.string().min(1).max(100),
-  name: z.enum(["LCP", "INP", "CLS", "TTFB", "FCP"]),
+  name: z.enum(["LCP", "INP", "CLS", "TTFB", "FCP", "NAV_COLD", "NAV_WARM", "HYDRATION_ERROR"]),
   value: z.number().nonnegative(),
   route: z.string().min(1).max(200),
   timestamp: z.number().positive(),
@@ -52,18 +52,45 @@ interface MetricAggregate {
   values: number[];
 }
 const fieldMetricsStore = new Map<string, MetricAggregate>();
+const fieldMetricsByDeviceStore = new Map<string, MetricAggregate>();
 
-export function recordFieldMetric(route: string, metricName: string, value: number): void {
-  const key = `${route}:${metricName}`;
-  const existing = fieldMetricsStore.get(key) || { count: 0, values: [] };
+const UUID_SEGMENT_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * Parameterize dynamic UUID and numeric path segments before bucketing web vitals (DPDP PF-R111).
+ */
+export function normalizeTelemetryRoute(route: string): string {
+  const withoutQuery = (route || "/").split("?")[0]?.split("#")[0] || "/";
+  const normalized = withoutQuery
+    .replace(UUID_SEGMENT_RE, "[id]")
+    .replace(/\/(\d+)(?=\/|$)/g, "/[num]");
+  return normalized.startsWith("/") ? normalized : `/${normalized}`;
+}
+
+function appendBoundedMetric(store: Map<string, MetricAggregate>, key: string, value: number): void {
+  const existing = store.get(key) || { count: 0, values: [] };
   if (existing.values.length >= 200) existing.values.shift();
   existing.values.push(value);
   existing.count++;
-  fieldMetricsStore.set(key, existing);
+  store.set(key, existing);
+}
+
+export function recordFieldMetric(
+  route: string,
+  metricName: string,
+  value: number,
+  deviceTier?: string
+): void {
+  const safeRoute = normalizeTelemetryRoute(route);
+  appendBoundedMetric(fieldMetricsStore, `${safeRoute}:${metricName}`, value);
+  if (deviceTier) {
+    appendBoundedMetric(fieldMetricsByDeviceStore, `${safeRoute}:${metricName}:${deviceTier}`, value);
+  }
 }
 
 export function getFieldMetricStats(route: string, metricName: string) {
-  const key = `${route}:${metricName}`;
+  const safeRoute = normalizeTelemetryRoute(route);
+  const key = `${safeRoute}:${metricName}`;
   const agg = fieldMetricsStore.get(key);
   if (!agg || agg.values.length === 0) return null;
 
@@ -83,6 +110,7 @@ export function getFieldMetricStats(route: string, metricName: string) {
 
 export function resetFieldMetrics(): void {
   fieldMetricsStore.clear();
+  fieldMetricsByDeviceStore.clear();
 }
 
 /**
