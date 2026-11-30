@@ -45,6 +45,13 @@ import {
   updatePettyCashSettings,
 } from "@schoolmitra/backend/lib/chequeAndPettyCashService";
 import {
+  updateSchoolAccountingSettings,
+  postFixedAssetDepreciationVoucher,
+  postPurchaseOrderOrAssetVoucher,
+  postRteClaimSettlementVoucher,
+  type FeeAccountingMode,
+} from "@schoolmitra/backend/lib/erpAccountingPostingService";
+import {
   createManualVoucherSchema,
   updateDraftVoucherSchema,
   type CreateManualVoucherInput,
@@ -1039,6 +1046,167 @@ export async function postBrsAdjustmentAction(input: {
     return {
       success: false as const,
       error: err instanceof Error ? err.message : "Failed to post BRS adjusting entry",
+    };
+  }
+}
+
+export async function updateAccountingSettingsAction(input: {
+  feeAccountingMode: FeeAccountingMode;
+  autoPostErpVouchers: boolean;
+}) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
+    const school = await requireSchool(ctx);
+    const updated = await updateSchoolAccountingSettings(school.id, input, {
+      userId: ctx.userId,
+      email: ctx.email || "admin@schoolmitra.internal",
+      role: ctx.role,
+    });
+    revalidatePath("/school/accounting/ledgers");
+    revalidatePath("/accountant/ledgers");
+    revalidatePath("/school/accounting");
+    revalidatePath("/accountant/dashboard");
+    revalidatePath("/school/fee-matrix");
+    safeRevalidateFinancePaths();
+    return { success: true as const, settings: updated };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to update accounting mode",
+    };
+  }
+}
+
+export async function runFixedAssetDepreciationAction(input: {
+  runKey: string;
+  depreciationAmount: number;
+  periodDate?: string | undefined;
+  narration?: string | undefined;
+}) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const res = await postFixedAssetDepreciationVoucher(
+      school.id,
+      {
+        runKey: input.runKey.trim(),
+        depreciationAmount: input.depreciationAmount,
+        ...(input.periodDate ? { periodDate: input.periodDate } : {}),
+        ...(input.narration ? { narration: input.narration } : {}),
+      },
+      ctx.userId,
+    );
+    revalidatePath("/school/accounting/ledgers");
+    revalidatePath("/accountant/ledgers");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers");
+    revalidatePath("/school/accounting/day-book");
+    revalidatePath("/accountant/day-book");
+    safeRevalidateFinancePaths();
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to post depreciation journal",
+    };
+  }
+}
+
+export async function recordAssetOrPurchaseVoucherAction(input: {
+  referenceId: string;
+  mode: "PURCHASE_EXPENSE" | "FIXED_ASSET";
+  baseAmount: number;
+  gstInputAmount?: number | undefined;
+  tdsAmount?: number | undefined;
+  fixedAssetCode?: "1500" | "1510" | "1520" | "1530" | undefined;
+  vendorId?: string | null | undefined;
+  vendorName?: string | null | undefined;
+  billReference?: string | null | undefined;
+  costCentreId?: string | null | undefined;
+  narration: string;
+}) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const res = await postPurchaseOrderOrAssetVoucher(
+      school.id,
+      {
+        referenceId: input.referenceId.trim(),
+        mode: input.mode,
+        baseAmount: input.baseAmount,
+        ...(input.gstInputAmount !== undefined
+          ? { gstInputAmount: input.gstInputAmount }
+          : {}),
+        ...(input.tdsAmount !== undefined ? { tdsAmount: input.tdsAmount } : {}),
+        ...(input.fixedAssetCode ? { fixedAssetCode: input.fixedAssetCode } : {}),
+        vendorId: input.vendorId || null,
+        vendorName: input.vendorName || null,
+        billReference: input.billReference || null,
+        costCentreId: input.costCentreId || null,
+        narration: input.narration.trim(),
+      },
+      ctx.userId,
+    );
+    revalidatePath("/school/accounting/ledgers");
+    revalidatePath("/accountant/ledgers");
+    revalidatePath("/school/accounting/vendors");
+    revalidatePath("/accountant/vendors");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers");
+    revalidatePath("/school/accounting/day-book");
+    revalidatePath("/accountant/day-book");
+    safeRevalidateFinancePaths();
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to post purchase/asset voucher",
+    };
+  }
+}
+
+export async function settleRteClaimAction(input: {
+  claimId: string;
+  receivedAmount: number;
+  bankAccountId?: string | null | undefined;
+  referenceNumber?: string | null | undefined;
+}) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const res = await postRteClaimSettlementVoucher(
+      school.id,
+      {
+        claimId: input.claimId,
+        receivedAmount: input.receivedAmount,
+        bankAccountId: input.bankAccountId || null,
+        referenceNumber: input.referenceNumber || null,
+      },
+      ctx.userId,
+    );
+    revalidatePath("/school/concession-approvals");
+    revalidatePath("/school/accounting/ledgers");
+    revalidatePath("/accountant/ledgers");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers");
+    safeRevalidateFinancePaths();
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to settle RTE grant claim",
     };
   }
 }

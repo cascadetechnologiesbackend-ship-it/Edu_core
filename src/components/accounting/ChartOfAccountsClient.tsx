@@ -17,10 +17,14 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { CoaDirectoryItem } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import type { SchoolAccountingSettings } from "@schoolmitra/backend/lib/erpAccountingPostingService";
 import {
   createLedgerAccountAction,
   updateLedgerAccountAction,
   postOpeningBalancesAction,
+  updateAccountingSettingsAction,
+  runFixedAssetDepreciationAction,
+  recordAssetOrPurchaseVoucherAction,
 } from "./actions";
 import { cn } from "@/lib/utils";
 
@@ -87,6 +91,19 @@ function formatInr(val: string | number): string {
 interface Props {
   basePath: string;
   accounts: CoaDirectoryItem[];
+  accountingSettings?: SchoolAccountingSettings;
+  vendors?: Array<{
+    id: string;
+    name: string;
+    defaultTdsSection?: string | null;
+    defaultTdsRate?: string | null;
+  }>;
+  costCentres?: Array<{
+    id: string;
+    code: string;
+    name: string;
+    isActive: boolean;
+  }>;
   canEdit: boolean;
   canCreate: boolean;
 }
@@ -94,6 +111,9 @@ interface Props {
 export function ChartOfAccountsClient({
   basePath,
   accounts,
+  accountingSettings = { feeAccountingMode: "RECEIPT_BASIS", autoPostErpVouchers: true },
+  vendors = [],
+  costCentres = [],
   canEdit,
   canCreate,
 }: Props) {
@@ -101,6 +121,32 @@ export function ChartOfAccountsClient({
   const [search, setSearch] = useState("");
   const [activeType, setActiveType] = useState<string>("ALL");
   const [showInactive, setShowInactive] = useState(false);
+
+  const [feeMode, setFeeMode] = useState<"RECEIPT_BASIS" | "ACCRUAL_ON_INVOICE">(
+    accountingSettings.feeAccountingMode,
+  );
+  const [autoPostErp, setAutoPostErp] = useState<boolean>(
+    accountingSettings.autoPostErpVouchers,
+  );
+
+  const [depOpen, setDepOpen] = useState(false);
+  const [depRunKey, setDepRunKey] = useState(
+    () => `DEP-${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`,
+  );
+  const [depDate, setDepDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [depAmount, setDepAmount] = useState("");
+  const [depNarration, setDepNarration] = useState("Annual Fixed Asset Depreciation Journal");
+
+  const [poOpen, setPoOpen] = useState(false);
+  const [poMode, setPoMode] = useState<"PURCHASE_EXPENSE" | "FIXED_ASSET">("FIXED_ASSET");
+  const [poAssetCode, setPoAssetCode] = useState<"1500" | "1510" | "1520" | "1530">("1520");
+  const [poVendorId, setPoVendorId] = useState("");
+  const [poCostCentreId, setPoCostCentreId] = useState("");
+  const [poBaseAmount, setPoBaseAmount] = useState("");
+  const [poGstAmount, setPoGstAmount] = useState("0");
+  const [poTdsAmount, setPoTdsAmount] = useState("0");
+  const [poBillRef, setPoBillRef] = useState("");
+  const [poNarration, setPoNarration] = useState("");
 
   // Create/Edit Modal State
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -318,6 +364,84 @@ export function ChartOfAccountsClient({
     });
   }
 
+  function handleSaveAccountingSettings(
+    nextMode: "RECEIPT_BASIS" | "ACCRUAL_ON_INVOICE",
+    nextAutoPost: boolean,
+  ) {
+    startTransition(async () => {
+      const res = await updateAccountingSettingsAction({
+        feeAccountingMode: nextMode,
+        autoPostErpVouchers: nextAutoPost,
+      });
+      if (res.success) {
+        setFeeMode(res.settings.feeAccountingMode);
+        setAutoPostErp(res.settings.autoPostErpVouchers);
+        toast.success(
+          `Updated: ${
+            res.settings.feeAccountingMode === "ACCRUAL_ON_INVOICE"
+              ? "Accrual-on-Invoice (1200/4000)"
+              : "Receipt Basis (Indian Cash-Fee Default)"
+          }`,
+        );
+        router.refresh();
+      } else {
+        toast.error(res.error);
+      }
+    });
+  }
+
+  function handlePostDepreciation(e: React.FormEvent) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await runFixedAssetDepreciationAction({
+        runKey: depRunKey,
+        depreciationAmount: Number(depAmount),
+        periodDate: depDate,
+        narration: depNarration,
+      });
+      if (res.success) {
+        toast.success("Depreciation journal (5500 Dr / 1590 Cr) posted.");
+        setDepOpen(false);
+        setDepAmount("");
+        router.refresh();
+      } else {
+        toast.error(res.error);
+      }
+    });
+  }
+
+  function handleRecordPurchaseOrAsset(e: React.FormEvent) {
+    e.preventDefault();
+    const matchedVendor = vendors.find((v) => v.id === poVendorId);
+    startTransition(async () => {
+      const res = await recordAssetOrPurchaseVoucherAction({
+        referenceId: poBillRef.trim() || `BILL-${Date.now()}`,
+        mode: poMode,
+        baseAmount: Number(poBaseAmount),
+        gstInputAmount: Number(poGstAmount || 0),
+        tdsAmount: Number(poTdsAmount || 0),
+        fixedAssetCode: poMode === "FIXED_ASSET" ? poAssetCode : undefined,
+        vendorId: poVendorId || null,
+        vendorName: matchedVendor?.name || null,
+        billReference: poBillRef.trim() || null,
+        costCentreId: poCostCentreId || null,
+        narration: poNarration,
+      });
+      if (res.success) {
+        toast.success("Purchase / Fixed Asset voucher posted to GL.");
+        setPoOpen(false);
+        setPoBaseAmount("");
+        setPoGstAmount("0");
+        setPoTdsAmount("0");
+        setPoBillRef("");
+        setPoNarration("");
+        router.refresh();
+      } else {
+        toast.error(res.error);
+      }
+    });
+  }
+
   return (
     <div className="space-y-6">
       {/* Header Bar — Apple HIG Material */}
@@ -336,6 +460,26 @@ export function ChartOfAccountsClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {canCreate && (
+            <>
+              <button
+                type="button"
+                onClick={() => setPoOpen(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl border border-border/60 bg-background hover:bg-muted/60 text-sm font-semibold text-foreground transition"
+              >
+                <ArrowUpRight className="w-4 h-4 text-[#00875A] dark:text-[#63E6BE]" />
+                <span>Purchase / Asset</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDepOpen(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl border border-border/60 bg-background hover:bg-muted/60 text-sm font-semibold text-foreground transition"
+              >
+                <SlidersHorizontal className="w-4 h-4 text-[#00875A] dark:text-[#63E6BE]" />
+                <span>Depreciation</span>
+              </button>
+            </>
+          )}
           {canEdit && (
             <button
               type="button"
@@ -356,6 +500,73 @@ export function ChartOfAccountsClient({
               <span>Create Ledger</span>
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Accounting Mode & ERP Posting Controls (Apple HIG) */}
+      <div className="bg-card border border-border/40 rounded-2xl p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#00875A] dark:text-[#63E6BE]" />
+            <h2 className="text-sm font-semibold text-foreground">
+              Accounting Basis &amp; Cross-Module Auto-Posting
+            </h2>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {feeMode === "ACCRUAL_ON_INVOICE"
+              ? "Accrual Mode: Fee & Late Fee invoices debit 1200 Student Receivable on issue; TC fee waivers auto-post Credit Notes."
+              : "Receipt Mode (Indian School Default): Fee income books on receipt; Caution Deposit (2100), Payroll, Library Fines, RTE 25% & PO/Asset journals auto-post."}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="inline-flex rounded-xl border border-border/60 bg-muted/40 p-1">
+            <button
+              type="button"
+              disabled={!canEdit || isPending}
+              onClick={() => handleSaveAccountingSettings("RECEIPT_BASIS", autoPostErp)}
+              className={cn(
+                "px-3 py-1.5 rounded-lg text-xs font-semibold transition",
+                feeMode === "RECEIPT_BASIS"
+                  ? "bg-card text-foreground shadow-sm border border-border/40"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Receipt Basis
+            </button>
+            <button
+              type="button"
+              disabled={!canEdit || isPending}
+              onClick={() => handleSaveAccountingSettings("ACCRUAL_ON_INVOICE", autoPostErp)}
+              className={cn(
+                "px-3 py-1.5 rounded-lg text-xs font-semibold transition",
+                feeMode === "ACCRUAL_ON_INVOICE"
+                  ? "bg-card text-foreground shadow-sm border border-border/40"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Accrual on Invoice
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={!canEdit || isPending}
+            onClick={() => handleSaveAccountingSettings(feeMode, !autoPostErp)}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition",
+              autoPostErp
+                ? "border-emerald-500/30 bg-emerald-500/10 text-[#00875A] dark:text-[#63E6BE]"
+                : "border-border/60 bg-background text-muted-foreground",
+            )}
+          >
+            {autoPostErp ? (
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            ) : (
+              <XCircle className="w-3.5 h-3.5" />
+            )}
+            <span>Auto-Post ERP Vouchers: {autoPostErp ? "ON" : "OFF"}</span>
+          </button>
         </div>
       </div>
 
@@ -921,6 +1132,284 @@ export function ChartOfAccountsClient({
                   className="px-5 py-2 rounded-xl bg-[#00875A] hover:bg-[#00734D] text-white text-sm font-semibold disabled:opacity-50"
                 >
                   {isPending ? "Posting..." : "Post Opening Balances"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Fixed Asset / Purchase Voucher Modal */}
+      {poOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card border border-border/40 rounded-2xl w-full max-w-lg shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-border/40 flex items-center justify-between">
+              <h2 className="text-base font-semibold text-foreground">
+                Post Purchase / Fixed Asset Capitalization
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPoOpen(false)}
+                className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted/60"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleRecordPurchaseOrAsset} className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Voucher Target
+                  </label>
+                  <select
+                    value={poMode}
+                    onChange={(e) =>
+                      setPoMode(e.target.value as "PURCHASE_EXPENSE" | "FIXED_ASSET")
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm"
+                  >
+                    <option value="FIXED_ASSET">Fixed Asset (Capitalize)</option>
+                    <option value="PURCHASE_EXPENSE">Campus Expense (5400)</option>
+                  </select>
+                </div>
+                {poMode === "FIXED_ASSET" && (
+                  <div>
+                    <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                      Asset Ledger Block
+                    </label>
+                    <select
+                      value={poAssetCode}
+                      onChange={(e) =>
+                        setPoAssetCode(
+                          e.target.value as "1500" | "1510" | "1520" | "1530",
+                        )
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm"
+                    >
+                      <option value="1500">1500 • Land &amp; Buildings</option>
+                      <option value="1510">1510 • Furniture &amp; Fixtures</option>
+                      <option value="1520">1520 • Computers &amp; Lab Equipment</option>
+                      <option value="1530">1530 • School Buses &amp; Vehicles</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Sundry Creditor / Vendor
+                  </label>
+                  <select
+                    value={poVendorId}
+                    onChange={(e) => setPoVendorId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm"
+                  >
+                    <option value="">General Sundry Creditor (2200)</option>
+                    {vendors.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Cost Centre (Optional)
+                  </label>
+                  <select
+                    value={poCostCentreId}
+                    onChange={(e) => setPoCostCentreId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm"
+                  >
+                    <option value="">None</option>
+                    {costCentres
+                      .filter((c) => c.isActive)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code} • {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Base Amount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={poBaseAmount}
+                    onChange={(e) => setPoBaseAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    GST Input 1300 (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={poGstAmount}
+                    onChange={(e) => setPoGstAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    TDS 2400 (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={poTdsAmount}
+                    onChange={(e) => setPoTdsAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Bill / PO Number
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. PO-2026-014"
+                    value={poBillRef}
+                    onChange={(e) => setPoBillRef(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Narration
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Smartboards for Block B"
+                    value={poNarration}
+                    onChange={(e) => setPoNarration(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPoOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-border/60 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="px-5 py-2 rounded-xl bg-[#00875A] hover:bg-[#00734D] text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {isPending ? "Posting..." : "Post Purchase Voucher"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Fixed Asset Depreciation Journal Modal */}
+      {depOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card border border-border/40 rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-border/40 flex items-center justify-between">
+              <h2 className="text-base font-semibold text-foreground">
+                Post Fixed Asset Depreciation (5500 / 1590)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDepOpen(false)}
+                className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted/60"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handlePostDepreciation} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                  Run Key (Idempotent Reference)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={depRunKey}
+                  onChange={(e) => setDepRunKey(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm font-mono"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Period Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={depDate}
+                    onChange={(e) => setDepDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Depreciation Amount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={depAmount}
+                    onChange={(e) => setDepAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                  Narration
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={depNarration}
+                  onChange={(e) => setDepNarration(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-border/60 bg-background text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDepOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-border/60 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="px-5 py-2 rounded-xl bg-[#00875A] hover:bg-[#00734D] text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {isPending ? "Posting..." : "Post Depreciation"}
                 </button>
               </div>
             </form>

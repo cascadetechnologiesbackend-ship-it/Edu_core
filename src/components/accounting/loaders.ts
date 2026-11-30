@@ -14,6 +14,7 @@ import { assertRouteAccess } from "@/lib/routeGuards";
 import { getDayBook } from "@schoolmitra/backend/lib/dayBookService";
 import { getAccountLedgerStatement } from "@schoolmitra/backend/lib/ledgerStatementService";
 import { getChartOfAccountsTree } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
+import { getSchoolAccountingSettings } from "@schoolmitra/backend/lib/erpAccountingPostingService";
 import {
   listAccountingVendors,
   listCostCentres,
@@ -209,9 +210,17 @@ export async function loadDayBookPageData(
 
 export async function loadCoaDirectoryPageData(routePath: string) {
   const { ctx, school } = await requireAccountingPage(routePath);
-  const accounts = await getChartOfAccountsTree(school.id);
+  const [accounts, accountingSettings, vendors, costCentres] = await Promise.all([
+    getChartOfAccountsTree(school.id),
+    getSchoolAccountingSettings(school.id),
+    listAccountingVendors(school.id),
+    listCostCentres(school.id),
+  ]);
   return {
     accounts,
+    accountingSettings,
+    vendors,
+    costCentres,
     userRole: ctx.role,
     canEdit: ctx.role === "SUPER_ADMIN" || ctx.role === "SCHOOL_ADMIN",
     canCreate: ctx.role !== "PRINCIPAL",

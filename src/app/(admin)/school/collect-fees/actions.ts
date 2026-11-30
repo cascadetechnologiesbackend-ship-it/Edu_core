@@ -29,6 +29,7 @@ import {
   assertAcademicYearNotLocked,
   getBankAccountChartAccountId,
   getCashMainChartAccountId,
+  getCautionDepositChartAccountId,
   getFeeRevenueClearingChartAccountId,
   getStudentReceivableChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
@@ -1000,6 +1001,7 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
       const recordedInvoiceIds: string[] = [];
       let totalDiscountAdjPaise = 0;
       let totalLateFeeAdjPaise = 0;
+      let cautionDepositCreditPaise = 0;
 
       for (const item of items) {
         const itemAmountPaidPaise = Math.round(item.amountPaid * 100);
@@ -1044,6 +1046,9 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
             : 0;
         totalDiscountAdjPaise += discountAdjPaise;
         totalLateFeeAdjPaise += lateFeeAdjPaise;
+        if (invoice.feeStructure?.feeHead?.isRefundable === true) {
+          cautionDepositCreditPaise += itemAmountPaidPaise;
+        }
 
         const currentDiscountPaise = toPaise(lockedInvoice.discountAmount) + discountAdjPaise;
         const currentLateFeePaise = toPaise(lockedInvoice.lateFeeAmount) + lateFeeAdjPaise;
@@ -1175,9 +1180,17 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
       const creditAccountId = await getStudentReceivableChartAccountId(school.id, tx);
 
       const formattedTotal = (totalAmountPaidPaise / 100).toFixed(2);
-      const receivableCreditPaise = Math.max(
+      const netReceivableAndCautionPaise = Math.max(
         0,
         totalAmountPaidPaise + totalDiscountAdjPaise - totalLateFeeAdjPaise,
+      );
+      const effectiveCautionCreditPaise = Math.min(
+        cautionDepositCreditPaise,
+        netReceivableAndCautionPaise,
+      );
+      const receivableCreditPaise = Math.max(
+        0,
+        netReceivableAndCautionPaise - effectiveCautionCreditPaise,
       );
 
       if (primaryPaymentId && totalAmountPaidPaise > 0) {
@@ -1213,6 +1226,15 @@ export async function processCounterCollection(input: FormData | MultiInvoiceCol
               particulars: `Counter Late Fee Assessment #${baseReceiptNumber}`,
             });
           }
+        }
+
+        if (effectiveCautionCreditPaise > 0) {
+          const cautionAccountId = await getCautionDepositChartAccountId(school.id, tx);
+          voucherLines.push({
+            accountId: cautionAccountId,
+            creditAmount: (effectiveCautionCreditPaise / 100).toFixed(2),
+            particulars: `Refundable Caution Deposit #${baseReceiptNumber}`,
+          });
         }
 
         if (receivableCreditPaise > 0) {

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { withTenant } from "@/db";
-import { academicYears, feeConcessions, feeInvoices, students } from "@/db/schema";
+import { academicYears, bankAccounts, feeConcessions, feeInvoices, students } from "@/db/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { decryptData } from "@/lib/encryption";
@@ -36,7 +36,7 @@ export default async function ConcessionApprovalsPage() {
 
   const [data, rteClaims] = await Promise.all([
     withTenant(school.id, async (tx) => {
-      const [concessions, studentRows, yearRows, invoiceRows] = await Promise.all([
+      const [concessions, studentRows, yearRows, invoiceRows, bankAccountRows] = await Promise.all([
         tx.query.feeConcessions.findMany({
           where: eq(feeConcessions.schoolId, school.id),
           orderBy: [desc(feeConcessions.createdAt)],
@@ -64,6 +64,10 @@ export default async function ConcessionApprovalsPage() {
             studentId: true,
             balanceAmount: true,
           },
+        }),
+        tx.query.bankAccounts.findMany({
+          where: and(eq(bankAccounts.schoolId, school.id), eq(bankAccounts.isActive, true)),
+          columns: { id: true, bankName: true, accountName: true },
         }),
       ]);
 
@@ -112,12 +116,17 @@ export default async function ConcessionApprovalsPage() {
         })),
         currentAcademicYearId:
           yearRows.find((y) => y.isActive)?.id || yearRows[0]?.id || "",
+        bankAccounts: bankAccountRows,
       };
     }),
     getRteReimbursementClaims(school.id),
   ]);
 
   const canApprove = ctx.role === "PRINCIPAL" || ctx.role === "SUPER_ADMIN";
+  const canSettleRte =
+    ctx.role === "SUPER_ADMIN" ||
+    ctx.role === "SCHOOL_ADMIN" ||
+    ctx.role === "ACCOUNTANT";
 
   return (
     <ConcessionApprovalsClient
@@ -131,7 +140,9 @@ export default async function ConcessionApprovalsPage() {
         exemptedAmount: r.tuitionExemptedAmount,
         claimStatus: r.claimStatus,
       }))}
+      bankAccounts={data.bankAccounts}
       canApprove={canApprove}
+      canSettleRte={canSettleRte}
     />
   );
 }
