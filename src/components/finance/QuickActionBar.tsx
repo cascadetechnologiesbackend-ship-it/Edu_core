@@ -77,7 +77,11 @@ export function QuickActionBar({
     if (onOpenBRS) {
       onOpenBRS();
     } else {
-      router.push("/school/accounts/bank-reconciliation");
+      router.push(
+        userRole === "ACCOUNTANT"
+          ? "/accountant/bank-reconciliation"
+          : "/school/accounting/bank-reconciliation",
+      );
     }
   };
 
@@ -119,55 +123,55 @@ export function QuickActionBar({
   const adminDefaultActions: QuickActionItem[] = [
     ...(onOpenCollect
       ? [
-          {
-            id: "collect",
-            label: "Collect Fee",
-            icon: CreditCard,
-            shortcut: "C",
-            onClick: onOpenCollect,
-            variant: "primary" as const,
-            rolesAllowed: ["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"],
-          },
-        ]
+        {
+          id: "collect",
+          label: "Collect Fee",
+          icon: CreditCard,
+          shortcut: "C",
+          onClick: onOpenCollect,
+          variant: "primary" as const,
+          rolesAllowed: ["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"],
+        },
+      ]
       : []),
     ...(onOpenIncome
       ? [
-          {
-            id: "income",
-            label: "+ Income",
-            icon: ArrowDownRight,
-            shortcut: "I",
-            onClick: onOpenIncome,
-            variant: "success" as const,
-            rolesAllowed: ["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"],
-          },
-        ]
+        {
+          id: "income",
+          label: "+ Income",
+          icon: ArrowDownRight,
+          shortcut: "I",
+          onClick: onOpenIncome,
+          variant: "success" as const,
+          rolesAllowed: ["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"],
+        },
+      ]
       : []),
     ...(onOpenExpense
       ? [
-          {
-            id: "expense",
-            label: "+ Expense",
-            icon: ArrowUpRight,
-            shortcut: "E",
-            onClick: onOpenExpense,
-            variant: "secondary" as const,
-            rolesAllowed: ["SUPER_ADMIN", "SCHOOL_ADMIN"],
-          },
-        ]
+        {
+          id: "expense",
+          label: "+ Expense",
+          icon: ArrowUpRight,
+          shortcut: "E",
+          onClick: onOpenExpense,
+          variant: "secondary" as const,
+          rolesAllowed: ["SUPER_ADMIN", "SCHOOL_ADMIN"],
+        },
+      ]
       : []),
     ...(onExport
       ? [
-          {
-            id: "export",
-            label: "Export",
-            icon: Download,
-            shortcut: "X",
-            onClick: onExport,
-            variant: "outline" as const,
-            rolesAllowed: ["SUPER_ADMIN", "SCHOOL_ADMIN"],
-          },
-        ]
+        {
+          id: "export",
+          label: "Export",
+          icon: Download,
+          shortcut: "X",
+          onClick: onExport,
+          variant: "outline" as const,
+          rolesAllowed: ["SUPER_ADMIN", "SCHOOL_ADMIN"],
+        },
+      ]
       : []),
   ];
 
@@ -194,15 +198,15 @@ export function QuickActionBar({
               className={cn(
                 "inline-flex items-center gap-2 px-3.5 py-2 min-h-[44px] rounded-xl text-xs md:text-sm font-semibold transition-all duration-150 active:scale-95 shadow-sm",
                 item.variant === "primary" &&
-                  "bg-[#248A3D] hover:bg-[#1f7232] dark:bg-[#30D158] dark:hover:bg-[#28b84d] text-white dark:text-black shadow-sm",
+                "bg-[#248A3D] hover:bg-[#1f7232] dark:bg-[#30D158] dark:hover:bg-[#28b84d] text-white dark:text-black shadow-sm",
                 item.variant === "success" &&
-                  "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-500/20",
+                "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-500/20",
                 item.variant === "secondary" &&
-                  "bg-muted/60 hover:bg-card text-foreground dark:bg-muted dark:hover:bg-muted/80",
+                "bg-muted/60 hover:bg-card text-foreground dark:bg-muted dark:hover:bg-muted/80",
                 item.variant === "danger" &&
-                  "bg-rose-600 hover:bg-rose-700 text-white shadow-rose-500/20",
+                "bg-rose-600 hover:bg-rose-700 text-white shadow-rose-500/20",
                 (!item.variant || item.variant === "outline") &&
-                  "bg-card hover:bg-muted/60 text-foreground border border-border/40"
+                "bg-card hover:bg-muted/60 text-foreground border border-border/40"
               )}
             >
               <Icon className="w-4 h-4" />
