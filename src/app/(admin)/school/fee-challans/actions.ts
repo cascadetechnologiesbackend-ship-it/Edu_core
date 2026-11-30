@@ -27,26 +27,35 @@ export async function generateChallan(formData: FormData) {
       return { success: false, message: "Invoice and Due Date are required" };
     }
 
-    const invoice = await db.query.feeInvoices.findFirst({
-      where: and(eq(feeInvoices.id, invoiceId), eq(feeInvoices.schoolId, school.id)),
+    const genRes = await withTenant(school.id, async (tx) => {
+      const invoice = await tx.query.feeInvoices.findFirst({
+        where: and(eq(feeInvoices.id, invoiceId), eq(feeInvoices.schoolId, school.id)),
+      });
+
+      if (!invoice) return { success: false as const, message: "Invoice not found" };
+      if (["PAID", "CANCELLED", "WAIVED"].includes(invoice.status) || parseFloat(invoice.balanceAmount || "0") <= 0) {
+        return { success: false as const, message: "Cannot generate challan for a paid, cancelled, or zero-balance invoice." };
+      }
+
+      const challanNumber = `CHL-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+
+      await tx.insert(feeChallans).values({
+        schoolId: school.id,
+        challanNumber,
+        studentId: invoice.studentId,
+        feeInvoiceId: invoice.id,
+        amount: invoice.balanceAmount,
+        dueDate: new Date(dueDateStr),
+        status: "GENERATED",
+      });
+
+      return { success: true as const, challanNumber };
     });
 
-    if (!invoice) return { success: false, message: "Invoice not found" };
-
-    const challanNumber = `CHL-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-
-    await db.insert(feeChallans).values({
-      schoolId: school.id,
-      challanNumber,
-      studentId: invoice.studentId,
-      feeInvoiceId: invoice.id,
-      amount: invoice.balanceAmount,
-      dueDate: new Date(dueDateStr),
-      status: "GENERATED",
-    });
+    if (!genRes.success) return genRes;
 
     revalidatePath("/school/fee-challans");
-    return { success: true, message: `Challan #${challanNumber} generated!` };
+    return { success: true, message: `Challan #${genRes.challanNumber} generated!` };
   } catch (error: any) {
     return { success: false, message: error.message };
   }
