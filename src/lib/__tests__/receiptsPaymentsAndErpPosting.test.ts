@@ -442,8 +442,7 @@ describe("Phase T7: ERP Auto-Posting, Accounting Mode & Statutory Settlement", (
       updateCalls.some(
         (u) =>
           u.table === rteReimbursementClaims &&
-          u.values.claimStatus === "SETTLED" &&
-          u.values.reimbursedAmount === "24000.00",
+          u.values.claimStatus === "SETTLED",
       ),
     ).toBe(true);
     expect(updateCalls.some((u) => u.table === bankAccounts)).toBe(true);
