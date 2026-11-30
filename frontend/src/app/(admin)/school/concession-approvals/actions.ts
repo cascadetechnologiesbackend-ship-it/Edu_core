@@ -6,6 +6,8 @@ import {
   requestFeeConcession,
   decideFeeConcession,
 } from "@schoolmitra/backend/lib/feeHardeningService";
+import { postRteClaimSettlementVoucher } from "@schoolmitra/backend/lib/erpAccountingPostingService";
+import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
 import {
   createConcessionRequestSchema,
   decideConcessionSchema,
@@ -63,6 +65,44 @@ export async function decideConcessionAction(input: {
     return {
       success: false as const,
       error: err instanceof Error ? err.message : "Failed to decide concession",
+    };
+  }
+}
+
+export async function settleRteClaimFromApprovalsAction(input: {
+  claimId: string;
+  receivedAmount: number;
+  bankAccountId?: string | null | undefined;
+  referenceNumber?: string | null | undefined;
+}) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "ACCOUNTANT",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const res = await postRteClaimSettlementVoucher(
+      school.id,
+      {
+        claimId: input.claimId,
+        receivedAmount: input.receivedAmount,
+        bankAccountId: input.bankAccountId || null,
+        referenceNumber: input.referenceNumber || null,
+      },
+      ctx.userId,
+    );
+    revalidatePath("/school/concession-approvals");
+    revalidatePath("/school/accounting/ledgers");
+    revalidatePath("/accountant/ledgers");
+    revalidatePath("/school/accounting/vouchers");
+    revalidatePath("/accountant/vouchers");
+    safeRevalidateFinancePaths();
+    return { success: true as const, ...res };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to record RTE claim settlement",
     };
   }
 }

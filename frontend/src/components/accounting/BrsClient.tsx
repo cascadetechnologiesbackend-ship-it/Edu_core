@@ -296,9 +296,9 @@ export function BrsClient({
                 const prioritizedLedger =
                   candidateIds.length > 0
                     ? [
-                        ...unreconciledLedger.filter((l) => candidateIds.includes(l.id)),
-                        ...unreconciledLedger.filter((l) => !candidateIds.includes(l.id)),
-                      ]
+                      ...unreconciledLedger.filter((l) => candidateIds.includes(l.id)),
+                      ...unreconciledLedger.filter((l) => !candidateIds.includes(l.id)),
+                    ]
                     : unreconciledLedger;
 
                 return (

@@ -11,6 +11,7 @@ import { and, eq, inArray, isNull, lt, gt, sql } from "drizzle-orm";
 import { toPaise, fromPaise, mulDivHalfUp } from "../lib/feeAssignmentEngine";
 import { getLateFeePolicy } from "../lib/feeHardeningService";
 import { logFeeAuditEvent } from "../lib/auditLogger";
+import { postLateFeeAccrualVoucher } from "../lib/erpAccountingPostingService";
 import { recordWorkerHeartbeat } from "./financeAutomation";
 
 const SYSTEM_CRON_ACTOR_ID = "00000000-0000-0000-0000-000000000000";
@@ -161,6 +162,19 @@ export async function processSchoolLateFeesAndInstallments(
         reason: `Single-accrual ${policy.mode} late fee after ${policy.graceDays}d grace`,
         performedById: SYSTEM_CRON_ACTOR_ID,
       });
+
+      await postLateFeeAccrualVoucher(
+        schoolId,
+        {
+          invoiceId: inv.id,
+          studentId: inv.studentId,
+          invoiceNumber: inv.invoiceNumber,
+          lateFeeAmount: fromPaise(addPaise),
+          academicYearId: inv.academicYearId,
+        },
+        SYSTEM_CRON_ACTOR_ID,
+        tx,
+      );
 
       lateFeesApplied++;
     }

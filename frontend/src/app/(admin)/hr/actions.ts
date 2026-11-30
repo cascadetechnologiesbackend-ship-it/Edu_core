@@ -44,6 +44,7 @@ import { generateRoleTempPassword, generateRandomTempPassword } from "@/lib/temp
 import { clearTeacherScopeCache } from "@/lib/teacherEventEngine/scopeResolver";
 import { setClassSubjectLead } from "@/app/(admin)/academics/actions/teacher-assignment.actions";
 import { upsertClassTeacherAssignmentCore } from "@/app/(admin)/academics/actions/teacher-assignment.core";
+import { postPayrollApprovalVoucher } from "@schoolmitra/backend/lib/erpAccountingPostingService";
 
 function safeRevalidate(path: string) {
   try {
@@ -2244,6 +2245,10 @@ export async function approveAndLockPayroll(runId: string) {
         }
       }
     }
+
+    await withTenant(school.id, async (tx) => {
+      await postPayrollApprovalVoucher(school.id, runId, ctx.userId, tx);
+    });
 
     safeRevalidate("/hr/payroll");
     return { success: true };

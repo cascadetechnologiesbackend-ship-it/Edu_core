@@ -342,7 +342,7 @@ export function VouchersClient({
     const expenseAcc =
       accounts.find((a) => a.type === "EXPENSE")?.id || defaultDrAcc;
     const gstInputAcc =
-      accounts.find((a) => a.code === "1410" || a.name.toLowerCase().includes("gst input"))?.id ||
+      accounts.find((a) => a.code === "1300" || a.name.toLowerCase().includes("gst input"))?.id ||
       expenseAcc;
     const tdsPayableAcc =
       accounts.find((a) => a.code === "2400" || a.name.toLowerCase().includes("tds payable"))?.id ||

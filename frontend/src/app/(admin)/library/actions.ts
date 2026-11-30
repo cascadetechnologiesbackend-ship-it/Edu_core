@@ -12,6 +12,7 @@ import {
 } from "@/db/schema";
 import { eq, and, isNull, desc, sql } from "drizzle-orm";
 import { logAuditEvent } from "@/lib/auditLogger";
+import { postLibraryFineReceiptVoucher } from "@schoolmitra/backend/lib/erpAccountingPostingService";
 import { z } from "zod";
 
 import { getClientRequestContext } from "@/lib/requestContext";
@@ -361,7 +362,7 @@ export async function returnBook(rawData: unknown) {
             (1000 * 60 * 60 * 24),
         ),
       );
-      await tx.insert(bookFines).values({
+      const fineInsert = tx.insert(bookFines).values({
         schoolId,
         bookIssueId: issue.id,
         overdueDays,
@@ -369,6 +370,24 @@ export async function returnBook(rawData: unknown) {
         isPaid: true,
         paidAt: new Date(),
       });
+      const insertedFines =
+        typeof (fineInsert as any).returning === "function"
+          ? await (fineInsert as any).returning({ id: bookFines.id })
+          : (await fineInsert, []);
+      const fineId =
+        Array.isArray(insertedFines) && insertedFines[0]?.id
+          ? insertedFines[0].id
+          : issue.id;
+      await postLibraryFineReceiptVoucher(
+        schoolId,
+        {
+          fineId,
+          issueId: issue.id,
+          amount: data.fineAmount,
+        },
+        ctx.userId,
+        tx,
+      );
     }
 
     // Increment available count in books table

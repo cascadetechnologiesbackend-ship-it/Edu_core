@@ -21,6 +21,7 @@ import {
   assertAcademicYearNotLocked,
   getBankAccountChartAccountId,
   getCashMainChartAccountId,
+  getCautionDepositChartAccountId,
   getStudentReceivableChartAccountId,
 } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
 import { invalidateFinanceOnPayment } from "@/lib/financeCache";
@@ -392,7 +393,15 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
         with: {
           payment: {
             with: {
-              invoice: true,
+              invoice: {
+                with: {
+                  feeStructure: {
+                    with: {
+                      feeHead: true,
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -495,8 +504,13 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
           .returning();
       }
 
-      // 4. Post balanced reversal PAYMENT voucher restoring student receivable
-      const debitAccountId = await getStudentReceivableChartAccountId(school.id, tx);
+      // 4. Post balanced reversal PAYMENT voucher restoring student receivable or returning caution deposit
+      const isCautionDepositRefund = Boolean(
+        (invoice as any).feeStructure?.feeHead?.isRefundable,
+      );
+      const debitAccountId = isCautionDepositRefund
+        ? await getCautionDepositChartAccountId(school.id, tx)
+        : await getStudentReceivableChartAccountId(school.id, tx);
       const creditAccountId = resolvedBankId
         ? await getBankAccountChartAccountId(school.id, resolvedBankId, tx)
         : await getCashMainChartAccountId(school.id, tx);
@@ -516,7 +530,9 @@ export async function processFeeRefund(refundId: string, bankAccountId?: string)
           {
             accountId: debitAccountId,
             debitAmount: refundAmountNum.toFixed(2),
-            particulars: `Refund Receivable Restore #${payment.receiptNumber}`,
+            particulars: isCautionDepositRefund
+              ? `Caution Deposit Refund #${payment.receiptNumber}`
+              : `Refund Receivable Restore #${payment.receiptNumber}`,
           },
           {
             accountId: creditAccountId,

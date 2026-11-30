@@ -2,7 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { decideConcessionAction, requestConcessionAction } from "./actions";
+import {
+  decideConcessionAction,
+  requestConcessionAction,
+  settleRteClaimFromApprovalsAction,
+} from "./actions";
 
 interface ConcessionView {
   id: string;
@@ -32,7 +36,9 @@ interface Props {
   students: Array<{ id: string; admissionNumber: string; name: string }>;
   academicYearId: string;
   rteClaims: RteClaimView[];
+  bankAccounts?: Array<{ id: string; bankName: string; accountName: string }>;
   canApprove: boolean;
+  canSettleRte?: boolean;
 }
 
 export default function ConcessionApprovalsClient({
@@ -40,9 +46,15 @@ export default function ConcessionApprovalsClient({
   students,
   academicYearId,
   rteClaims,
+  bankAccounts = [],
   canApprove,
+  canSettleRte = false,
 }: Props) {
   const router = useRouter();
+  const [settlingClaim, setSettlingClaim] = useState<RteClaimView | null>(null);
+  const [settleAmount, setSettleAmount] = useState("");
+  const [settleBankId, setSettleBankId] = useState("");
+  const [settleRef, setSettleRef] = useState("");
   const [tab, setTab] = useState<"APPROVALS" | "RTE">("APPROVALS");
   const [studentId, setStudentId] = useState(students[0]?.id || "");
   const [concessionName, setConcessionName] = useState("");
@@ -307,12 +319,13 @@ export default function ConcessionApprovalsClient({
                 <th className="px-4 py-3 font-medium">Student</th>
                 <th className="px-4 py-3 font-medium text-right">Exempted Amount</th>
                 <th className="px-4 py-3 font-medium">Claim Status</th>
+                {canSettleRte && <th className="px-4 py-3 font-medium text-right">Settlement</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rteClaims.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={canSettleRte ? 4 : 3} className="px-4 py-8 text-center text-slate-500">
                     No RTE 25% reimbursement claims recorded yet.
                   </td>
                 </tr>
@@ -323,7 +336,7 @@ export default function ConcessionApprovalsClient({
                       <div className="font-medium text-slate-900">{claim.studentName}</div>
                       <div className="text-xs text-slate-500">{claim.admissionNumber}</div>
                     </td>
-                    <td className="px-4 py-3 text-right font-semibold text-slate-900">
+                    <td className="px-4 py-3 text-right font-semibold text-slate-900 tabular-nums">
                       ₹{Number(claim.exemptedAmount).toLocaleString("en-IN")}
                     </td>
                     <td className="px-4 py-3">
@@ -331,11 +344,120 @@ export default function ConcessionApprovalsClient({
                         {claim.claimStatus}
                       </span>
                     </td>
+                    {canSettleRte && (
+                      <td className="px-4 py-3 text-right">
+                        {claim.claimStatus !== "SETTLED" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSettlingClaim(claim);
+                              setSettleAmount(String(claim.exemptedAmount || "0"));
+                              setSettleBankId(bankAccounts[0]?.id || "");
+                              setSettleRef("");
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium"
+                          >
+                            Record State Grant
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {settlingClaim && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-semibold text-slate-900">
+              Record RTE 25% State Reimbursement
+            </h3>
+            <p className="text-xs text-slate-600">
+              Credits 1210 RTE Receivable / 4060 Grants &amp; debits selected Bank or Cash.
+            </p>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Received Amount (₹)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={settleAmount}
+                  onChange={(e) => setSettleAmount(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Deposit Into
+                </label>
+                <select
+                  value={settleBankId}
+                  onChange={(e) => setSettleBankId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                >
+                  <option value="">Cash in Hand (1000)</option>
+                  {bankAccounts.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.bankName} • {b.accountName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Govt Sanction / UTR Reference
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. RTE-GRANT-2026-01"
+                  value={settleRef}
+                  onChange={(e) => setSettleRef(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSettlingClaim(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isPending || Number(settleAmount) <= 0}
+                onClick={() => {
+                  const targetClaim = settlingClaim;
+                  startTransition(async () => {
+                    const res = await settleRteClaimFromApprovalsAction({
+                      claimId: targetClaim.id,
+                      receivedAmount: Number(settleAmount),
+                      bankAccountId: settleBankId || null,
+                      referenceNumber: settleRef.trim() || null,
+                    });
+                    if (res.success) {
+                      setMessage("RTE state reimbursement voucher posted to General Ledger.");
+                      setSettlingClaim(null);
+                      router.refresh();
+                    } else {
+                      setMessage(res.error);
+                    }
+                  });
+                }}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium disabled:opacity-50"
+              >
+                {isPending ? "Recording..." : "Confirm Receipt"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

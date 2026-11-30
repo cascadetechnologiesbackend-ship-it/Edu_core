@@ -12,6 +12,9 @@ export default async function SchoolLedgersDirectoryPage() {
       <ChartOfAccountsClient
         basePath="/school/accounting"
         accounts={data.accounts}
+        accountingSettings={data.accountingSettings}
+        vendors={data.vendors}
+        costCentres={data.costCentres}
         canEdit={data.canEdit}
         canCreate={data.canCreate}
       />

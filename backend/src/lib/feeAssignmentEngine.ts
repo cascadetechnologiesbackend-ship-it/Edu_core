@@ -12,6 +12,10 @@ import {
 } from "@/db/schema";
 import { eq, and, asc, isNull, sql, inArray } from "drizzle-orm";
 import crypto from "crypto";
+import {
+  postFeeInvoiceAccrualVoucher,
+  postRteClaimAccrualVoucher,
+} from "./erpAccountingPostingService";
 
 export interface FeeProrationContext {
   joiningDate: string | Date;
@@ -523,7 +527,7 @@ export async function autoAssignFeeStructuresToStudent(
         .toString("hex")
         .toUpperCase()}`;
 
-      await currentTx.insert(feeInvoices).values({
+      const invoiceInsert = currentTx.insert(feeInvoices).values({
         invoiceNumber,
         schoolId: student.schoolId,
         studentId: student.id,
@@ -542,6 +546,32 @@ export async function autoAssignFeeStructuresToStudent(
           ? { concessionDetails: { proration: prorationMetadata } }
           : {}),
       });
+
+      const insertedRows =
+        typeof (invoiceInsert as any).returning === "function"
+          ? await (invoiceInsert as any).returning({ id: feeInvoices.id })
+          : (await invoiceInsert, []);
+      const insertedInvId =
+        Array.isArray(insertedRows) && insertedRows[0]?.id
+          ? insertedRows[0].id
+          : null;
+
+      if (insertedInvId) {
+        await postFeeInvoiceAccrualVoucher(
+          student.schoolId,
+          {
+            invoiceId: insertedInvId,
+            studentId: student.id,
+            invoiceNumber,
+            netAmount: fromPaise(netPaise),
+            taxAmount: fromPaise(taxPaise),
+            isRefundable: Boolean((structure.feeHead as any)?.isRefundable),
+            academicYearId: activeYear.id,
+          },
+          null,
+          currentTx,
+        );
+      }
 
       generatedCount++;
     }
@@ -1122,7 +1152,7 @@ export async function applyRteStatutoryExemption(
   const exemptedStr = fromPaise(tuitionExemptedPaise);
   const capStr = fromPaise(stateReimbursementCapPaise);
 
-  await tx
+  const claimUpsert = tx
     .insert(rteReimbursementClaims)
     .values({
       schoolId,
@@ -1146,6 +1176,26 @@ export async function applyRteStatutoryExemption(
         updatedAt: now,
       },
     });
+
+  const claimRows =
+    typeof (claimUpsert as any).returning === "function"
+      ? await (claimUpsert as any).returning({ id: rteReimbursementClaims.id })
+      : (await claimUpsert, []);
+  const claimId =
+    Array.isArray(claimRows) && claimRows[0]?.id ? claimRows[0].id : null;
+  if (claimId && tuitionExemptedPaise > 0n) {
+    await postRteClaimAccrualVoucher(
+      schoolId,
+      {
+        claimId,
+        studentId,
+        amount: exemptedStr,
+        academicYearId: student.academicYearId,
+      },
+      null,
+      tx,
+    );
+  }
 
   return { applied: true, tuitionExemptedPaise };
 }
