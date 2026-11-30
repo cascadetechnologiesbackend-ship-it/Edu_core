@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
-import { feeHeads, schools } from "@/db/schema";
+import { withTenant } from "@/db";
+import { feeHeads } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -13,14 +13,16 @@ export default async function FeeTypesPage() {
   const session = await auth();
   if (!session?.user?.schoolId) redirect("/login");
 
-  const heads = await db.query.feeHeads.findMany({
-    where: eq(feeHeads.schoolId, session.user.schoolId),
-    orderBy: [desc(feeHeads.priority), desc(feeHeads.createdAt)],
-  });
+  const heads = await withTenant(session.user.schoolId, (tx) =>
+    tx.query.feeHeads.findMany({
+      where: eq(feeHeads.schoolId, session.user.schoolId),
+      orderBy: [desc(feeHeads.priority), desc(feeHeads.createdAt)],
+    }),
+  );
 
   return (
     <div className="space-y-6">
-      <FinanceTabs activeSection="finance" />
+      <FinanceTabs activeSection="finance" userRole={session.user.role} />
 
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-card p-6 rounded-2xl border border-border/40 shadow-sm">
