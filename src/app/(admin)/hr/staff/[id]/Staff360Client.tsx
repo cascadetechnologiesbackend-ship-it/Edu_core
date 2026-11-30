@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import {
   GraduationCap,
@@ -26,16 +27,20 @@ import {
   DollarSign,
   AlertCircle,
 } from "lucide-react";
-import { AppModal } from "@/components/ui/AppModal";
 import { Avatar } from "@/components/ui/Avatar";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { MetricCard } from "@/components/ui/MetricCard";
-import {
-  AddressAutofill,
-  type AddressValue,
-  formatAddressForStorage,
-} from "@/components/forms/AddressAutofill";
+import type { AddressValue } from "@/components/forms/AddressAutofill";
+
+const AppModal = dynamic(
+  () => import("@/components/ui/AppModal").then((m) => m.AppModal),
+  { ssr: false },
+);
+const AddressAutofill = dynamic(
+  () => import("@/components/forms/AddressAutofill").then((m) => m.AddressAutofill),
+  { ssr: false },
+);
 import { toast } from "sonner";
 import {
   updateStaff,
@@ -273,6 +278,7 @@ export function Staff360Client({
     setEditLoading(true);
     setEditError(null);
     try {
+      const { formatAddressForStorage } = await import("@/components/forms/AddressAutofill");
       const formattedAddress = formatAddressForStorage(addressValue);
       const res = await updateStaff(profile.id, {
         ...editFormData,

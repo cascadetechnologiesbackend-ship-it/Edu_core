@@ -2,7 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { createIntentPrefetchHandlers } from "@/lib/modulePrepEngine";
 import {
   LayoutDashboard,
   Users,
@@ -19,6 +20,7 @@ interface MobileBottomNavProps {
 
 export function MobileBottomNav({ onOpenMenu, isMenuOpen }: MobileBottomNavProps) {
   const pathname = usePathname();
+  const router = useRouter();
 
   const navItems = [
     {
@@ -56,11 +58,17 @@ export function MobileBottomNav({ onOpenMenu, isMenuOpen }: MobileBottomNavProps
       <div className="grid grid-cols-5 h-14 items-center px-1 max-w-lg mx-auto">
         {navItems.map((item) => {
           const Icon = item.icon;
+          const intentHandlers = createIntentPrefetchHandlers(item.href, router);
           return (
             <Link
               key={item.href}
               href={item.href as any}
               prefetch={false}
+              onPointerEnter={intentHandlers.onPointerEnter}
+              onPointerLeave={intentHandlers.onPointerLeave}
+              onFocus={intentHandlers.onFocus}
+              onBlur={intentHandlers.onBlur}
+              onTouchStart={intentHandlers.onTouchStart}
               className={cn(
                 "flex flex-col items-center justify-center h-full min-h-[44px] py-1 transition-all rounded-xl select-none relative",
                 item.isActive

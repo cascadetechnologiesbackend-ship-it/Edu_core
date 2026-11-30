@@ -5,10 +5,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, UserPlus, Users, ChevronRight, Filter, ShieldAlert, KeyRound, Download } from "lucide-react";
 import { searchStudentsAction, exportStudentsAction } from "./actions";
+import dynamic from "next/dynamic";
 import { EmptyStateCTA } from "@/components/ui/EmptyStateCTA";
-import { ExportDialog, type ExportRequestPayload } from "@/components/import-export";
-import { DATASET_SCHEMAS } from "@/lib/importExportEngine";
-import { downloadExportRows } from "@/lib/exportDownload";
+import type { ExportRequestPayload } from "@/components/import-export/ExportDialog";
+
+const ExportDialog = dynamic(
+  () => import("@/components/import-export/ExportDialog").then((m) => m.ExportDialog),
+  { ssr: false }
+);
 import { toast } from "sonner";
 import { getAvatarColor, getInitials } from "@/lib/utils";
 
@@ -456,35 +460,41 @@ export function StudentDirectoryClient({
         )}
       </div>
 
-      <ExportDialog
-        open={exportOpen}
-        onOpenChange={setExportOpen}
-        datasetKey="STUDENTS"
-        filteredCount={filteredStudents.length}
-        onConfirm={async (payload: ExportRequestPayload) => {
-          const rows = await exportStudentsAction({
-            search: payload.scope === "filtered" ? searchTerm : undefined,
-            classId: payload.scope === "filtered" ? selectedClassId : "ALL",
-            status: payload.scope === "filtered" ? selectedStatus : "ALL",
-            dateFrom: payload.dateFrom,
-            dateTo: payload.dateTo,
-          });
-          const schema = DATASET_SCHEMAS.STUDENTS;
-          const cols = payload.columns.map((key) => ({
-            key,
-            label: schema.columns.find((c) => c.key === key)?.label || key,
-          }));
-          await downloadExportRows({
-            rows,
-            columns: cols,
-            format: payload.format,
-            fileName: `students-export-${new Date().toISOString().slice(0, 10)}`,
-            sheetName: "Students",
-            title: "Student Directory Export",
-          });
-          toast.success(`Exported ${rows.length} student records (${payload.format})`);
-        }}
-      />
+      {exportOpen && (
+        <ExportDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          datasetKey="STUDENTS"
+          filteredCount={filteredStudents.length}
+          onConfirm={async (payload: ExportRequestPayload) => {
+            const [rows, { DATASET_SCHEMAS }, { downloadExportRows }] = await Promise.all([
+              exportStudentsAction({
+                search: payload.scope === "filtered" ? searchTerm : undefined,
+                classId: payload.scope === "filtered" ? selectedClassId : "ALL",
+                status: payload.scope === "filtered" ? selectedStatus : "ALL",
+                dateFrom: payload.dateFrom,
+                dateTo: payload.dateTo,
+              }),
+              import("@/lib/importExportEngine"),
+              import("@/lib/exportDownload"),
+            ]);
+            const schema = DATASET_SCHEMAS.STUDENTS;
+            const cols = payload.columns.map((key) => ({
+              key,
+              label: schema.columns.find((c) => c.key === key)?.label || key,
+            }));
+            await downloadExportRows({
+              rows,
+              columns: cols,
+              format: payload.format,
+              fileName: `students-export-${new Date().toISOString().slice(0, 10)}`,
+              sheetName: "Students",
+              title: "Student Directory Export",
+            });
+            toast.success(`Exported ${rows.length} student records (${payload.format})`);
+          }}
+        />
+      )}
     </div>
   );
 }

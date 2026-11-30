@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { loadRazorpaySdk } from "@/lib/razorpayClientSdk";
 import {
@@ -20,9 +21,7 @@ import {
   AlertCircle,
   ArrowRight,
 } from "lucide-react";
-import QRCode from "qrcode";
 import { toast } from "sonner";
-import dynamic from "next/dynamic";
 import {
   searchStudentsAction,
   getStudentInvoicesAction,
@@ -407,11 +406,21 @@ export function CounterCollectionClient({
       const upiPayload = `upi://pay?pa=schoolmitra@upi&pn=${encodeURIComponent(
         schoolName
       )}&am=${grandTotalPayable.toFixed(2)}&cu=INR&tn=Fee-Adm-${selectedStudent.admissionNumber}`;
-      QRCode.toDataURL(upiPayload, { width: 160, margin: 1 })
-        .then((url) => setUpiQrUrl(url))
-        .catch(() => setUpiQrUrl(null));
+      let cancelled = false;
+      import("qrcode")
+        .then(({ default: QRCode }) => QRCode.toDataURL(upiPayload, { width: 160, margin: 1 }))
+        .then((url) => {
+          if (!cancelled) setUpiQrUrl(url);
+        })
+        .catch(() => {
+          if (!cancelled) setUpiQrUrl(null);
+        });
+      return () => {
+        cancelled = true;
+      };
     } else {
       setUpiQrUrl(null);
+      return undefined;
     }
   }, [paymentMethod, grandTotalPayable, selectedStudent, schoolName]);
 

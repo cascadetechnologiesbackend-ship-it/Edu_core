@@ -30,11 +30,25 @@ import { SyllabusCoverageCard } from "./SyllabusCoverageCard";
 import { CurriculumProgressCard } from "./CurriculumProgressCard";
 import { AssessmentScheduledCard } from "./AssessmentScheduledCard";
 
-// Academic Detail Modals
-import { HomeworkDetailModal } from "./modals/HomeworkDetailModal";
-import { ClassworkDetailModal } from "./modals/ClassworkDetailModal";
-import { SyllabusDetailModal } from "./modals/SyllabusDetailModal";
-import { AssessmentDetailModal } from "./modals/AssessmentDetailModal";
+import dynamic from "next/dynamic";
+
+// Academic Detail Modals (lazy-loaded on card click)
+const HomeworkDetailModal = dynamic(
+  () => import("./modals/HomeworkDetailModal").then((m) => m.HomeworkDetailModal),
+  { ssr: false }
+);
+const ClassworkDetailModal = dynamic(
+  () => import("./modals/ClassworkDetailModal").then((m) => m.ClassworkDetailModal),
+  { ssr: false }
+);
+const SyllabusDetailModal = dynamic(
+  () => import("./modals/SyllabusDetailModal").then((m) => m.SyllabusDetailModal),
+  { ssr: false }
+);
+const AssessmentDetailModal = dynamic(
+  () => import("./modals/AssessmentDetailModal").then((m) => m.AssessmentDetailModal),
+  { ssr: false }
+);
 
 import type { DerivedFeedCard } from "@/lib/parentEventEngine/types";
 import { useQuery } from "@tanstack/react-query";
@@ -499,34 +513,42 @@ export function ParentFeedContainer({
         </div>
       )}
 
-      {/* 5. Modals for 1-Tap Details (AC-13) */}
-      <HomeworkDetailModal
-        open={Boolean(selectedHomework)}
-        onClose={() => setSelectedHomework(null)}
-        homework={selectedHomework}
-        locale={locale}
-      />
+      {/* 5. Modals for 1-Tap Details (AC-13, lazy-loaded only when opened) */}
+      {Boolean(selectedHomework) && (
+        <HomeworkDetailModal
+          open={Boolean(selectedHomework)}
+          onClose={() => setSelectedHomework(null)}
+          homework={selectedHomework}
+          locale={locale}
+        />
+      )}
 
-      <ClassworkDetailModal
-        open={Boolean(selectedClasswork)}
-        onClose={() => setSelectedClasswork(null)}
-        classwork={selectedClasswork}
-        locale={locale}
-      />
+      {Boolean(selectedClasswork) && (
+        <ClassworkDetailModal
+          open={Boolean(selectedClasswork)}
+          onClose={() => setSelectedClasswork(null)}
+          classwork={selectedClasswork}
+          locale={locale}
+        />
+      )}
 
-      <SyllabusDetailModal
-        open={Boolean(selectedSyllabus)}
-        onClose={() => setSelectedSyllabus(null)}
-        data={selectedSyllabus}
-        locale={locale}
-      />
+      {Boolean(selectedSyllabus) && (
+        <SyllabusDetailModal
+          open={Boolean(selectedSyllabus)}
+          onClose={() => setSelectedSyllabus(null)}
+          data={selectedSyllabus}
+          locale={locale}
+        />
+      )}
 
-      <AssessmentDetailModal
-        open={Boolean(selectedAssessment)}
-        onClose={() => setSelectedAssessment(null)}
-        assessment={selectedAssessment}
-        locale={locale}
-      />
+      {Boolean(selectedAssessment) && (
+        <AssessmentDetailModal
+          open={Boolean(selectedAssessment)}
+          onClose={() => setSelectedAssessment(null)}
+          assessment={selectedAssessment}
+          locale={locale}
+        />
+      )}
     </div>
   );
 }

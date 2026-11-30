@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import dynamic from "next/dynamic";
 import {
   FileSpreadsheet,
   Download,
@@ -20,12 +21,16 @@ import {
   Database,
 } from "lucide-react";
 import Link from "next/link";
-import {
-  ExportDialog,
-  ImportWizard,
-  JobStatusBadge,
-  type ImportExportJobStatus,
-} from "@/components/import-export";
+import { JobStatusBadge, type ImportExportJobStatus } from "@/components/import-export/JobStatusBadge";
+
+const ExportDialog = dynamic(
+  () => import("@/components/import-export/ExportDialog").then((m) => m.ExportDialog),
+  { ssr: false },
+);
+const ImportWizard = dynamic(
+  () => import("@/components/import-export/ImportWizard").then((m) => m.ImportWizard),
+  { ssr: false },
+);
 import {
   getAllowedExportDatasetsForRole,
   canRoleImportDataset,
@@ -714,23 +719,27 @@ ADM-2026-003,3250,2026-12-01`;
             )}
           </div>
 
-          <ExportDialog
-            open={exportDialogOpen}
-            onOpenChange={setExportDialogOpen}
-            datasetKey={exportDatasetKey}
-            onJobCompleted={() => {
-              void refreshJobs();
-            }}
-          />
+          {exportDialogOpen && (
+            <ExportDialog
+              open={exportDialogOpen}
+              onOpenChange={setExportDialogOpen}
+              datasetKey={exportDatasetKey}
+              onJobCompleted={() => {
+                void refreshJobs();
+              }}
+            />
+          )}
 
-          <ImportWizard
-            open={importWizardOpen}
-            onOpenChange={setImportWizardOpen}
-            datasetKey={importWizardKey}
-            onJobCompleted={() => {
-              void refreshJobs();
-            }}
-          />
+          {importWizardOpen && (
+            <ImportWizard
+              open={importWizardOpen}
+              onOpenChange={setImportWizardOpen}
+              datasetKey={importWizardKey}
+              onJobCompleted={() => {
+                void refreshJobs();
+              }}
+            />
+          )}
         </div>
       )}
 
