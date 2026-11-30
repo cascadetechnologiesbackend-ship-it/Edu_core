@@ -1,6 +1,7 @@
 export {
   getCachedFinanceData,
   setCachedFinanceData,
+  getOrComputeFinanceData,
   invalidateFinanceTags,
   invalidateFinanceOnPayment,
   getFinanceCacheKey,

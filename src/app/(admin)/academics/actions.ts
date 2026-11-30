@@ -395,20 +395,18 @@ export async function saveClassSubject(data: {
   };
 
   await withTenant(schoolId, async (tx) => {
-    const [cls, subj] = await Promise.all([
-      tx.query.classes.findFirst({
-        where: and(
-          eq(classes.id, data.classId),
-          eq(classes.schoolId, schoolId),
-        ),
-      }),
-      tx.query.subjects.findFirst({
-        where: and(
-          eq(subjects.id, data.subjectId),
-          eq(subjects.schoolId, schoolId),
-        ),
-      }),
-    ]);
+    const cls = await tx.query.classes.findFirst({
+      where: and(
+        eq(classes.id, data.classId),
+        eq(classes.schoolId, schoolId),
+      ),
+    });
+    const subj = await tx.query.subjects.findFirst({
+      where: and(
+        eq(subjects.id, data.subjectId),
+        eq(subjects.schoolId, schoolId),
+      ),
+    });
     if (!cls) throw new Error("Invalid class specified");
     if (!subj) throw new Error("Invalid subject specified");
 

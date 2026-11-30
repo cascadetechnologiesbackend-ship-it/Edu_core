@@ -23,33 +23,31 @@ export default async function CurriculumPage() {
 
   const school = await requireSchool(ctx);
   const data = await withTenant(school.id, async (tx) => {
-    const [mappings, subjectRows, classRows, csRows] = await Promise.all([
-      tx.query.curriculumMappings.findMany({
-        where: eq(curriculumMappings.schoolId, school.id),
-        orderBy: [asc(curriculumMappings.gradeLevel), asc(curriculumMappings.externalCode)],
-      }),
-      tx.query.subjects.findMany({
-        where: and(eq(subjects.schoolId, school.id), eq(subjects.isActive, true)),
-        orderBy: [asc(subjects.name)],
-        columns: { id: true, name: true, code: true },
-      }),
-      tx.query.classes.findMany({
-        where: and(eq(classes.schoolId, school.id), eq(classes.isActive, true)),
-        orderBy: [asc(classes.sortOrder)],
-        columns: { id: true, displayName: true, gradeLevel: true },
-      }),
-      tx.query.classSubjects.findMany({
-        where: eq(classSubjects.schoolId, school.id),
-        columns: {
-          id: true,
-          classId: true,
-          subjectId: true,
-          languageRole: true,
-          medium: true,
-          electiveBlockGroup: true,
-        },
-      }),
-    ]);
+    const mappings = await tx.query.curriculumMappings.findMany({
+      where: eq(curriculumMappings.schoolId, school.id),
+      orderBy: [asc(curriculumMappings.gradeLevel), asc(curriculumMappings.externalCode)],
+    });
+    const subjectRows = await tx.query.subjects.findMany({
+      where: and(eq(subjects.schoolId, school.id), eq(subjects.isActive, true)),
+      orderBy: [asc(subjects.name)],
+      columns: { id: true, name: true, code: true },
+    });
+    const classRows = await tx.query.classes.findMany({
+      where: and(eq(classes.schoolId, school.id), eq(classes.isActive, true)),
+      orderBy: [asc(classes.sortOrder)],
+      columns: { id: true, displayName: true, gradeLevel: true },
+    });
+    const csRows = await tx.query.classSubjects.findMany({
+      where: eq(classSubjects.schoolId, school.id),
+      columns: {
+        id: true,
+        classId: true,
+        subjectId: true,
+        languageRole: true,
+        medium: true,
+        electiveBlockGroup: true,
+      },
+    });
 
     return { mappings, subjectRows, classRows, csRows };
   });

@@ -64,36 +64,36 @@ export default async function StudentProfilePage({
       return null;
     }
 
-    // 2. Role-Based Access Control Verification for Teachers
+    // 2. Role-Based Access Control Verification for Teachers (short-circuit sequential tx reads)
     let isTeacherAssigned = false;
     if (ctx.role === "TEACHER") {
-      const [isClassTeacher, isSubjectTeacher, isClassSubjectTeacher] = await Promise.all([
-        student.currentSectionId
-          ? tx.query.sections.findFirst({
-              where: and(
-                eq(sections.id, student.currentSectionId),
-                eq(sections.classTeacherId, ctx.userId),
-              ),
-            })
-          : Promise.resolve(null),
-        student.currentSectionId
-          ? tx.query.sectionSubjectTeachers.findFirst({
+      const isClassTeacher = student.currentSectionId
+        ? await tx.query.sections.findFirst({
+            where: and(
+              eq(sections.id, student.currentSectionId),
+              eq(sections.classTeacherId, ctx.userId),
+            ),
+          })
+        : null;
+      const isSubjectTeacher =
+        !isClassTeacher && student.currentSectionId
+          ? await tx.query.sectionSubjectTeachers.findFirst({
               where: and(
                 eq(sectionSubjectTeachers.sectionId, student.currentSectionId),
                 eq(sectionSubjectTeachers.teacherId, ctx.userId),
                 eq(sectionSubjectTeachers.isActive, true),
               ),
             })
-          : Promise.resolve(null),
-        student.currentClassId
-          ? tx.query.classSubjects.findFirst({
+          : null;
+      const isClassSubjectTeacher =
+        !isClassTeacher && !isSubjectTeacher && student.currentClassId
+          ? await tx.query.classSubjects.findFirst({
               where: and(
                 eq(classSubjects.classId, student.currentClassId),
                 eq(classSubjects.assignedTeacherId, ctx.userId),
               ),
             })
-          : Promise.resolve(null),
-      ]);
+          : null;
 
       if (!isClassTeacher && !isSubjectTeacher && !isClassSubjectTeacher) {
         return { accessDenied: true as const };
@@ -116,222 +116,186 @@ export default async function StudentProfilePage({
 
     const canViewExams = ctx.role !== "TEACHER" || isTeacherAssigned;
 
-    // 3. Parallel Execution: Run all independent queries simultaneously in a single Promise.all
-    const [
-      currentClass,
-      currentSection,
-      classSubjectsList,
-      sectionAllocations,
-      attendanceEntries,
-      feeStructuresList,
-      studentInvoicesList,
-      studentConcessionsList,
-      familyMembers,
-      documents,
-      history,
-      allClasses,
-      allSecs,
-      studentMarkEntriesList,
-      studentResultSnapshotsList,
-      studentSubmissionsList,
-      termAttendanceAgg,
-    ] = await Promise.all([
-      // Current Class
-      student.currentClassId
-        ? tx.query.classes.findFirst({
-            where: eq(classes.id, student.currentClassId),
-          })
-        : Promise.resolve(null),
+    // 3. Sequential execution inside single PoolClient transaction (avoids pg@9 concurrent query warning)
+    const currentClass = student.currentClassId
+      ? await tx.query.classes.findFirst({
+          where: eq(classes.id, student.currentClassId),
+        })
+      : null;
 
-      // Current Section with classTeacher relation
-      student.currentSectionId
-        ? tx.query.sections.findFirst({
-            where: eq(sections.id, student.currentSectionId),
-            with: { classTeacher: true },
-          })
-        : Promise.resolve(null),
+    const currentSection = student.currentSectionId
+      ? await tx.query.sections.findFirst({
+          where: eq(sections.id, student.currentSectionId),
+          with: { classTeacher: true },
+        })
+      : null;
 
-      // Class Subjects
-      student.currentClassId
-        ? tx.query.classSubjects.findMany({
-            where: eq(classSubjects.classId, student.currentClassId),
-            with: {
-              subject: true,
-              teacher: true,
-            },
-          })
-        : Promise.resolve([]),
+    const classSubjectsList = student.currentClassId
+      ? await tx.query.classSubjects.findMany({
+          where: eq(classSubjects.classId, student.currentClassId),
+          with: {
+            subject: true,
+            teacher: true,
+          },
+        })
+      : [];
 
-      // Section Allocations
-      student.currentSectionId
-        ? tx.query.sectionSubjectTeachers.findMany({
-            where: and(
-              eq(sectionSubjectTeachers.sectionId, student.currentSectionId),
-              eq(sectionSubjectTeachers.isActive, true),
-            ),
-            with: {
-              teacher: true,
-            },
-          })
-        : Promise.resolve([]),
+    const sectionAllocations = student.currentSectionId
+      ? await tx.query.sectionSubjectTeachers.findMany({
+          where: and(
+            eq(sectionSubjectTeachers.sectionId, student.currentSectionId),
+            eq(sectionSubjectTeachers.isActive, true),
+          ),
+          with: {
+            teacher: true,
+          },
+        })
+      : [];
 
-      // Attendance
-      tx.query.studentAttendance.findMany({
-        where: and(
-          eq(studentAttendance.studentId, student.id),
-          eq(studentAttendance.schoolId, school.id),
-        ),
-        orderBy: [desc(studentAttendance.attendanceDate)],
-        limit: 50,
-      }),
+    const attendanceEntries = await tx.query.studentAttendance.findMany({
+      where: and(
+        eq(studentAttendance.studentId, student.id),
+        eq(studentAttendance.schoolId, school.id),
+      ),
+      orderBy: [desc(studentAttendance.attendanceDate)],
+      limit: 50,
+    });
 
-      // Fee Structures
+    const feeStructuresList =
       canViewFees && student.currentClassId
-        ? tx.query.feeStructures.findMany({
+        ? await tx.query.feeStructures.findMany({
             where: and(
               eq(feeStructures.classId, student.currentClassId),
               eq(feeStructures.schoolId, school.id),
             ),
             with: { feeHead: true },
           })
-        : Promise.resolve([]),
+        : [];
 
-      // Fee Invoices
-      canViewFees
-        ? tx.query.feeInvoices.findMany({
-            where: and(
-              eq(feeInvoices.studentId, student.id),
-              eq(feeInvoices.schoolId, school.id),
-            ),
-            with: {
-              feeStructure: {
-                with: {
-                  feeHead: true,
-                },
+    const studentInvoicesList = canViewFees
+      ? await tx.query.feeInvoices.findMany({
+          where: and(
+            eq(feeInvoices.studentId, student.id),
+            eq(feeInvoices.schoolId, school.id),
+          ),
+          with: {
+            feeStructure: {
+              with: {
+                feeHead: true,
               },
             },
-            orderBy: [desc(feeInvoices.createdAt)],
-          })
-        : Promise.resolve([]),
+          },
+          orderBy: [desc(feeInvoices.createdAt)],
+        })
+      : [];
 
-      // Fee Concessions
-      canViewFees
-        ? tx.query.feeConcessions.findMany({
-            where: and(
-              eq(feeConcessions.studentId, student.id),
-              eq(feeConcessions.schoolId, school.id),
-            ),
-          })
-        : Promise.resolve([]),
+    const studentConcessionsList = canViewFees
+      ? await tx.query.feeConcessions.findMany({
+          where: and(
+            eq(feeConcessions.studentId, student.id),
+            eq(feeConcessions.schoolId, school.id),
+          ),
+        })
+      : [];
 
-      // Family Members
-      tx.query.studentFamilyMembers.findMany({
-        where: and(
-          eq(studentFamilyMembers.studentId, student.id),
-          eq(studentFamilyMembers.schoolId, school.id),
-        ),
-      }),
+    const familyMembers = await tx.query.studentFamilyMembers.findMany({
+      where: and(
+        eq(studentFamilyMembers.studentId, student.id),
+        eq(studentFamilyMembers.schoolId, school.id),
+      ),
+    });
 
-      // Documents
-      tx.query.studentDocuments.findMany({
-        where: and(
-          eq(studentDocuments.studentId, student.id),
-          eq(studentDocuments.schoolId, school.id),
-        ),
-        orderBy: [desc(studentDocuments.createdAt)],
-      }),
+    const documents = await tx.query.studentDocuments.findMany({
+      where: and(
+        eq(studentDocuments.studentId, student.id),
+        eq(studentDocuments.schoolId, school.id),
+      ),
+      orderBy: [desc(studentDocuments.createdAt)],
+    });
 
-      // Class History
-      tx.query.studentClassHistory.findMany({
-        where: and(
-          eq(studentClassHistory.studentId, student.id),
-          eq(studentClassHistory.schoolId, school.id),
-        ),
-        with: {
-          academicYear: true,
-        },
-        orderBy: [desc(studentClassHistory.createdAt)],
-      }),
+    const history = await tx.query.studentClassHistory.findMany({
+      where: and(
+        eq(studentClassHistory.studentId, student.id),
+        eq(studentClassHistory.schoolId, school.id),
+      ),
+      with: {
+        academicYear: true,
+      },
+      orderBy: [desc(studentClassHistory.createdAt)],
+    });
 
-      // All Classes (for history resolution)
-      tx.query.classes.findMany({
-        where: eq(classes.schoolId, school.id),
-      }),
+    const allClasses = await tx.query.classes.findMany({
+      where: eq(classes.schoolId, school.id),
+    });
 
-      // All Sections (for history resolution)
-      tx.query.sections.findMany({
-        where: eq(sections.schoolId, school.id),
-      }),
+    const allSecs = await tx.query.sections.findMany({
+      where: eq(sections.schoolId, school.id),
+    });
 
-      // Mark Entries (Exams)
-      canViewExams
-        ? tx.query.markEntries.findMany({
-            where: and(
-              eq(markEntries.studentId, student.id),
-              eq(markEntries.schoolId, school.id),
-            ),
-            with: {
-              exam: true,
-              subject: true,
-              component: true,
-            },
-            orderBy: [desc(markEntries.enteredAt)],
-          })
-        : Promise.resolve([]),
+    const studentMarkEntriesList = canViewExams
+      ? await tx.query.markEntries.findMany({
+          where: and(
+            eq(markEntries.studentId, student.id),
+            eq(markEntries.schoolId, school.id),
+          ),
+          with: {
+            exam: true,
+            subject: true,
+            component: true,
+          },
+          orderBy: [desc(markEntries.enteredAt)],
+        })
+      : [];
 
-      // Result Snapshots (Report cards)
-      canViewExams
-        ? tx.query.resultSnapshots.findMany({
-            where: and(
-              eq(resultSnapshots.studentId, student.id),
-              eq(resultSnapshots.schoolId, school.id),
-              eq(resultSnapshots.isCurrent, true),
-            ),
-            with: {
-              setup: true,
-            },
-            orderBy: [desc(resultSnapshots.frozenAt)],
-          })
-        : Promise.resolve([]),
+    const studentResultSnapshotsList = canViewExams
+      ? await tx.query.resultSnapshots.findMany({
+          where: and(
+            eq(resultSnapshots.studentId, student.id),
+            eq(resultSnapshots.schoolId, school.id),
+            eq(resultSnapshots.isCurrent, true),
+          ),
+          with: {
+            setup: true,
+          },
+          orderBy: [desc(resultSnapshots.frozenAt)],
+        })
+      : [];
 
-      // Assignment Submissions (Homework)
-      tx.query.assignmentSubmissions.findMany({
-        where: and(
-          eq(assignmentSubmissions.studentId, student.id),
-          eq(assignmentSubmissions.schoolId, school.id),
-        ),
-        with: {
-          assignment: {
-            with: {
-              classSubject: {
-                with: {
-                  subject: true,
-                },
+    const studentSubmissionsList = await tx.query.assignmentSubmissions.findMany({
+      where: and(
+        eq(assignmentSubmissions.studentId, student.id),
+        eq(assignmentSubmissions.schoolId, school.id),
+      ),
+      with: {
+        assignment: {
+          with: {
+            classSubject: {
+              with: {
+                subject: true,
               },
             },
           },
         },
-        orderBy: [desc(assignmentSubmissions.submittedAt)],
-      }),
+      },
+      orderBy: [desc(assignmentSubmissions.submittedAt)],
+    });
 
-      // Term Attendance Aggregation (Truth Fix)
-      tx
-        .select({
-          status: studentAttendance.status,
-          count: sql<number>`count(*)::int`,
-        })
-        .from(studentAttendance)
-        .where(
-          and(
-            eq(studentAttendance.studentId, student.id),
-            eq(studentAttendance.schoolId, school.id),
-            student.academicYearId
-              ? eq(studentAttendance.academicYearId, student.academicYearId)
-              : undefined,
-          ),
-        )
-        .groupBy(studentAttendance.status),
-    ]);
+    const termAttendanceAgg = await tx
+      .select({
+        status: studentAttendance.status,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(studentAttendance)
+      .where(
+        and(
+          eq(studentAttendance.studentId, student.id),
+          eq(studentAttendance.schoolId, school.id),
+          student.academicYearId
+            ? eq(studentAttendance.academicYearId, student.academicYearId)
+            : undefined,
+        ),
+      )
+      .groupBy(studentAttendance.status);
 
     // 4. Resolve Subject Teachers & Staff Profiles
     const classTeacherUser = currentSection?.classTeacher;
@@ -783,30 +747,30 @@ export default async function StudentProfilePage({
     ctx.role,
   );
 
-  const [boardRegRows, sdmsFacilityRow, dpCoreRows] = await withTenant(
+  const { boardRegRows, sdmsFacilityRow, dpCoreRows } = await withTenant(
     student.schoolId,
-    async (tx) =>
-      Promise.all([
-        tx
-          .select()
-          .from(boardRegistrations)
-          .where(eq(boardRegistrations.studentId, student.id))
-          .orderBy(desc(boardRegistrations.createdAt)),
-        canViewRestrictedFacilities
-          ? tx.query.studentSdmsFacilities.findFirst({
-              where: and(
-                eq(studentSdmsFacilities.schoolId, student.schoolId),
-                eq(studentSdmsFacilities.studentId, student.id),
-              ),
-            })
-          : Promise.resolve(null),
-        tx.query.dpCoreTracker.findMany({
-          where: and(
-            eq(dpCoreTracker.schoolId, student.schoolId),
-            eq(dpCoreTracker.studentId, student.id),
-          ),
-        }),
-      ]),
+    async (tx) => {
+      const boardRegRows = await tx
+        .select()
+        .from(boardRegistrations)
+        .where(eq(boardRegistrations.studentId, student.id))
+        .orderBy(desc(boardRegistrations.createdAt));
+      const sdmsFacilityRow = canViewRestrictedFacilities
+        ? await tx.query.studentSdmsFacilities.findFirst({
+            where: and(
+              eq(studentSdmsFacilities.schoolId, student.schoolId),
+              eq(studentSdmsFacilities.studentId, student.id),
+            ),
+          })
+        : null;
+      const dpCoreRows = await tx.query.dpCoreTracker.findMany({
+        where: and(
+          eq(dpCoreTracker.schoolId, student.schoolId),
+          eq(dpCoreTracker.studentId, student.id),
+        ),
+      });
+      return { boardRegRows, sdmsFacilityRow, dpCoreRows };
+    },
   );
 
   const boardHistory: Student360Data["boardHistory"] = [

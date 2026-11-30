@@ -19,15 +19,13 @@ export default async function RolloverPage() {
 
   const school = await requireSchool(ctx);
   const data = await withTenant(school.id, async (tx) => {
-    const [years, runs] = await Promise.all([
-      tx.query.academicYears.findMany({
-        where: eq(academicYears.schoolId, school.id),
-      }),
-      tx.query.rolloverRuns.findMany({
-        where: eq(rolloverRuns.schoolId, school.id),
-        orderBy: [desc(rolloverRuns.createdAt)],
-      }),
-    ]);
+    const years = await tx.query.academicYears.findMany({
+      where: eq(academicYears.schoolId, school.id),
+    });
+    const runs = await tx.query.rolloverRuns.findMany({
+      where: eq(rolloverRuns.schoolId, school.id),
+      orderBy: [desc(rolloverRuns.createdAt)],
+    });
 
     const activeYear = years.find((y) => y.isActive) || years[0] || null;
     return { years, runs, activeYearId: activeYear?.id || null };

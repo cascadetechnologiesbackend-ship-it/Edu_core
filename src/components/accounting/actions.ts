@@ -780,23 +780,21 @@ export async function getQuickVoucherFormOptionsAction() {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
     const school = await requireSchool(ctx);
     const data = await withTenant(school.id, async (tx) => {
-      const [incomes, expenses, banks] = await Promise.all([
-        tx.query.incomeHeads.findMany({
-          where: and(eq(incomeHeads.schoolId, school.id), eq(incomeHeads.isActive, true)),
-          columns: { id: true, name: true },
-          orderBy: [asc(incomeHeads.name)],
-        }),
-        tx.query.expenseHeads.findMany({
-          where: and(eq(expenseHeads.schoolId, school.id), eq(expenseHeads.isActive, true)),
-          columns: { id: true, name: true },
-          orderBy: [asc(expenseHeads.name)],
-        }),
-        tx.query.bankAccounts.findMany({
-          where: and(eq(bankAccounts.schoolId, school.id), eq(bankAccounts.isActive, true)),
-          columns: { id: true, bankName: true, accountName: true, accountNumber: true },
-          orderBy: [asc(bankAccounts.bankName)],
-        }),
-      ]);
+      const incomes = await tx.query.incomeHeads.findMany({
+        where: and(eq(incomeHeads.schoolId, school.id), eq(incomeHeads.isActive, true)),
+        columns: { id: true, name: true },
+        orderBy: [asc(incomeHeads.name)],
+      });
+      const expenses = await tx.query.expenseHeads.findMany({
+        where: and(eq(expenseHeads.schoolId, school.id), eq(expenseHeads.isActive, true)),
+        columns: { id: true, name: true },
+        orderBy: [asc(expenseHeads.name)],
+      });
+      const banks = await tx.query.bankAccounts.findMany({
+        where: and(eq(bankAccounts.schoolId, school.id), eq(bankAccounts.isActive, true)),
+        columns: { id: true, bankName: true, accountName: true, accountNumber: true },
+        orderBy: [asc(bankAccounts.bankName)],
+      });
       return { incomes, expenses, banks };
     });
     return { success: true as const, ...data };
