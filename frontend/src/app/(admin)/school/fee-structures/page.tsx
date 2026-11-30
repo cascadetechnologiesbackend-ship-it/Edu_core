@@ -5,7 +5,7 @@ import { feeHeads, feeStructures, classes, academicYears } from "@/db/schema";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { FeeSetupWorkspace } from "@/features/fees";
-import { getCached, setCached } from "@/lib/cache";
+import { getOrComputeFinanceData } from "@/lib/financeCache";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
 import { LayoutTemplate } from "lucide-react";
@@ -57,51 +57,52 @@ export default async function FeeStructuresPage() {
     );
   }
 
-  // 2. Parallelized high-performance data fetching
-  const cacheKey = `feeStructures:${activeYear.id}`;
-  const [tenantData, cachedStructures] = await Promise.all([
+  // 2. Sequential tenant transaction reads (avoids pg@9 single-client concurrency) + tenant-scoped cache
+  const [tenantData, existingStructures] = await Promise.all([
     withTenant(school.id, async (tx) => {
-      const [allYears, allClasses, allHeads] = await Promise.all([
-        tx.query.academicYears.findMany({
-          where: eq(academicYears.schoolId, school.id),
-          orderBy: [asc(academicYears.startDate)],
-        }),
-        tx.query.classes.findMany({
-          where: and(
-            eq(classes.schoolId, school.id),
-            eq(classes.academicYearId, activeYear.id),
-            eq(classes.isActive, true),
-          ),
-          orderBy: [asc(classes.sortOrder)],
-        }),
-        tx.query.feeHeads.findMany({
-          where: and(
-            eq(feeHeads.schoolId, school.id),
-            eq(feeHeads.isActive, true),
-          ),
-          orderBy: [asc(feeHeads.priority)],
-        }),
-      ]);
+      const allYears = await tx.query.academicYears.findMany({
+        where: eq(academicYears.schoolId, school.id),
+        orderBy: [asc(academicYears.startDate)],
+      });
+      const allClasses = await tx.query.classes.findMany({
+        where: and(
+          eq(classes.schoolId, school.id),
+          eq(classes.academicYearId, activeYear.id),
+          eq(classes.isActive, true),
+        ),
+        orderBy: [asc(classes.sortOrder)],
+      });
+      const allHeads = await tx.query.feeHeads.findMany({
+        where: and(
+          eq(feeHeads.schoolId, school.id),
+          eq(feeHeads.isActive, true),
+        ),
+        orderBy: [asc(feeHeads.priority)],
+      });
       return { allYears, allClasses, allHeads };
     }),
-    getCached<any[]>(cacheKey),
+    getOrComputeFinanceData<any[]>(
+      school.id,
+      "fee_structures",
+      () =>
+        withTenant(school.id, async (tx) =>
+          tx.query.feeStructures.findMany({
+            where: and(
+              eq(feeStructures.schoolId, school.id),
+              eq(feeStructures.academicYearId, activeYear.id),
+              eq(feeStructures.isActive, true),
+            ),
+          }),
+        ),
+      {
+        params: activeYear.id,
+        tags: [`fee_structures:${school.id}`, `school:${school.id}`],
+        ttlSeconds: 600,
+      },
+    ),
   ]);
 
   const { allYears, allClasses, allHeads } = tenantData;
-
-  let existingStructures = cachedStructures;
-  if (!existingStructures) {
-    existingStructures = await withTenant(school.id, async (tx) =>
-      tx.query.feeStructures.findMany({
-        where: and(
-          eq(feeStructures.schoolId, school.id),
-          eq(feeStructures.academicYearId, activeYear.id),
-          eq(feeStructures.isActive, true),
-        ),
-      })
-    );
-    await setCached(cacheKey, existingStructures);
-  }
 
   const mappedYears = allYears.map((y) => ({
     id: y.id,

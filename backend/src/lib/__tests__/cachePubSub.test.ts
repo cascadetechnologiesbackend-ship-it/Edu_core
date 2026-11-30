@@ -1,0 +1,263 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mockRedis } = vi.hoisted(() => {
+  const store = new Map<string, string>();
+  const setStore = new Map<string, Set<string>>();
+  const published: Array<{ channel: string; message: string }> = [];
+
+  function createMiniEmitter() {
+    const handlers = new Map<string, Array<(...args: any[]) => void>>();
+    return {
+      on(event: string, fn: (...args: any[]) => void) {
+        if (!handlers.has(event)) handlers.set(event, []);
+        handlers.get(event)!.push(fn);
+        return this;
+      },
+      emit(event: string, ...args: any[]) {
+        for (const fn of handlers.get(event) ?? []) fn(...args);
+        return true;
+      },
+    };
+  }
+
+  const sub = Object.assign(createMiniEmitter(), {
+    subscribe: vi.fn((_ch: string, cb?: (err?: Error | null) => void) => cb?.(null)),
+    disconnect: vi.fn(),
+  });
+
+  return {
+    mockRedis: {
+      status: "ready",
+      store,
+      setStore,
+      published,
+      sub,
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      set: vi.fn(async (key: string, val: string) => {
+        store.set(key, val);
+        return "OK";
+      }),
+      setex: vi.fn(async (key: string, _ttl: number, val: string) => {
+        store.set(key, val);
+        return "OK";
+      }),
+      del: vi.fn(async (...keys: string[]) => {
+        let count = 0;
+        for (const k of keys) {
+          if (store.delete(k)) count++;
+          if (setStore.delete(k)) count++;
+        }
+        return count;
+      }),
+      sadd: vi.fn(async (key: string, member: string) => {
+        if (!setStore.has(key)) setStore.set(key, new Set());
+        setStore.get(key)!.add(member);
+        return 1;
+      }),
+      expire: vi.fn(async () => 1),
+      smembers: vi.fn(async (key: string) => Array.from(setStore.get(key) ?? [])),
+      publish: vi.fn(async (channel: string, message: string) => {
+        published.push({ channel, message });
+        sub.emit("message", channel, message);
+        return 1;
+      }),
+      keys: vi.fn(async () => {
+        throw new Error("Blocking redis.keys() must never be called");
+      }),
+      scanStream: vi.fn(({ match }: { match: string }) => {
+        const prefix = match.replace(/\*$/, "");
+        const emitter = createMiniEmitter();
+        queueMicrotask(() => {
+          const matched = Array.from(store.keys()).filter((k) => k.startsWith(prefix));
+          if (matched.length > 0) emitter.emit("data", matched);
+          emitter.emit("end");
+        });
+        return emitter;
+      }),
+      duplicate: vi.fn(() => sub),
+    },
+  };
+});
+
+vi.mock("../rateLimiter", () => ({
+  redis: mockRedis,
+  valkey: mockRedis,
+  isRedisAvailable: () => true,
+  isValkeyAvailable: () => true,
+  recordRedisFailure: vi.fn(),
+  recordValkeyFailure: vi.fn(),
+}));
+
+import {
+  _resetMemoryCache,
+  getCachedDashboardSummary,
+  getOrComputeDashboardSummary,
+  invalidateDashboardCache,
+  setCachedDashboardSummary,
+} from "../dashboardCache";
+import {
+  _getFinanceMemoryStats,
+  _resetFinanceMemoryCache,
+  getCachedFinanceData,
+  getOrComputeFinanceData,
+  invalidateFinanceTags,
+  setCachedFinanceData,
+} from "../financeCache";
+import { buildTenantCacheKey, getCached, invalidateCache, setCached } from "../cache";
+import { invalidateSchoolCache } from "../schoolCache";
+import {
+  CACHE_INVALIDATE_CHANNEL,
+  _dispatchCacheInvalidationForTests,
+  _resetCacheInvalidationBusForTests,
+} from "../cacheInvalidationBus";
+
+describe("Phase P4: Unified Pub/Sub L1 Invalidation, Single-Flight Coalescing & Security", () => {
+  beforeEach(() => {
+    _resetMemoryCache();
+    _resetFinanceMemoryCache();
+    _resetCacheInvalidationBusForTests();
+    mockRedis.store.clear();
+    mockRedis.setStore.clear();
+    mockRedis.published.length = 0;
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    _resetMemoryCache();
+    _resetFinanceMemoryCache();
+    _resetCacheInvalidationBusForTests();
+  });
+
+  it("evicts L1 dashboard memory across simulated worker processes via Redis Pub/Sub", async () => {
+    await setCachedDashboardSummary("school-a", { totalStudents: 420 });
+    await setCachedDashboardSummary("school-b", { totalStudents: 810 });
+
+    // Remove Redis backing temporarily to simulate L1 hit only on Worker B
+    mockRedis.store.clear();
+    expect(await getCachedDashboardSummary("school-a")).toEqual({ totalStudents: 420 });
+
+    // Simulate remote Worker A publishing dashboard invalidation for school-a
+    _dispatchCacheInvalidationForTests({ kind: "dashboard", schoolId: "school-a" });
+
+    expect(await getCachedDashboardSummary("school-a")).toBeNull();
+    expect(await getCachedDashboardSummary("school-b")).toEqual({ totalStudents: 810 });
+
+    await invalidateDashboardCache("school-b");
+    expect(mockRedis.publish).toHaveBeenCalledWith(
+      CACHE_INVALIDATE_CHANNEL,
+      JSON.stringify({ kind: "dashboard", schoolId: "school-b" }),
+    );
+  });
+
+  it("evicts L1 finance entries across processes by tag without leaking memoryTagIndex on overflow", async () => {
+    // 1. Overflow beyond MAX_MEMORY_ENTRIES (1000) and verify memoryTagIndex trims evicted keys
+    for (let i = 0; i < 1050; i++) {
+      await setCachedFinanceData("school-overflow", "item", { idx: i }, {
+        params: String(i),
+        tags: [`tag:item:${i}`],
+        ttlSeconds: 300,
+      });
+    }
+    const statsAfterOverflow = _getFinanceMemoryStats();
+    expect(statsAfterOverflow.entries).toBeLessThanOrEqual(1000);
+    // Evicted keys' unique tags must have been pruned from memoryTagIndex
+    expect(statsAfterOverflow.tagIndexSize).toBeLessThanOrEqual(1000);
+
+    _resetFinanceMemoryCache();
+    mockRedis.store.clear();
+
+    // 2. Cross-process tag invalidation via Pub/Sub
+    await setCachedFinanceData("school-a", "fee_structures", [{ id: "fs-1" }], {
+      params: "ay-1",
+      tags: ["fee_structures:school-a", "school:school-a"],
+    });
+    mockRedis.store.clear();
+
+    _dispatchCacheInvalidationForTests({
+      kind: "finance",
+      schoolId: "school-a",
+      tags: ["fee_structures:school-a"],
+    });
+
+    expect(await getCachedFinanceData("school-a", "fee_structures", "ay-1")).toBeNull();
+
+    await invalidateFinanceTags("school-a", ["school:school-a"]);
+    expect(mockRedis.publish).toHaveBeenCalledWith(
+      CACHE_INVALIDATE_CHANNEL,
+      JSON.stringify({ kind: "finance", schoolId: "school-a", tags: ["school:school-a"] }),
+    );
+  });
+
+  it("coalesces concurrent cache misses via single-flight per tenant without cross-tenant bleed", async () => {
+    let dashboardCallsA = 0;
+    let dashboardCallsB = 0;
+
+    const results = await Promise.all([
+      ...Array.from({ length: 8 }, () =>
+        getOrComputeDashboardSummary("school-a", async () => {
+          dashboardCallsA++;
+          await new Promise((r) => setTimeout(r, 15));
+          return { tenant: "A", count: 100 };
+        }),
+      ),
+      ...Array.from({ length: 4 }, () =>
+        getOrComputeDashboardSummary("school-b", async () => {
+          dashboardCallsB++;
+          await new Promise((r) => setTimeout(r, 15));
+          return { tenant: "B", count: 200 };
+        }),
+      ),
+    ]);
+
+    expect(dashboardCallsA).toBe(1);
+    expect(dashboardCallsB).toBe(1);
+    expect(results.slice(0, 8).every((r) => r.tenant === "A" && r.count === 100)).toBe(true);
+    expect(results.slice(8).every((r) => r.tenant === "B" && r.count === 200)).toBe(true);
+
+    let financeCalls = 0;
+    const finRes = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        getOrComputeFinanceData("school-a", "hub_kpis", async () => {
+          financeCalls++;
+          await new Promise((r) => setTimeout(r, 10));
+          return { collected: 55000 };
+        }),
+      ),
+    );
+    expect(financeCalls).toBe(1);
+    expect(finRes.every((r) => r.collected === 55000)).toBe(true);
+  });
+
+  it("uses non-blocking scanStream instead of redis.keys during wildcard school invalidation", async () => {
+    mockRedis.store.set("cache:school:school-1", JSON.stringify({ id: "school-1" }));
+    mockRedis.store.set("cache:school:school-2", JSON.stringify({ id: "school-2" }));
+
+    await invalidateSchoolCache();
+
+    expect(mockRedis.keys).not.toHaveBeenCalled();
+    expect(mockRedis.scanStream).toHaveBeenCalledWith({
+      match: "cache:school:*",
+      count: 200,
+    });
+    expect(mockRedis.store.has("cache:school:school-1")).toBe(false);
+    expect(mockRedis.store.has("cache:school:school-2")).toBe(false);
+  });
+
+  it("enforces tenant-scoped cache keys on legacy cache.ts wrapper", async () => {
+    await expect(getCached("feeStructures:unscoped")).rejects.toThrow(
+      /Unscoped cache key rejected/,
+    );
+    await expect(setCached("global:anything", { x: 1 })).rejects.toThrow(
+      /Unscoped cache key rejected/,
+    );
+    await expect(invalidateCache("bad-key")).rejects.toThrow(
+      /Unscoped cache key rejected/,
+    );
+
+    const safeKey = buildTenantCacheKey("school-a", "settings", "v1");
+    await setCached(safeKey, { enabled: true }, 120);
+    expect(await getCached<{ enabled: boolean }>(safeKey)).toEqual({ enabled: true });
+    await invalidateCache(safeKey);
+    expect(await getCached(safeKey)).toBeNull();
+  });
+});

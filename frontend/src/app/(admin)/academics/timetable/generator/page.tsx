@@ -27,50 +27,48 @@ export default async function TimetableGeneratorPage() {
   const school = await requireSchool(ctx);
 
   const data = await withTenant(school.id, async (tx) => {
-    const [years, classRows, sectionRows, bellRows, latestRun] = await Promise.all([
-      tx.query.academicYears.findMany({
-        where: eq(academicYears.schoolId, school.id),
-        orderBy: [desc(academicYears.startDate)],
-        columns: { id: true, label: true, isActive: true },
-      }),
-      tx.query.classes.findMany({
-        where: and(
-          eq(classes.schoolId, school.id),
-          eq(classes.isActive, true),
-          isNull(classes.deletedAt),
-        ),
-        orderBy: [asc(classes.sortOrder)],
-        columns: { id: true, displayName: true },
-      }),
-      tx.query.sections.findMany({
-        where: and(
-          eq(sections.schoolId, school.id),
-          eq(sections.isActive, true),
-          isNull(sections.deletedAt),
-        ),
-        orderBy: [asc(sections.name)],
-        columns: { id: true, name: true, classId: true },
-      }),
-      tx.query.bellSchedule.findMany({
-        where: and(
-          eq(bellSchedule.schoolId, school.id),
-          eq(bellSchedule.isActive, true),
-        ),
-        columns: { id: true },
-      }),
-      tx.query.timetableGenerationRuns.findFirst({
-        where: eq(timetableGenerationRuns.schoolId, school.id),
-        orderBy: [desc(timetableGenerationRuns.createdAt)],
-        columns: {
-          id: true,
-          configId: true,
-          status: true,
-          qualityScore: true,
-          timetableVersion: true,
-          conflicts: true,
-        },
-      }),
-    ]);
+    const years = await tx.query.academicYears.findMany({
+      where: eq(academicYears.schoolId, school.id),
+      orderBy: [desc(academicYears.startDate)],
+      columns: { id: true, label: true, isActive: true },
+    });
+    const classRows = await tx.query.classes.findMany({
+      where: and(
+        eq(classes.schoolId, school.id),
+        eq(classes.isActive, true),
+        isNull(classes.deletedAt),
+      ),
+      orderBy: [asc(classes.sortOrder)],
+      columns: { id: true, displayName: true },
+    });
+    const sectionRows = await tx.query.sections.findMany({
+      where: and(
+        eq(sections.schoolId, school.id),
+        eq(sections.isActive, true),
+        isNull(sections.deletedAt),
+      ),
+      orderBy: [asc(sections.name)],
+      columns: { id: true, name: true, classId: true },
+    });
+    const bellRows = await tx.query.bellSchedule.findMany({
+      where: and(
+        eq(bellSchedule.schoolId, school.id),
+        eq(bellSchedule.isActive, true),
+      ),
+      columns: { id: true },
+    });
+    const latestRun = await tx.query.timetableGenerationRuns.findFirst({
+      where: eq(timetableGenerationRuns.schoolId, school.id),
+      orderBy: [desc(timetableGenerationRuns.createdAt)],
+      columns: {
+        id: true,
+        configId: true,
+        status: true,
+        qualityScore: true,
+        timetableVersion: true,
+        conflicts: true,
+      },
+    });
 
     const classMap = new Map(classRows.map((c) => [c.id, c.displayName]));
     return {

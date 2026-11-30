@@ -31,36 +31,34 @@ export default async function CompareTimetablePage({
   }
 
   const { sectionOptions, currentSlots } = await withTenant(school.id, async (tx) => {
-    const [classRows, sectionRows, subjectRows, activePeriods] = await Promise.all([
-      tx.query.classes.findMany({
-        where: and(
-          eq(classes.schoolId, school.id),
-          eq(classes.isActive, true),
-          isNull(classes.deletedAt),
-        ),
-        columns: { id: true, displayName: true },
-      }),
-      tx.query.sections.findMany({
-        where: and(
-          eq(sections.schoolId, school.id),
-          eq(sections.isActive, true),
-          isNull(sections.deletedAt),
-        ),
-        orderBy: [asc(sections.name)],
-        columns: { id: true, name: true, classId: true },
-      }),
-      tx.query.subjects.findMany({
-        where: eq(subjects.schoolId, school.id),
-        columns: { id: true, name: true },
-      }),
-      tx.query.timetablePeriods.findMany({
-        where: and(
-          eq(timetablePeriods.schoolId, school.id),
-          eq(timetablePeriods.isActive, true),
-        ),
-        orderBy: [asc(timetablePeriods.periodNumber)],
-      }),
-    ]);
+    const classRows = await tx.query.classes.findMany({
+      where: and(
+        eq(classes.schoolId, school.id),
+        eq(classes.isActive, true),
+        isNull(classes.deletedAt),
+      ),
+      columns: { id: true, displayName: true },
+    });
+    const sectionRows = await tx.query.sections.findMany({
+      where: and(
+        eq(sections.schoolId, school.id),
+        eq(sections.isActive, true),
+        isNull(sections.deletedAt),
+      ),
+      orderBy: [asc(sections.name)],
+      columns: { id: true, name: true, classId: true },
+    });
+    const subjectRows = await tx.query.subjects.findMany({
+      where: eq(subjects.schoolId, school.id),
+      columns: { id: true, name: true },
+    });
+    const activePeriods = await tx.query.timetablePeriods.findMany({
+      where: and(
+        eq(timetablePeriods.schoolId, school.id),
+        eq(timetablePeriods.isActive, true),
+      ),
+      orderBy: [asc(timetablePeriods.periodNumber)],
+    });
 
     const classMap = new Map(classRows.map((c) => [c.id, c.displayName]));
     const subjMap = new Map(subjectRows.map((s) => [s.id, s.name]));

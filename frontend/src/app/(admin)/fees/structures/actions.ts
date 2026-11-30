@@ -5,7 +5,7 @@ import { feeHeads, feeStructures, classes } from "@/db/schema";
 import { eq, and, sql, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { invalidateCache } from "@/lib/cache";
+import { invalidateFinanceTags } from "@/lib/financeCache";
 import { autoAssignFeeStructuresForClass } from "@/lib/feeAssignmentEngine";
 
 // ─── 1. Starter Pack Seeder ──────────────────────────────────────────────────
@@ -378,8 +378,11 @@ export async function savePricingMatrix(payload: {
       await autoAssignFeeStructuresForClass(school.id, academicYearId, classId);
     }
 
-    // Invalidate Redis cache for this academic year
-    await invalidateCache(`feeStructures:${academicYearId}`);
+    // Invalidate tenant-scoped finance cache across processes
+    await invalidateFinanceTags(school.id, [
+      `fee_structures:${school.id}`,
+      `school:${school.id}`,
+    ]);
 
     try {
       revalidatePath("/fees/structures");
@@ -499,7 +502,10 @@ export async function cloneCohortFeeStructures(payload: {
       await autoAssignFeeStructuresForClass(school.id, targetYearId, targetClass.id);
     }
 
-    await invalidateCache(`feeStructures:${targetYearId}`);
+    await invalidateFinanceTags(school.id, [
+      `fee_structures:${school.id}`,
+      `school:${school.id}`,
+    ]);
 
     try {
       revalidatePath("/fees/structures");

@@ -732,25 +732,24 @@ export default async function ParentDashboardPage({
 
   await withTenant(school.id, async (tx) => {
     if (isAllWards) {
-      const wardFeeds = await Promise.all(
-        wards.map(async (row) => {
-          const wardOpt = availableStudents.find((s) => s.id === row.id)!;
-          const wardName = wardOpt.name.split(" ")[0] || "Child";
-          const { snapshot, attendanceRate30d } = await fetchStudentSnapshot(
-            tx,
-            row,
-            wardOpt.name
-          );
-          wardOpt.attendanceRate = attendanceRate30d;
-          const cards = deriveParentFeed(row.id, now, snapshot, { wardName });
-          await syncParentFeedCards(school.id, row.id, cards, tx);
-          return {
-            studentId: row.id,
-            wardName,
-            cards,
-          };
-        })
-      );
+      const wardFeeds = [];
+      for (const row of wards) {
+        const wardOpt = availableStudents.find((s) => s.id === row.id)!;
+        const wardName = wardOpt.name.split(" ")[0] || "Child";
+        const { snapshot, attendanceRate30d } = await fetchStudentSnapshot(
+          tx,
+          row,
+          wardOpt.name
+        );
+        wardOpt.attendanceRate = attendanceRate30d;
+        const cards = deriveParentFeed(row.id, now, snapshot, { wardName });
+        await syncParentFeedCards(school.id, row.id, cards, tx);
+        wardFeeds.push({
+          studentId: row.id,
+          wardName,
+          cards,
+        });
+      }
       initialCards = mergeMultiWardFeeds(wardFeeds, now);
     } else {
       const wardOpt = availableStudents.find((s) => s.id === currentStudentRow.id)!;

@@ -67,41 +67,39 @@ export async function loadVouchersPageData(routePath: string) {
   const { ctx, school } = await requireAccountingPage(routePath);
   const [data, vendorRows, costCentreRows] = await Promise.all([
     withTenant(school.id, async (tx) => {
-      const [vRows, coaRows, bankRows] = await Promise.all([
-        tx.query.vouchers.findMany({
-          where: eq(vouchers.schoolId, school.id),
-          with: { lines: true },
-          orderBy: [desc(vouchers.voucherDate), desc(vouchers.createdAt)],
-          limit: 100,
-        }),
-        tx.query.chartOfAccounts.findMany({
-          where: and(
-            eq(chartOfAccounts.schoolId, school.id),
-            eq(chartOfAccounts.isActive, true),
-          ),
-          columns: {
-            id: true,
-            code: true,
-            name: true,
-            type: true,
-            subGroup: true,
-            tdsSection: true,
-            gstRate: true,
-          },
-        }),
-        tx.query.bankAccounts.findMany({
-          where: and(
-            eq(bankAccounts.schoolId, school.id),
-            eq(bankAccounts.isActive, true),
-          ),
-          columns: {
-            id: true,
-            bankName: true,
-            accountName: true,
-            accountNumber: true,
-          },
-        }),
-      ]);
+      const vRows = await tx.query.vouchers.findMany({
+        where: eq(vouchers.schoolId, school.id),
+        with: { lines: true },
+        orderBy: [desc(vouchers.voucherDate), desc(vouchers.createdAt)],
+        limit: 100,
+      });
+      const coaRows = await tx.query.chartOfAccounts.findMany({
+        where: and(
+          eq(chartOfAccounts.schoolId, school.id),
+          eq(chartOfAccounts.isActive, true),
+        ),
+        columns: {
+          id: true,
+          code: true,
+          name: true,
+          type: true,
+          subGroup: true,
+          tdsSection: true,
+          gstRate: true,
+        },
+      });
+      const bankRows = await tx.query.bankAccounts.findMany({
+        where: and(
+          eq(bankAccounts.schoolId, school.id),
+          eq(bankAccounts.isActive, true),
+        ),
+        columns: {
+          id: true,
+          bankName: true,
+          accountName: true,
+          accountNumber: true,
+        },
+      });
       return { vRows, coaRows, bankRows };
     }),
     listAccountingVendors(school.id).catch(() => []),
@@ -163,20 +161,18 @@ export async function loadVouchersPageData(routePath: string) {
 export async function loadApprovalsPageData(routePath: string) {
   const { school } = await requireAccountingPage(routePath, APPROVER_ROLES);
   const data = await withTenant(school.id, async (tx) => {
-    const [pending, coaRows] = await Promise.all([
-      tx.query.vouchers.findMany({
-        where: and(
-          eq(vouchers.schoolId, school.id),
-          eq(vouchers.status, "PENDING_APPROVAL"),
-        ),
-        with: { lines: true },
-        orderBy: [desc(vouchers.createdAt)],
-      }),
-      tx.query.chartOfAccounts.findMany({
-        where: eq(chartOfAccounts.schoolId, school.id),
-        columns: { id: true, code: true, name: true },
-      }),
-    ]);
+    const pending = await tx.query.vouchers.findMany({
+      where: and(
+        eq(vouchers.schoolId, school.id),
+        eq(vouchers.status, "PENDING_APPROVAL"),
+      ),
+      with: { lines: true },
+      orderBy: [desc(vouchers.createdAt)],
+    });
+    const coaRows = await tx.query.chartOfAccounts.findMany({
+      where: eq(chartOfAccounts.schoolId, school.id),
+      columns: { id: true, code: true, name: true },
+    });
     const accMap = new Map(coaRows.map((c) => [c.id, `${c.code} — ${c.name}`]));
     return pending.map((v) => ({
       id: v.id,
@@ -345,13 +341,18 @@ export async function loadReportsPageData(
     }),
   );
 
-  const [tb, ie, bs, rp, cs, gst, tds, cf, bv] = await Promise.all([
+  // Stagger heavy multi-report aggregation in bounded batches of 3 to protect pg pool headroom
+  const [tb, ie, bs] = await Promise.all([
     generateTrialBalanceReport(school.id, { startDate: s, endDate: e }),
     generateIncomeExpenditureReport(school.id, { startDate: s, endDate: e }),
     generateBalanceSheetReport(school.id, { asOfDate: e }),
+  ]);
+  const [rp, cs, gst] = await Promise.all([
     generateReceiptsAndPaymentsReport(school.id, { startDate: s, endDate: e }),
     generateConcessionSummaryReport(school.id, ay?.id || null).catch(() => null),
     generateGstSummaryReport(school.id, { startDate: s, endDate: e }),
+  ]);
+  const [tds, cf, bv] = await Promise.all([
     generateTdsPayableReport(school.id, { startDate: s, endDate: e }),
     generateCashFlowReport(school.id, { startDate: s, endDate: e }),
     ay

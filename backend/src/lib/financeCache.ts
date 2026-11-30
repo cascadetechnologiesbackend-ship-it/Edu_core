@@ -6,6 +6,11 @@ import {
   isRedisAvailable,
   recordRedisFailure,
 } from "./rateLimiter";
+import {
+  ensureCacheInvalidationSubscriber,
+  publishCacheInvalidation,
+  registerCacheInvalidationListener,
+} from "./cacheInvalidationBus";
 
 // ─── S2 Finance Cache Engine Configuration ─────────────────────────────────────
 // Governing Spec: SCHOOL-ERP-PERFORMANCE-SPEC.md v2.0 (PF-R41, PF-R45, PF-R47, PF-R80)
@@ -27,18 +32,51 @@ const financeMemoryL1 = new Map<string, MemoryCacheEntry<any>>();
 
 // Tag tracking for in-memory L1 invalidation: tag -> Set of cache keys
 const memoryTagIndex = new Map<string, Set<string>>();
+const inFlightFinance = new Map<string, Promise<any>>();
 
-/**
- * Trims in-memory cache to bound heap consumption (PF-R80).
- */
-function trimMemoryCacheIfNeeded(): void {
-  if (financeMemoryL1.size >= MAX_MEMORY_ENTRIES) {
-    const now = Date.now();
-    for (const [key, entry] of financeMemoryL1.entries()) {
-      if (entry.expiresAt <= now || financeMemoryL1.size >= MAX_MEMORY_ENTRIES) {
-        financeMemoryL1.delete(key);
+function evictFinanceMemoryKey(key: string): void {
+  const existing = financeMemoryL1.get(key);
+  if (existing) {
+    for (const tag of existing.tags) {
+      const taggedKeys = memoryTagIndex.get(tag);
+      if (taggedKeys) {
+        taggedKeys.delete(key);
+        if (taggedKeys.size === 0) {
+          memoryTagIndex.delete(tag);
+        }
       }
     }
+  }
+  financeMemoryL1.delete(key);
+}
+
+registerCacheInvalidationListener("finance", (event) => {
+  if (event.kind !== "finance" || !event.tags?.length) return;
+  for (const tag of event.tags) {
+    const keys = memoryTagIndex.get(tag);
+    if (!keys) continue;
+    for (const k of Array.from(keys)) {
+      evictFinanceMemoryKey(k);
+    }
+    memoryTagIndex.delete(tag);
+  }
+});
+
+/**
+ * Trims in-memory cache to bound heap consumption while keeping memoryTagIndex leak-free.
+ */
+function trimMemoryCacheIfNeeded(): void {
+  if (financeMemoryL1.size < MAX_MEMORY_ENTRIES) return;
+  const now = Date.now();
+  for (const [key, entry] of financeMemoryL1.entries()) {
+    if (entry.expiresAt <= now) {
+      evictFinanceMemoryKey(key);
+    }
+  }
+  while (financeMemoryL1.size >= MAX_MEMORY_ENTRIES) {
+    const oldestKey = financeMemoryL1.keys().next().value;
+    if (!oldestKey) break;
+    evictFinanceMemoryKey(oldestKey);
   }
 }
 
@@ -100,16 +138,18 @@ export async function getCachedFinanceData<T>(
   params?: Record<string, unknown> | string | null
 ): Promise<T | null> {
   if (!schoolId || !resource) return null;
+  ensureCacheInvalidationSubscriber();
   const key = getFinanceCacheKey(schoolId, resource, params);
 
-  // 1. Memory L1 Check
+  // 1. Memory L1 Check (refresh LRU insertion order & purge expired entry + tag links)
   const memEntry = financeMemoryL1.get(key);
   if (memEntry) {
     if (Date.now() < memEntry.expiresAt) {
+      financeMemoryL1.delete(key);
+      financeMemoryL1.set(key, memEntry);
       return memEntry.data as T;
     }
-    // Expired
-    financeMemoryL1.delete(key);
+    evictFinanceMemoryKey(key);
   }
 
   // 2. Redis L2 Check (if configured and available)
@@ -119,11 +159,16 @@ export async function getCachedFinanceData<T>(
       if (raw) {
         const parsed = JSON.parse(raw) as T;
         trimMemoryCacheIfNeeded();
+        const fallbackTag = `school:${schoolId}`;
         financeMemoryL1.set(key, {
           data: parsed,
           expiresAt: Date.now() + 60_000,
-          tags: [],
+          tags: [fallbackTag],
         });
+        if (!memoryTagIndex.has(fallbackTag)) {
+          memoryTagIndex.set(fallbackTag, new Set());
+        }
+        memoryTagIndex.get(fallbackTag)!.add(key);
         return parsed;
       }
     } catch (err) {
@@ -149,9 +194,13 @@ export async function setCachedFinanceData<T>(
   }
 ): Promise<void> {
   if (!schoolId || !resource || data === undefined || data === null) return;
+  ensureCacheInvalidationSubscriber();
   const key = getFinanceCacheKey(schoolId, resource, options?.params);
   const ttlSeconds = options?.ttlSeconds ?? computeFinanceJitteredTtl();
   const tags = options?.tags || [`school:${schoolId}`];
+
+  // Clean prior tag links if key is being overwritten before re-indexing
+  evictFinanceMemoryKey(key);
 
   // 1. Populate Memory L1 with full TTL for process-level fallback (PF-R80)
   trimMemoryCacheIfNeeded();
@@ -203,15 +252,15 @@ export async function invalidateFinanceTags(
   for (const tag of tags) {
     const keys = memoryTagIndex.get(tag);
     if (keys) {
-      for (const k of keys) {
+      for (const k of Array.from(keys)) {
         keysToDelete.add(k);
-        financeMemoryL1.delete(k);
+        evictFinanceMemoryKey(k);
       }
       memoryTagIndex.delete(tag);
     }
   }
 
-  // 2. Resolve keys from Redis Tag Sets
+  // 2. Resolve keys from Redis Tag Sets & broadcast cross-process L1 invalidation
   if (isRedisAvailable()) {
     try {
       for (const tag of tags) {
@@ -229,12 +278,54 @@ export async function invalidateFinanceTags(
       recordRedisFailure(err);
       // Redis error handled gracefully
     }
+    await publishCacheInvalidation({ kind: "finance", schoolId, tags });
   }
 
   // Also clean up any lingering memory entries found in Redis
   for (const k of keysToDelete) {
-    financeMemoryL1.delete(k);
+    evictFinanceMemoryKey(k);
   }
+}
+
+/**
+ * Single-flight read-through helper coalescing concurrent cache misses
+ * per (schoolId, resource, params) onto one DB computation.
+ */
+export async function getOrComputeFinanceData<T>(
+  schoolId: string,
+  resource: string,
+  computeFn: () => Promise<T>,
+  options?: {
+    params?: Record<string, unknown> | string | null;
+    tags?: string[];
+    ttlSeconds?: number;
+  }
+): Promise<T> {
+  const cached = await getCachedFinanceData<T>(schoolId, resource, options?.params);
+  if (cached !== null) {
+    return cached;
+  }
+
+  const key = getFinanceCacheKey(schoolId, resource, options?.params);
+  const existingFlight = inFlightFinance.get(key);
+  if (existingFlight) {
+    return existingFlight as Promise<T>;
+  }
+
+  const promise = (async () => {
+    try {
+      const value = await computeFn();
+      if (value !== undefined && value !== null) {
+        await setCachedFinanceData(schoolId, resource, value, options);
+      }
+      return value;
+    } finally {
+      inFlightFinance.delete(key);
+    }
+  })();
+
+  inFlightFinance.set(key, promise);
+  return promise;
 }
 
 /**
@@ -260,9 +351,18 @@ export async function invalidateFinanceOnPayment(
 }
 
 /**
- * Testing helper: resets memory L1 and tag index
+ * Testing helper: resets memory L1, tag index, and single-flight map
  */
 export function _resetFinanceMemoryCache(): void {
   financeMemoryL1.clear();
   memoryTagIndex.clear();
+  inFlightFinance.clear();
+}
+
+export function _getFinanceMemoryStats() {
+  return {
+    entries: financeMemoryL1.size,
+    tagIndexSize: memoryTagIndex.size,
+    inFlight: inFlightFinance.size,
+  };
 }

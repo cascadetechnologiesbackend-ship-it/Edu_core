@@ -2,9 +2,13 @@ import { redis, isRedisAvailable, recordRedisFailure } from "./rateLimiter";
 import { db } from "@/db";
 import { schools } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import {
+  ensureCacheInvalidationSubscriber,
+  publishCacheInvalidation,
+  registerCacheInvalidationListener,
+} from "./cacheInvalidationBus";
 
 const SCHOOL_CACHE_PREFIX = "cache:school:";
-const SCHOOL_INVALIDATE_CHANNEL = "channel:school:invalidate";
 const REDIS_TTL_SECONDS = 300; // 5 minutes in Redis
 const MEMORY_TTL_MS = 60_000; // 1 minute in memory
 const DB_FALLBACK_TTL_MS = 60_000; // 1 minute fallback TTL when Redis is offline (prevents 10s thrashing locally)
@@ -17,67 +21,57 @@ interface MemoryCacheEntry {
 }
 const memoryCache = new Map<string, MemoryCacheEntry>();
 
-let isSubscriberInitialized = false;
-
-/**
- * Initializes Redis Pub/Sub listener for cluster/multi-instance cache invalidation
- */
-function initSubscriberIfNeeded() {
-  if (isSubscriberInitialized || typeof window !== "undefined") return;
-  if (!isRedisAvailable()) return;
-  try {
-    const sub = redis.duplicate();
-    sub.on("error", (err) => {
-      recordRedisFailure(err);
-      // Ignore Redis connection errors on subscriber
-    });
-    sub.subscribe(SCHOOL_INVALIDATE_CHANNEL, (err) => {
-      if (!err) {
-        isSubscriberInitialized = true;
-      }
-    });
-    sub.on("message", (channel, message) => {
-      if (channel === SCHOOL_INVALIDATE_CHANNEL) {
-        if (message === "*") {
-          memoryCache.clear();
-        } else {
-          memoryCache.delete(message);
-        }
-      }
-    });
-  } catch (err) {
-    // Subscriber initialization fallback
+registerCacheInvalidationListener("school", (event) => {
+  if (event.kind !== "school") return;
+  if (event.schoolId === "*") {
+    memoryCache.clear();
+  } else {
+    memoryCache.delete(event.schoolId);
   }
+});
+
+async function deletePrefixNonBlocking(pattern: string): Promise<void> {
+  if (typeof (redis as { scanStream?: unknown }).scanStream !== "function") {
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const stream = redis.scanStream({ match: pattern, count: 200 });
+    const pendingDeletes: Promise<unknown>[] = [];
+    stream.on("data", (keys: string[]) => {
+      if (Array.isArray(keys) && keys.length > 0) {
+        pendingDeletes.push(redis.del(...keys));
+      }
+    });
+    stream.on("end", () => {
+      Promise.all(pendingDeletes).then(() => resolve(), reject);
+    });
+    stream.on("error", (err) => reject(err));
+  });
 }
 
 /**
  * Invalidate school cache across Redis, memory, and pub/sub subscribers.
  */
 export async function invalidateSchoolCache(schoolId?: string): Promise<void> {
-  initSubscriberIfNeeded();
+  ensureCacheInvalidationSubscriber();
   if (schoolId) {
     memoryCache.delete(schoolId);
     if (isRedisAvailable()) {
       try {
         await redis.del(`${SCHOOL_CACHE_PREFIX}${schoolId}`);
-        await redis.publish(SCHOOL_INVALIDATE_CHANNEL, schoolId);
+        await publishCacheInvalidation({ kind: "school", schoolId });
       } catch (err) {
         recordRedisFailure(err);
-        // Redis unavailable, memory cleared
       }
     }
   } else {
     memoryCache.clear();
     if (isRedisAvailable()) {
       try {
-        const keys = await redis.keys(`${SCHOOL_CACHE_PREFIX}*`);
-        if (keys.length > 0) {
-          await redis.del(...keys);
-        }
-        await redis.publish(SCHOOL_INVALIDATE_CHANNEL, "*");
+        await deletePrefixNonBlocking(`${SCHOOL_CACHE_PREFIX}*`);
+        await publishCacheInvalidation({ kind: "school", schoolId: "*" });
       } catch (err) {
         recordRedisFailure(err);
-        // Redis unavailable
       }
     }
   }
@@ -85,12 +79,9 @@ export async function invalidateSchoolCache(schoolId?: string): Promise<void> {
 
 /**
  * Fetches and caches school metadata with Redis + L1 Memory + DB Fallback.
- * In accordance with Requirement 17.2:
- * "requireSchool() uses Redis-backed cache with pub/sub invalidation; when Redis is unavailable,
- * the system falls back to direct DB queries with a reduced TTL (10 seconds) or attaches a staleness flag."
  */
 export async function getCachedSchool(schoolId: string) {
-  initSubscriberIfNeeded();
+  ensureCacheInvalidationSubscriber();
   const now = Date.now();
 
   // 1. Check L1 memory cache

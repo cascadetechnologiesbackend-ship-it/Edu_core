@@ -30,7 +30,7 @@ import {
 } from "@/db/schema";
 import { calculateSchoolProfileCompleteness } from "@/lib/profileCompleteness";
 import { eq, and, isNull, sql, inArray, ne, or, gte, lt, lte } from "drizzle-orm";
-import { getCachedDashboardSummary, setCachedDashboardSummary } from "@/lib/dashboardCache";
+import { getOrComputeDashboardSummary } from "@/lib/dashboardCache";
 import { withDataPhaseTiming } from "@/lib/serverTiming";
 import {
   Users,
@@ -774,15 +774,11 @@ export default async function DashboardPage() {
       };
     }
 
-    // 1. S2 Cache Check (5-min jittered TTL, tenant-isolated key t:{schoolId}:v1:dashboard_summary)
-    const cached = await getCachedDashboardSummary<AdminDashboardSummary>(schoolId);
-    if (cached) {
-      return cached;
-    }
-
+    // 1. S2 Cache + Single-Flight Stampede Coalescing (t:{schoolId}:v1:dashboard_summary)
+    return await getOrComputeDashboardSummary<AdminDashboardSummary>(schoolId, async () => {
     const thirtyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
 
-    // 2. Cache Miss: Execute consolidated Promise.all
+    // 2. Cache Miss: Execute consolidated Promise.all across pool connections
     const [
       activeYear,
       consolidatedCountsRaw,
@@ -1018,10 +1014,8 @@ export default async function DashboardPage() {
       },
     };
 
-    // Store in S2 Cache with jittered 5-min TTL
-    await setCachedDashboardSummary(schoolId, calculatedSummary);
-
     return calculatedSummary;
+    });
   });
 
   const metrics = [

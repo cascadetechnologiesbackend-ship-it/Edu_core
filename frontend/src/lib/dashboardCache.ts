@@ -1,6 +1,7 @@
 export {
   getCachedDashboardSummary,
   setCachedDashboardSummary,
+  getOrComputeDashboardSummary,
   invalidateDashboardCache,
   getDashboardCacheKey,
   computeJitteredTtlSeconds,
