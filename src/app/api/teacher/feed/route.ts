@@ -2,12 +2,14 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { getCachedSession } from "@/lib/serverAuth";
-import { db, withTenant } from "@/db";
+import { withTenant } from "@/db";
 import { teacherFeedCards, staff } from "@/db/schema";
-import { eq, and, gt, asc, desc, isNull, sql } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { assembleTeacherSnapshot } from "@/lib/teacherEventEngine/snapshotAssembler";
 import { deriveTeacherFeed } from "@/lib/teacherEventEngine/deriveTeacherFeed";
-import { syncTeacherFeedCards } from "@/lib/teacherEventEngine/feedPersistence";
+import { mergeTeacherFeedWithDbState } from "@/lib/teacherEventEngine/feedPersistence";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(req: Request) {
   try {
@@ -57,19 +59,19 @@ export async function GET(req: Request) {
 
       const snapshot = await assembleTeacherSnapshot(schoolId, teacherUserId, now, tx);
       const derivedCards = deriveTeacherFeed(teacherUserId, now, snapshot);
-      await syncTeacherFeedCards(schoolId, teacherUserId, derivedCards, tx);
 
-      const activeCards = await tx.query.teacherFeedCards.findMany({
-        where: and(
-          eq(teacherFeedCards.teacherUserId, teacherUserId),
-          gt(teacherFeedCards.expiresAt, now),
-          isNull(teacherFeedCards.dismissedAt)
-        ),
-        orderBy: [
-          desc(teacherFeedCards.priority),
-          desc(teacherFeedCards.activatedAt),
-        ],
+      // Read-only reconciliation: preserve dismissed/viewed state without writing during GET polls
+      const existingRows = await tx.query.teacherFeedCards.findMany({
+        where: eq(teacherFeedCards.teacherUserId, teacherUserId),
+        columns: {
+          id: true,
+          cardType: true,
+          payload: true,
+          dismissedAt: true,
+        },
       });
+
+      const activeCards = mergeTeacherFeedWithDbState(derivedCards, existingRows);
 
       return {
         cards: activeCards,
@@ -111,7 +113,11 @@ export async function POST(req: Request) {
     await withTenant(schoolId, async (tx) => {
       const condition = cardType
         ? and(eq(teacherFeedCards.teacherUserId, teacherUserId), eq(teacherFeedCards.cardType, cardType))
-        : and(eq(teacherFeedCards.teacherUserId, teacherUserId), eq(teacherFeedCards.id, cardId));
+        : cardId && UUID_REGEX.test(cardId)
+          ? and(eq(teacherFeedCards.teacherUserId, teacherUserId), eq(teacherFeedCards.id, cardId))
+          : null;
+
+      if (!condition) return;
 
       await tx
         .update(teacherFeedCards)

@@ -26,6 +26,8 @@ const AttendanceWorkbench = dynamic(
 import type { DerivedTeacherFeedCard } from "@/lib/teacherEventEngine/types";
 import { useQuery } from "@tanstack/react-query";
 import { completeLessonPlanAction } from "@/app/(teacher)/teacher/classes/classesActions";
+import { queryKeys, type QueryScope } from "@/lib/queryKeys";
+import { useOptionalQueryScope } from "@/lib/clientCacheLifecycle";
 
 export interface TeacherPreviewContext {
   isPreviewMode: boolean;
@@ -55,6 +57,7 @@ export interface TeacherFeedContainerProps {
   isDayComplete?: boolean | undefined;
   previewContext?: TeacherPreviewContext | undefined;
   isDemo?: boolean | undefined;
+  tenantScope?: QueryScope | undefined;
 }
 
 export function isNightQuietHours(date: Date = new Date()): boolean {
@@ -84,7 +87,9 @@ export function TeacherFeedContainer({
   isDayComplete,
   previewContext,
   isDemo = false,
+  tenantScope,
 }: TeacherFeedContainerProps) {
+  const scope = useOptionalQueryScope(tenantScope);
   const isNight = isNightOverride ?? isNightQuietHours(now ?? new Date());
   const effectiveIsDayComplete =
     isDayComplete !== undefined
@@ -97,7 +102,7 @@ export function TeacherFeedContainer({
   // React Query polling for live updates
   // T1 cards poll at 60s, normal feed at 5min, paused during night quiet hours
   const { data: cards = initialCards, refetch } = useQuery<DerivedTeacherFeedCard[]>({
-    queryKey: ["teacher-feed", previewContext?.previewTeacherId ?? "self"],
+    queryKey: queryKeys.teacherFeed(scope, previewContext?.previewTeacherId),
     queryFn: async () => {
       const url = previewContext?.previewTeacherId
         ? `/api/teacher/feed?previewTeacherId=${encodeURIComponent(previewContext.previewTeacherId)}`
@@ -108,6 +113,7 @@ export function TeacherFeedContainer({
       return json.cards || [];
     },
     initialData: initialCards,
+    staleTime: 60 * 1000,
     refetchInterval: (query) => {
       if (isNight) return false;
       const currentList = query.state.data ?? initialCards;

@@ -1,0 +1,131 @@
+"use client";
+
+import { useContext } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import { SessionContext } from "next-auth/react";
+import { normalizeQueryScope, type QueryScope } from "./queryKeys";
+
+let registeredQueryClient: QueryClient | null = null;
+
+const VOLATILE_LOCAL_STORAGE_KEYS = [
+  "edu_counter_recent_students",
+  "edu.recent.students",
+  "academics_tab",
+  "transport_tab",
+];
+
+const VOLATILE_LOCAL_STORAGE_PREFIXES = [
+  "edu_last_voucher_",
+  "edu.finance.tab.",
+  "edu_core_queued_",
+];
+
+export function registerQueryClient(client: QueryClient): void {
+  registeredQueryClient = client;
+}
+
+export function getRegisteredQueryClient(): QueryClient | null {
+  return registeredQueryClient;
+}
+
+export interface ClearRuntimeCacheOptions {
+  purgeServiceWorker?: boolean;
+  clearOfflineQueues?: boolean;
+  router?: { refresh?: () => void } | null;
+}
+
+/**
+ * Clears all client-side in-memory and storage caches across logout,
+ * session revocation, impersonation start/exit, or tenant/role switches.
+ */
+export async function clearClientRuntimeCaches(
+  options: ClearRuntimeCacheOptions = {},
+): Promise<void> {
+  const { purgeServiceWorker = true, clearOfflineQueues = true, router } = options;
+
+  try {
+    registeredQueryClient?.clear();
+  } catch {
+    // ignore QueryClient teardown errors
+  }
+
+  try {
+    const { resetModulePrepCache } = await import("./modulePrepEngine");
+    resetModulePrepCache();
+  } catch {
+    // ignore coordinator reset errors
+  }
+
+  if (typeof window !== "undefined") {
+    try {
+      for (const key of VOLATILE_LOCAL_STORAGE_KEYS) {
+        window.localStorage.removeItem(key);
+      }
+      const dynamicKeys: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && VOLATILE_LOCAL_STORAGE_PREFIXES.some((prefix) => k.startsWith(prefix))) {
+          dynamicKeys.push(k);
+        }
+      }
+      for (const k of dynamicKeys) {
+        window.localStorage.removeItem(k);
+      }
+    } catch {
+      // ignore storage access errors
+    }
+
+    try {
+      window.sessionStorage.clear();
+    } catch {
+      // ignore sessionStorage access errors
+    }
+
+    if (clearOfflineQueues) {
+      await import("./offline/studentSubmissionQueue")
+        .then((m) => m.clearQueuedStudentSubmissions())
+        .catch(() => {});
+    }
+
+    if (purgeServiceWorker) {
+      if ("serviceWorker" in navigator) {
+        try {
+          navigator.serviceWorker.controller?.postMessage({ type: "CLEAR_AUTH_CACHE" });
+        } catch {
+          // ignore SW messaging errors
+        }
+      }
+      if ("caches" in window) {
+        try {
+          const cacheNames = await caches.keys();
+          await Promise.all(cacheNames.map((name) => caches.delete(name)));
+        } catch {
+          // ignore CacheStorage delete errors
+        }
+      }
+    }
+  }
+
+  try {
+    router?.refresh?.();
+  } catch {
+    // ignore router refresh errors
+  }
+}
+
+/**
+ * Reads active session tenant/actor scope safely without crashing when rendered
+ * outside <SessionProvider> (e.g., isolated component unit tests).
+ */
+export function useOptionalQueryScope(override?: QueryScope) {
+  const sessionCtx = useContext(SessionContext);
+  const sessionUser = sessionCtx?.data?.user as
+    | { id?: string; schoolId?: string | null; role?: string | null }
+    | undefined;
+
+  return normalizeQueryScope({
+    schoolId: override?.schoolId ?? sessionUser?.schoolId ?? null,
+    userId: override?.userId ?? sessionUser?.id ?? null,
+    role: override?.role ?? sessionUser?.role ?? null,
+  });
+}

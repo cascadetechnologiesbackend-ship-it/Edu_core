@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Eye, LogOut, ShieldAlert, Clock } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { clearClientRuntimeCaches } from "@/lib/clientCacheLifecycle";
 
 interface ImpersonationBannerProps {
   schoolName?: string;
@@ -15,15 +15,19 @@ export function ImpersonationBanner({
   impersonatingRole = "School Administrator",
   expiresInMinutes = 58,
 }: ImpersonationBannerProps) {
-  const router = useRouter();
   const [isExiting, setIsExiting] = useState(false);
 
-  // In a real environment, this calls the superadmin.impersonation.end procedure or clears the cookie
   const handleExit = async () => {
     setIsExiting(true);
     try {
-      // Clear impersonation context and return to platform schools directory
-      document.cookie = "sm_impersonation=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+      await fetch("/api/super-admin/impersonation/exit", {
+        method: "POST",
+        credentials: "same-origin",
+      }).catch(() => {});
+      await clearClientRuntimeCaches({
+        purgeServiceWorker: true,
+        clearOfflineQueues: false,
+      });
       window.location.href = "/super-admin/schools";
     } finally {
       setIsExiting(false);

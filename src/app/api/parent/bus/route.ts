@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { getCachedSession } from "@/lib/serverAuth";
-import { db, withTenant } from "@/db";
+import { withTenant } from "@/db";
 import {
   studentBusPasses,
   routes,
@@ -16,6 +16,7 @@ import {
   isInsideCommuteWindow,
   computeBusTracking,
 } from "@/lib/parentEventEngine/busEta";
+import { resolveParentWards } from "@/lib/parentEventEngine/resolveParentWards";
 
 export async function GET(req: Request) {
   try {
@@ -25,14 +26,7 @@ export async function GET(req: Request) {
     }
 
     const { searchParams } = new URL(req.url);
-    const studentId = searchParams.get("studentId");
-
-    if (!studentId) {
-      return NextResponse.json(
-        { error: "studentId is required" },
-        { status: 400 }
-      );
-    }
+    const requestedStudentId = searchParams.get("studentId")?.trim() || null;
 
     const schoolId = session.user.schoolId;
     if (!schoolId) {
@@ -42,27 +36,47 @@ export async function GET(req: Request) {
       );
     }
 
-    // Verify access to student
-    const student = await db.query.students.findFirst({
-      where: and(eq(students.id, studentId), eq(students.schoolId, schoolId)),
-      columns: { id: true, primaryParentUserId: true, firstNameEncrypted: true, lastNameEncrypted: true },
-    });
-
-    if (!student) {
-      return NextResponse.json({ error: "Student not found" }, { status: 404 });
-    }
-
-    if (session.user.role === "PARENT" && student.primaryParentUserId !== session.user.id) {
+    if (!requestedStudentId && session.user.role !== "PARENT") {
       return NextResponse.json(
-        { error: "Access denied to this student record" },
-        { status: 403 }
+        { error: "studentId is required" },
+        { status: 400 }
       );
     }
 
     const now = new Date();
     const isCommute = isInsideCommuteWindow(now);
 
-    const busData = await withTenant(schoolId, async (tx) => {
+    const busResult = await withTenant(schoolId, async (tx) => {
+      let targetStudentId = requestedStudentId;
+
+      if (!targetStudentId) {
+        const wards = await resolveParentWards(
+          { role: session.user.role, userId: session.user.id },
+          schoolId,
+          null,
+          tx,
+        );
+        if (wards.length === 0) {
+          return { status: 404 as const, error: "Student not found" };
+        }
+        targetStudentId = wards[0]!.id;
+      } else {
+        const student = await tx.query.students.findFirst({
+          where: and(eq(students.id, targetStudentId), eq(students.schoolId, schoolId)),
+          columns: { id: true, primaryParentUserId: true },
+        });
+        if (!student) {
+          return { status: 404 as const, error: "Student not found" };
+        }
+        if (session.user.role === "PARENT" && student.primaryParentUserId !== session.user.id) {
+          return {
+            status: 403 as const,
+            error: "Access denied to this student record",
+          };
+        }
+      }
+
+      const studentId = targetStudentId;
       // Find active bus pass
       const pass = await tx.query.studentBusPasses.findFirst({
         where: and(
@@ -73,7 +87,7 @@ export async function GET(req: Request) {
       });
 
       if (!pass) {
-        return { hasBusPass: false };
+        return { status: 200 as const, data: { hasBusPass: false } };
       }
 
       // Fetch route details
@@ -132,49 +146,57 @@ export async function GET(req: Request) {
       const designatedStop = stops.find((s) => s.id === pass.routeStopId) || null;
 
       return {
-        hasBusPass: true,
-        isCommuteWindow: isCommute,
-        passNumber: pass.passNumber,
-        designatedStop: designatedStop
-          ? {
-              id: designatedStop.id,
-              name: designatedStop.stopName,
-              stopOrder: designatedStop.stopOrder,
-              lat: designatedStop.gpsLatitude ? Number(designatedStop.gpsLatitude) : null,
-              lng: designatedStop.gpsLongitude ? Number(designatedStop.gpsLongitude) : null,
-              scheduledTime: designatedStop.estimatedArrivalTime,
-            }
-          : null,
-        route: route
-          ? {
-              id: route.id,
-              name: route.routeName,
-              code: route.routeCode,
-            }
-          : null,
-        vehicle: vehicle
-          ? {
-              id: vehicle.id,
-              busNumber: vehicle.busNumber,
-              capacity: vehicle.capacity,
-            }
-          : null,
-        stops: mappedStops,
-        tracking,
-        latestPing: isCommute && latestPing
-          ? {
-              lat: Number(latestPing.latitude),
-              lng: Number(latestPing.longitude),
-              speed: Number(latestPing.speed || 0),
-              recordedAt: latestPing.recordedAt,
-            }
-          : null,
+        status: 200 as const,
+        data: {
+          hasBusPass: true,
+          isCommuteWindow: isCommute,
+          passNumber: pass.passNumber,
+          designatedStop: designatedStop
+            ? {
+                id: designatedStop.id,
+                name: designatedStop.stopName,
+                stopOrder: designatedStop.stopOrder,
+                lat: designatedStop.gpsLatitude ? Number(designatedStop.gpsLatitude) : null,
+                lng: designatedStop.gpsLongitude ? Number(designatedStop.gpsLongitude) : null,
+                scheduledTime: designatedStop.estimatedArrivalTime,
+              }
+            : null,
+          route: route
+            ? {
+                id: route.id,
+                name: route.routeName,
+                code: route.routeCode,
+              }
+            : null,
+          vehicle: vehicle
+            ? {
+                id: vehicle.id,
+                busNumber: vehicle.busNumber,
+                capacity: vehicle.capacity,
+              }
+            : null,
+          stops: mappedStops,
+          tracking,
+          latestPing:
+            isCommute && latestPing
+              ? {
+                  lat: Number(latestPing.latitude),
+                  lng: Number(latestPing.longitude),
+                  speed: Number(latestPing.speed || 0),
+                  recordedAt: latestPing.recordedAt,
+                }
+              : null,
+        },
       };
     });
 
+    if (busResult.status !== 200) {
+      return NextResponse.json({ error: busResult.error }, { status: busResult.status });
+    }
+
     return NextResponse.json({
       success: true,
-      ...busData,
+      ...busResult.data,
     });
   } catch (error: any) {
     return NextResponse.json(

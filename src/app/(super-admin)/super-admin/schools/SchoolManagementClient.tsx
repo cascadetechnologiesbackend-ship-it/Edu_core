@@ -35,6 +35,7 @@ import {
   SchoolFormInput,
 } from "./actions";
 import { SchoolProvisionModal } from "./SchoolProvisionModal";
+import { clearClientRuntimeCaches } from "@/lib/clientCacheLifecycle";
 
 export interface SchoolItem {
   id: string;
@@ -305,7 +306,15 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                         <div className="inline-flex items-center gap-1.5">
                           {/* Impersonate */}
                           {!isArchived && (
-                            <form action={startImpersonationAction}>
+                            <form
+                              action={startImpersonationAction}
+                              onSubmit={() => {
+                                void clearClientRuntimeCaches({
+                                  purgeServiceWorker: false,
+                                  clearOfflineQueues: false,
+                                });
+                              }}
+                            >
                               <input type="hidden" name="schoolId" value={s.id} />
                               <input type="hidden" name="schoolName" value={s.name} />
                               <button
@@ -520,7 +529,16 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                 {/* Action Bar (Thumb Zone: UX-R20, UX-R21) */}
                 <div className="pt-2 flex items-center gap-2 border-t border-border/40">
                   {!isArchived && (
-                    <form action={startImpersonationAction} className="flex-1">
+                    <form
+                      action={startImpersonationAction}
+                      className="flex-1"
+                      onSubmit={() => {
+                        void clearClientRuntimeCaches({
+                          purgeServiceWorker: false,
+                          clearOfflineQueues: false,
+                        });
+                      }}
+                    >
                       <input type="hidden" name="schoolId" value={s.id} />
                       <input type="hidden" name="schoolName" value={s.name} />
                       <button

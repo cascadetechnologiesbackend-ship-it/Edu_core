@@ -21,6 +21,7 @@ export interface ParentIdentityHeaderProps {
   currentStudent: StudentWardOption;
   availableStudents?: StudentWardOption[] | undefined;
   onSelectStudent?: ((studentId: string) => void) | undefined;
+  onPrefetchStudent?: ((studentId: string) => void) | undefined;
   className?: string | undefined;
 }
 
@@ -28,6 +29,7 @@ export function ParentIdentityHeader({
   currentStudent,
   availableStudents = [],
   onSelectStudent,
+  onPrefetchStudent,
   className,
 }: ParentIdentityHeaderProps) {
   const avatarBg = getAvatarColor(currentStudent.name);
@@ -80,6 +82,8 @@ export function ParentIdentityHeader({
                   <button
                     key="all"
                     onClick={() => onSelectStudent?.("all")}
+                    onPointerEnter={() => onPrefetchStudent?.("all")}
+                    onFocus={() => onPrefetchStudent?.("all")}
                     className={cn(
                       "text-[10px] px-2 py-0.5 rounded-full font-medium transition-colors border",
                       currentStudent.id === "all"
@@ -93,6 +97,8 @@ export function ParentIdentityHeader({
                     <button
                       key={s.id}
                       onClick={() => onSelectStudent?.(s.id)}
+                      onPointerEnter={() => onPrefetchStudent?.(s.id)}
+                      onFocus={() => onPrefetchStudent?.(s.id)}
                       className={cn(
                         "text-[10px] px-2 py-0.5 rounded-full font-medium transition-colors border",
                         s.id === currentStudent.id
