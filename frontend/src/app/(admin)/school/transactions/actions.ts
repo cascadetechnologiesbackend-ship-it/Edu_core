@@ -78,16 +78,16 @@ export async function cancelTransaction(input: FormData | { paymentId: string; r
       // 2. If part of a multi-invoice receiptGroupId, lock ALL active sibling payments in the group
       const paymentsToReverse = targetPayment.receiptGroupId
         ? await tx
-            .select()
-            .from(feePayments)
-            .where(
-              and(
-                eq(feePayments.schoolId, school.id),
-                eq(feePayments.receiptGroupId, targetPayment.receiptGroupId),
-                eq(feePayments.isCancelled, false),
-              ),
-            )
-            .for("update")
+          .select()
+          .from(feePayments)
+          .where(
+            and(
+              eq(feePayments.schoolId, school.id),
+              eq(feePayments.receiptGroupId, targetPayment.receiptGroupId),
+              eq(feePayments.isCancelled, false),
+            ),
+          )
+          .for("update")
         : [targetPayment];
 
       const effectivePayments = paymentsToReverse.length > 0 ? paymentsToReverse : [targetPayment];
