@@ -135,9 +135,10 @@ export function PwaManager() {
       const isMobileDevice =
         /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua) ||
         (typeof window !== "undefined" && window.innerWidth <= 820);
-      if (!dismissed && isMobileDevice) {
-        setShowInstallModal(true);
-      }
+      // Passive capture only — never hijack initial mobile viewport before LCP/interaction.
+      // Users can trigger install anytime via the non-blocking "Install App" button.
+      void dismissed;
+      void isMobileDevice;
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
@@ -158,28 +159,13 @@ export function PwaManager() {
     };
   }, []);
 
-  // Show modal on mobile device when not standalone
+  // Close install modal automatically once installed/standalone; do not auto-pop on initial paint
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (isStandalone || isInstalled) {
       setShowInstallModal(false);
-      return;
     }
-
-    const dismissed = sessionStorage.getItem("edu.pwa.modal_dismissed") === "true";
-    if (dismissed) return;
-
-    let timer: NodeJS.Timeout | undefined;
-    if (isMobile) {
-      timer = setTimeout(() => {
-        setShowInstallModal(true);
-      }, 1200);
-    }
-
-    return () => {
-      if (timer) clearTimeout(timer);
-    };
-  }, [pathname, isMobile, isStandalone, isInstalled]);
+  }, [isStandalone, isInstalled]);
 
   const handleUpdateReload = () => {
     if (waitingWorker) {

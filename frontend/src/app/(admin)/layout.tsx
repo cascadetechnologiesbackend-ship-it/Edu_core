@@ -3,14 +3,14 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/layout/AdminShell";
 import { getCachedSession } from "@/lib/serverAuth";
+import { getCachedSchool } from "@/lib/schoolCache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { ImpersonationBanner } from "@/components/platform/ImpersonationBanner";
 import { SessionProvider } from "next-auth/react";
 import { verifyImpersonationToken } from "@/lib/impersonation";
 import { FpsOverlay } from "@/components/dev/FpsOverlay";
-import { CommandPalette } from "@/components/ui/CommandPalette";
-import { FinancePaletteMount } from "@/components/finance/FinanceCommandPalette";
+import { DeferredAdminPalettes } from "@/components/ui/DeferredAdminPalettes";
 
 export const metadata: Metadata = {
   title: {
@@ -98,14 +98,7 @@ export default async function AdminLayout({
   let schoolName = impersonationData?.schoolName;
   if (!schoolName && session.user.schoolId) {
     try {
-      const { db } = await import("@/db");
-      const { schools } = await import("@/db/schema");
-      const { eq } = await import("drizzle-orm");
-      const [sch] = await db
-        .select({ name: schools.name })
-        .from(schools)
-        .where(eq(schools.id, session.user.schoolId))
-        .limit(1);
+      const sch = await getCachedSchool(session.user.schoolId);
       schoolName = sch?.name;
     } catch {}
   }
@@ -143,8 +136,7 @@ export default async function AdminLayout({
           {children}
         </AdminShell>
 
-        <CommandPalette />
-        <FinancePaletteMount userRole={effectiveRole} />
+        <DeferredAdminPalettes userRole={effectiveRole} includeGlobalPalette={true} />
         <FpsOverlay />
       </div>
     </SessionProvider>

@@ -1,7 +1,7 @@
 import { db, withTenant } from "@/db";
 import { students, rightsRequests, dpdpGrievances } from "@/db/schema";
 import { eq, and, isNotNull, desc } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import Link from "next/link";
 import RightsPortalClient from "./RightsPortalClient";
 import { decryptData } from "@/lib/encryption";

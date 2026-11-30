@@ -25,7 +25,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     : "/api/auth";
 
   return (
-    <SessionProvider basePath={authBasePath}>
+    <SessionProvider
+      basePath={authBasePath}
+      refetchOnWindowFocus={false}
+      refetchWhenOffline={false}
+    >
       <QueryClientProvider client={queryClient}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           <WebVitalsReporter />

@@ -13,7 +13,7 @@ import {
   parentFeedCards,
 } from "@/db/schema";
 import { eq, and, isNull, isNotNull, sql } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import { decryptData } from "@/lib/encryption";
 import { getClientRequestContext } from "@/lib/requestContext";
 import { resolveResultVisibility } from "@/lib/gradeEngine";

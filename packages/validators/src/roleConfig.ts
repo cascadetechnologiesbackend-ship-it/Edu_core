@@ -183,7 +183,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
   STUDENT: {
     role: "STUDENT",
     displayName: "Student",
-    defaultDashboard: "/parent/dashboard",
+    defaultDashboard: "/student/dashboard",
     navItems: [
       { label: "Student Hub", href: "/student/dashboard", icon: "LayoutDashboard" },
       { label: "Homework", href: "/student/homework", icon: "BookOpen" },

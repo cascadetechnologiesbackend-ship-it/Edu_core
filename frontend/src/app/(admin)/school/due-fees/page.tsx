@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { withTenant } from "@/db";
 import { sql } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { decryptData, computeSearchHash } from "@/lib/encryption";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";

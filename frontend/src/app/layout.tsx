@@ -1,5 +1,13 @@
 import type { Metadata, Viewport } from "next";
+import { Inter } from "next/font/google";
 import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
+  display: "swap",
+  variable: "--font-inter",
+});
 
 function getMetadataBase(): URL {
   const rawUrl = process.env["NEXT_PUBLIC_APP_URL"] || process.env["VERCEL_URL"];
@@ -77,12 +85,17 @@ export const viewport: Viewport = {
   ],
 };
 
+import dynamic from "next/dynamic";
 import { Providers } from "@/components/providers/Providers";
 import { Suspense } from "react";
 import { TopProgressBar } from "@/components/layout/TopProgressBar";
 import { ClarityScript } from "@/components/analytics/ClarityScript";
-import { PwaManager } from "@/components/pwa/PwaManager";
 import { DemoTopBanner } from "@/components/demo/DemoTopBanner";
+
+const PwaManager = dynamic(
+  () => import("@/components/pwa/PwaManager").then((m) => m.PwaManager),
+  { ssr: false }
+);
 
 export default function RootLayout({
   children,
@@ -90,15 +103,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
-      </head>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
       <body className="h-dvh flex flex-col overflow-hidden bg-background antialiased font-sans">
         <Providers>
           <DemoTopBanner />

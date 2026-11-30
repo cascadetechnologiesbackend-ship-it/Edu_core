@@ -5,9 +5,7 @@ import { redirect } from "next/navigation";
 import BottomNav from "@/components/layout/BottomNav";
 import PwaHeader from "@/components/layout/PwaHeader";
 import { BookOpen } from "lucide-react";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { getCachedSchool } from "@/lib/schoolCache";
 
 import { SessionProvider } from "next-auth/react";
 import { ExamTelemetryProvider } from "@/components/telemetry/ExamTelemetryProvider";
@@ -46,10 +44,7 @@ export default async function TeacherLayout({
   // Fetch school name if available
   let schoolName = "SchoolMitra ERP";
   if (session.user.schoolId) {
-    const school = await db.query.schools.findFirst({
-      where: eq(schools.id, session.user.schoolId),
-      columns: { name: true },
-    });
+    const school = await getCachedSchool(session.user.schoolId);
     if (school?.name) {
       schoolName = school.name;
     }

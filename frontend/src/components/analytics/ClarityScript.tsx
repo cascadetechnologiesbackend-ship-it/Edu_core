@@ -4,20 +4,28 @@ import Script from "next/script";
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 
+const PUBLIC_CLARITY_PREFIXES = ["/", "/login", "/onboard", "/forgot-password", "/apply/", "/verify-tc/", "/s/"];
+
+export function isPublicAnalyticsRoute(pathname: string | null): boolean {
+  if (!pathname) return false;
+  if (pathname === "/") return true;
+  return PUBLIC_CLARITY_PREFIXES.some((prefix) => prefix !== "/" && pathname.startsWith(prefix));
+}
+
 export function ClarityScript() {
   const pathname = usePathname();
   const clarityProjectId = process.env["NEXT_PUBLIC_CLARITY_PROJECT_ID"];
-  const isEnabled = Boolean(clarityProjectId && clarityProjectId !== "sm_clarity_baseline");
+  const isPublicRoute = isPublicAnalyticsRoute(pathname);
+  const isEnabled = Boolean(
+    isPublicRoute && clarityProjectId && clarityProjectId !== "sm_clarity_baseline"
+  );
 
   useEffect(() => {
-    // If clarity is loaded, tag page navigation for heatmap tracking on /school/*
+    // Only tag public routes — third-party analytics is strictly disabled on authenticated school portals
     if (isEnabled && typeof window !== "undefined" && (window as any).clarity && pathname) {
       try {
         (window as any).clarity("set", "page", pathname);
-        if (pathname.startsWith("/school/")) {
-          (window as any).clarity("set", "section", "finance_accounts");
-        }
-      } catch (e) {
+      } catch {
         // Safe fail-silent for analytics
       }
     }

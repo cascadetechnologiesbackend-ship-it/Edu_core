@@ -8,7 +8,8 @@ import {
   schools,
 } from "@/db/schema";
 import { eq, desc, and, sql } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getCachedSchool } from "@/lib/schoolCache";
 import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
@@ -52,9 +53,7 @@ export default async function AccountsDashboardPage() {
         if (cachedSummary) {
           // Warm cache: fetch only school master, pending expense approvals, and recent ledger entries (3 queries <= 5 budget)
           const [activeSchool, pendingExpensesRaw, ledgerEntries] = await Promise.all([
-            db.query.schools.findFirst({
-              where: eq(schools.id, schoolId),
-            }),
+            getCachedSchool(schoolId),
             db.query.expenseVouchers.findMany({
               where: and(
                 eq(expenseVouchers.schoolId, schoolId),
@@ -130,9 +129,7 @@ export default async function AccountsDashboardPage() {
           pendingExpensesRaw,
           ledgerEntries,
         ] = await Promise.all([
-          db.query.schools.findFirst({
-            where: eq(schools.id, schoolId),
-          }),
+          getCachedSchool(schoolId),
           db.query.bankAccounts.findMany({
             where: eq(bankAccounts.schoolId, schoolId),
             orderBy: [desc(bankAccounts.createdAt)],

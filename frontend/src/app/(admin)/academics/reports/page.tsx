@@ -1,6 +1,6 @@
 import { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { getCachedSession as auth } from "@/lib/serverAuth";
 import { db, withTenant } from "@/db";
 import { classes, sections } from "@/db/schema";
 import { eq, and, asc } from "drizzle-orm";

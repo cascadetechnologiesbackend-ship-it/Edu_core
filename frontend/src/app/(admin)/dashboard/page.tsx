@@ -2,9 +2,9 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { auth } from "@/lib/auth";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { getCachedSession, requireAuth, requireSchool } from "@/lib/serverAuth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { db } from "@/db";
 import {
@@ -51,6 +51,215 @@ import {
 } from "lucide-react";
 import { OnboardingMetricBadge } from "@/components/telemetry/OnboardingMetricBadge";
 import { getNorthStarMetricsSummary } from "@/lib/northStarTelemetry";
+
+async function DashboardNorthStarSection({ schoolId }: { schoolId: string }) {
+  const northStarSummary = await getNorthStarMetricsSummary(schoolId).catch(() => null);
+  if (!northStarSummary) return null;
+  return (
+    <OnboardingMetricBadge
+      summary={northStarSummary.onboardingDays}
+      variant="banner"
+    />
+  );
+}
+
+async function DashboardOperationalPulseSection({
+  schoolId,
+  todayIso,
+  pulseStartOfDay,
+  pulseEndOfDay,
+}: {
+  schoolId: string;
+  todayIso: string;
+  pulseStartOfDay: Date;
+  pulseEndOfDay: Date;
+}) {
+  let unmarkedSectionsCount = 0;
+  let unmarkedSectionNames: string[] = [];
+  let teachersOnLeaveTodayCount = 0;
+  let pendingSubstitutionsCount = 0;
+  let activeCalendarEventsToday: { id: string; title: string; eventType: string | null }[] = [];
+
+  if (schoolId) {
+    try {
+      const [
+        allActiveSections,
+        markedAttendanceToday,
+        approvedLeavesToday,
+        subsToday,
+        eventsToday,
+      ] = await Promise.all([
+        db.query.sections.findMany({
+          where: and(eq(sections.schoolId, schoolId), isNull(sections.deletedAt)),
+          columns: { id: true, name: true },
+          with: { class: { columns: { displayName: true } } },
+        }),
+        db
+          .select({ sectionId: studentAttendance.sectionId })
+          .from(studentAttendance)
+          .where(
+            and(
+              eq(studentAttendance.schoolId, schoolId),
+              gte(studentAttendance.attendanceDate, pulseStartOfDay),
+              lte(studentAttendance.attendanceDate, pulseEndOfDay)
+            )
+          )
+          .groupBy(studentAttendance.sectionId),
+        db.query.leaveRequests.findMany({
+          where: and(
+            eq(leaveRequests.schoolId, schoolId),
+            eq(leaveRequests.status, "HR_APPROVED"),
+            lte(leaveRequests.startDate, pulseEndOfDay),
+            gte(leaveRequests.endDate, pulseStartOfDay)
+          ),
+          columns: { id: true, staffId: true },
+        }),
+        db.query.timetableSubstitutions.findMany({
+          where: and(
+            eq(timetableSubstitutions.schoolId, schoolId),
+            eq(timetableSubstitutions.date, todayIso)
+          ),
+          columns: { id: true, status: true, substituteTeacherId: true },
+        }),
+        db.query.academicCalendarEvents.findMany({
+          where: and(
+            eq(academicCalendarEvents.schoolId, schoolId),
+            isNull(academicCalendarEvents.deletedAt),
+            lte(academicCalendarEvents.startDate, todayIso),
+            gte(academicCalendarEvents.endDate, todayIso)
+          ),
+          columns: { id: true, title: true, eventType: true },
+          limit: 5,
+        }),
+      ]);
+
+      const markedSet = new Set(markedAttendanceToday.map((r) => r.sectionId));
+      const unmarked = (allActiveSections as any[]).filter((s) => !markedSet.has(s.id));
+      unmarkedSectionsCount = unmarked.length;
+      unmarkedSectionNames = unmarked
+        .slice(0, 5)
+        .map((s) => `${s.class?.displayName ?? "Class"} ${s.name}`.trim());
+
+      teachersOnLeaveTodayCount = new Set(
+        approvedLeavesToday.map((l) => l.staffId).filter(Boolean)
+      ).size;
+
+      pendingSubstitutionsCount = subsToday.filter(
+        (s) => !s.substituteTeacherId || s.status === "PENDING"
+      ).length;
+
+      activeCalendarEventsToday = eventsToday;
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-border/60 bg-card p-5 shadow-level-1 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
+            Today&apos;s Operational Pulse
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Live school-wide readiness for {todayIso}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <Link
+            href="/attendance"
+            prefetch={false}
+            className="px-3 py-1.5 rounded-lg bg-muted/60 hover:bg-muted font-medium text-foreground transition"
+          >
+            Attendance Monitor →
+          </Link>
+          <Link
+            href="/academics/substitutions"
+            prefetch={false}
+            className="px-3 py-1.5 rounded-lg bg-semantic-interactive/10 hover:bg-semantic-interactive/20 font-medium text-semantic-interactive transition"
+          >
+            Substitutions →
+          </Link>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <Link
+          href="/attendance"
+          prefetch={false}
+          className="rounded-xl border border-border/50 bg-background/60 p-3.5 hover:border-border transition block"
+        >
+          <p className="text-xs font-medium text-muted-foreground">Unmarked Attendance Sections</p>
+          <p
+            className={`text-2xl font-bold mt-1 ${
+              unmarkedSectionsCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
+            {unmarkedSectionsCount}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-1 truncate">
+            {unmarkedSectionsCount > 0
+              ? unmarkedSectionNames.join(", ") + (unmarkedSectionsCount > 5 ? "…" : "")
+              : "All sections marked today"}
+          </p>
+        </Link>
+
+        <Link
+          href="/hr"
+          prefetch={false}
+          className="rounded-xl border border-border/50 bg-background/60 p-3.5 hover:border-border transition block"
+        >
+          <p className="text-xs font-medium text-muted-foreground">Teachers on Approved Leave</p>
+          <p className="text-2xl font-bold text-foreground mt-1">{teachersOnLeaveTodayCount}</p>
+          <p className="text-[11px] text-muted-foreground mt-1">Approved leave today</p>
+        </Link>
+
+        <Link
+          href="/academics/substitutions"
+          prefetch={false}
+          className="rounded-xl border border-border/50 bg-background/60 p-3.5 hover:border-border transition block"
+        >
+          <p className="text-xs font-medium text-muted-foreground">Pending Substitutions</p>
+          <p
+            className={`text-2xl font-bold mt-1 ${
+              pendingSubstitutionsCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
+            {pendingSubstitutionsCount}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-1">
+            {pendingSubstitutionsCount > 0 ? "Needs substitute assignment" : "All periods covered"}
+          </p>
+        </Link>
+
+        <div className="rounded-xl border border-border/50 bg-background/60 p-3.5">
+          <p className="text-xs font-medium text-muted-foreground">Academic Calendar Today</p>
+          <p className="text-2xl font-bold text-foreground mt-1">
+            {activeCalendarEventsToday.length}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-1 truncate">
+            {activeCalendarEventsToday.length > 0
+              ? activeCalendarEventsToday.map((e) => e.title).join(" · ")
+              : "No scheduled events today"}
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DashboardPulseFallback() {
+  return (
+    <section className="rounded-2xl border border-border/60 bg-card p-5 shadow-level-1 space-y-4 animate-pulse">
+      <div className="h-4 w-48 rounded bg-muted/60" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {[1, 2, 3, 4].map((idx) => (
+          <div key={idx} className="h-24 rounded-xl bg-muted/40 border border-border/40" />
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -158,7 +367,7 @@ export default async function DashboardPage() {
   }
 
   const schoolId = ctx.schoolId || "";
-  const session = await auth();
+  const session = await getCachedSession();
 
   // Render dashboard layout based on the active role
   if (role === "TEACHER") {
@@ -303,9 +512,9 @@ export default async function DashboardPage() {
               <ul className="space-y-3 text-sm">
                 {activePublishedAssignments > 0 && (
                   <li className="flex items-center justify-between p-3 bg-muted/40 rounded-lg">
-                    <a href="/teacher/grading" className="hover:underline">
+                    <Link href="/teacher/grading" prefetch={false} className="hover:underline">
                       {activePublishedAssignments} active published assignment{activePublishedAssignments === 1 ? "" : "s"} to grade
-                    </a>
+                    </Link>
                     <span className="text-xs bg-amber-500/15 text-amber-600 dark:text-amber-400 px-2 py-0.5 rounded font-semibold">
                       {activePublishedAssignments}
                     </span>
@@ -313,9 +522,9 @@ export default async function DashboardPage() {
                 )}
                 {activeLessonPlansCount > 0 && (
                   <li className="flex items-center justify-between p-3 bg-muted/40 rounded-lg">
-                    <a href="/teacher/classes" className="hover:underline">
+                    <Link href="/teacher/classes" prefetch={false} className="hover:underline">
                       {activeLessonPlansCount} planned or in-progress lesson plan{activeLessonPlansCount === 1 ? "" : "s"}
-                    </a>
+                    </Link>
                     <span className="text-xs bg-primary/15 text-primary px-2 py-0.5 rounded font-semibold">
                       {activeLessonPlansCount}
                     </span>
@@ -872,95 +1081,12 @@ export default async function DashboardPage() {
     })
     : null;
 
-  // D1-L1: Truthful north-star metric readout
-  const northStarSummary = await getNorthStarMetricsSummary(schoolId).catch(() => null);
-
-  // Live Today Operational Pulse (un-cached for real-time accuracy)
+  // Stream North-Star & Today Operational Pulse in Suspense so TTFB/LCP aren't blocked by live pulse aggregations
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
     now.getDate()
   ).padStart(2, "0")}`;
   const pulseStartOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
   const pulseEndOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
-  let unmarkedSectionsCount = 0;
-  let unmarkedSectionNames: string[] = [];
-  let teachersOnLeaveTodayCount = 0;
-  let pendingSubstitutionsCount = 0;
-  let activeCalendarEventsToday: { id: string; title: string; eventType: string | null }[] = [];
-
-  if (schoolId) {
-    try {
-      const [
-        allActiveSections,
-        markedAttendanceToday,
-        approvedLeavesToday,
-        subsToday,
-        eventsToday,
-      ] = await Promise.all([
-        db.query.sections.findMany({
-          where: and(eq(sections.schoolId, schoolId), isNull(sections.deletedAt)),
-          columns: { id: true, name: true },
-          with: { class: { columns: { displayName: true } } },
-        }),
-        db
-          .select({ sectionId: studentAttendance.sectionId })
-          .from(studentAttendance)
-          .where(
-            and(
-              eq(studentAttendance.schoolId, schoolId),
-              gte(studentAttendance.attendanceDate, pulseStartOfDay),
-              lte(studentAttendance.attendanceDate, pulseEndOfDay)
-            )
-          )
-          .groupBy(studentAttendance.sectionId),
-        db.query.leaveRequests.findMany({
-          where: and(
-            eq(leaveRequests.schoolId, schoolId),
-            eq(leaveRequests.status, "HR_APPROVED"),
-            lte(leaveRequests.startDate, pulseEndOfDay),
-            gte(leaveRequests.endDate, pulseStartOfDay)
-          ),
-          columns: { id: true, staffId: true },
-        }),
-        db.query.timetableSubstitutions.findMany({
-          where: and(
-            eq(timetableSubstitutions.schoolId, schoolId),
-            eq(timetableSubstitutions.date, todayIso)
-          ),
-          columns: { id: true, status: true, substituteTeacherId: true },
-        }),
-        db.query.academicCalendarEvents.findMany({
-          where: and(
-            eq(academicCalendarEvents.schoolId, schoolId),
-            isNull(academicCalendarEvents.deletedAt),
-            lte(academicCalendarEvents.startDate, todayIso),
-            gte(academicCalendarEvents.endDate, todayIso)
-          ),
-          columns: { id: true, title: true, eventType: true },
-          limit: 5,
-        }),
-      ]);
-
-      const markedSet = new Set(markedAttendanceToday.map((r) => r.sectionId));
-      const unmarked = (allActiveSections as any[]).filter((s) => !markedSet.has(s.id));
-      unmarkedSectionsCount = unmarked.length;
-      unmarkedSectionNames = unmarked
-        .slice(0, 5)
-        .map((s) => `${s.class?.displayName ?? "Class"} ${s.name}`.trim());
-
-      teachersOnLeaveTodayCount = new Set(
-        approvedLeavesToday.map((l) => l.staffId).filter(Boolean)
-      ).size;
-
-      pendingSubstitutionsCount = subsToday.filter(
-        (s) => !s.substituteTeacherId || s.status === "PENDING"
-      ).length;
-
-      activeCalendarEventsToday = eventsToday;
-    } catch {
-      // Non-fatal fallback
-    }
-  }
 
   return (
     <div className="space-y-8">
@@ -994,99 +1120,19 @@ export default async function DashboardPage() {
       </div>
 
       {/* North-Star Onboarding Clock Readout (D1-L1) */}
-      {northStarSummary && (
-        <OnboardingMetricBadge
-          summary={northStarSummary.onboardingDays}
-          variant="banner"
-        />
-      )}
+      <Suspense fallback={null}>
+        <DashboardNorthStarSection schoolId={schoolId} />
+      </Suspense>
 
       {/* Today's Operational Pulse */}
-      <section className="rounded-2xl border border-border/60 bg-card p-5 shadow-level-1 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
-              Today&apos;s Operational Pulse
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Live school-wide readiness for {todayIso}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <a
-              href="/attendance"
-              className="px-3 py-1.5 rounded-lg bg-muted/60 hover:bg-muted font-medium text-foreground transition"
-            >
-              Attendance Monitor →
-            </a>
-            <a
-              href="/academics/substitutions"
-              className="px-3 py-1.5 rounded-lg bg-semantic-interactive/10 hover:bg-semantic-interactive/20 font-medium text-semantic-interactive transition"
-            >
-              Substitutions →
-            </a>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <a
-            href="/attendance"
-            className="rounded-xl border border-border/50 bg-background/60 p-3.5 hover:border-border transition block"
-          >
-            <p className="text-xs font-medium text-muted-foreground">Unmarked Attendance Sections</p>
-            <p
-              className={`text-2xl font-bold mt-1 ${
-                unmarkedSectionsCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"
-              }`}
-            >
-              {unmarkedSectionsCount}
-            </p>
-            <p className="text-[11px] text-muted-foreground mt-1 truncate">
-              {unmarkedSectionsCount > 0
-                ? unmarkedSectionNames.join(", ") + (unmarkedSectionsCount > 5 ? "…" : "")
-                : "All sections marked today"}
-            </p>
-          </a>
-
-          <a
-            href="/hr"
-            className="rounded-xl border border-border/50 bg-background/60 p-3.5 hover:border-border transition block"
-          >
-            <p className="text-xs font-medium text-muted-foreground">Teachers on Approved Leave</p>
-            <p className="text-2xl font-bold text-foreground mt-1">{teachersOnLeaveTodayCount}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">Approved leave today</p>
-          </a>
-
-          <a
-            href="/academics/substitutions"
-            className="rounded-xl border border-border/50 bg-background/60 p-3.5 hover:border-border transition block"
-          >
-            <p className="text-xs font-medium text-muted-foreground">Pending Substitutions</p>
-            <p
-              className={`text-2xl font-bold mt-1 ${
-                pendingSubstitutionsCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"
-              }`}
-            >
-              {pendingSubstitutionsCount}
-            </p>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {pendingSubstitutionsCount > 0 ? "Needs substitute assignment" : "All periods covered"}
-            </p>
-          </a>
-
-          <div className="rounded-xl border border-border/50 bg-background/60 p-3.5">
-            <p className="text-xs font-medium text-muted-foreground">Academic Calendar Today</p>
-            <p className="text-2xl font-bold text-foreground mt-1">
-              {activeCalendarEventsToday.length}
-            </p>
-            <p className="text-[11px] text-muted-foreground mt-1 truncate">
-              {activeCalendarEventsToday.length > 0
-                ? activeCalendarEventsToday.map((e) => e.title).join(" · ")
-                : "No scheduled events today"}
-            </p>
-          </div>
-        </div>
-      </section>
+      <Suspense fallback={<DashboardPulseFallback />}>
+        <DashboardOperationalPulseSection
+          schoolId={schoolId}
+          todayIso={todayIso}
+          pulseStartOfDay={pulseStartOfDay}
+          pulseEndOfDay={pulseEndOfDay}
+        />
+      </Suspense>
 
       {/* New Admissions Enrolled Today Card (S13 Layer 8) */}
       {summary.newAdmissionsToday > 0 && (

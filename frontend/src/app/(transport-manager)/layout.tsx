@@ -6,9 +6,7 @@ import { AdminShell } from "@/components/layout/AdminShell";
 import { getCachedSession } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { SessionProvider } from "next-auth/react";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { getCachedSchool } from "@/lib/schoolCache";
 
 export const metadata: Metadata = {
   title: {
@@ -45,10 +43,7 @@ export default async function TransportManagerLayout({
 
   let schoolName = "SchoolMitra ERP";
   if (session.user.schoolId) {
-    const school = await db.query.schools.findFirst({
-      where: eq(schools.id, session.user.schoolId),
-      columns: { name: true },
-    });
+    const school = await getCachedSchool(session.user.schoolId);
     if (school?.name) {
       schoolName = school.name;
     }
