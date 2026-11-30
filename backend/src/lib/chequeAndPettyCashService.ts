@@ -387,9 +387,9 @@ export async function bounceChequeInstrument(
   }
 
   const now = new Date();
-  await assertAcademicYearNotLocked(schoolId, now, db);
 
   return withTenant(schoolId, async (tx) => {
+    await assertAcademicYearNotLocked(schoolId, now, tx);
     const chq = await tx.query.chequeInstruments.findFirst({
       where: and(eq(chequeInstruments.id, chequeId), eq(chequeInstruments.schoolId, schoolId)),
     });
@@ -518,7 +518,7 @@ export async function bounceChequeInstrument(
           });
           reversalVoucherNumber = rev?.voucher?.voucherNumber || null;
 
-          if (chq.bankAccountId) {
+          if (chq.bankAccountId && chq.status === "CLEARED" && !rev?.alreadyExisted) {
             await tx
               .update(bankAccounts)
               .set({
@@ -837,9 +837,9 @@ export async function replenishPettyCashFromBank(
   const amtP = toPaise(input.amount);
   if (amtP <= 0n) throw new Error("Replenishment amount must be positive.");
   const dateObj = input.voucherDate ? new Date(input.voucherDate) : new Date();
-  await assertAcademicYearNotLocked(schoolId, dateObj, db);
 
   return withTenant(schoolId, async (tx) => {
+    await assertAcademicYearNotLocked(schoolId, dateObj, tx);
     const pettyCoaId = await getPettyCashChartAccountId(schoolId, tx);
     let imprest = await tx.query.pettyCashImprests.findFirst({
       where: and(
@@ -879,7 +879,7 @@ export async function replenishPettyCashFromBank(
         `Petty Cash Imprest Replenishment (₹${amtStr})`,
       partyType: "OTHER",
       sourceType: "ADJUSTMENT",
-      sourceId: imprest.id,
+      sourceId: crypto.randomUUID(),
       bankAccountId: input.bankAccountId,
       actorUserId: actor.userId,
       lines: [
@@ -965,9 +965,9 @@ export async function recordPettyCashVoucher(
   if (cleanNarration.length < 3) throw new Error("Narration is required.");
 
   const dateObj = input.voucherDate ? new Date(input.voucherDate) : new Date();
-  await assertAcademicYearNotLocked(schoolId, dateObj, db);
 
   return withTenant(schoolId, async (tx) => {
+    await assertAcademicYearNotLocked(schoolId, dateObj, tx);
     const pettyCoaId = await getPettyCashChartAccountId(schoolId, tx);
     const imprest = await tx.query.pettyCashImprests.findFirst({
       where: and(
@@ -996,7 +996,7 @@ export async function recordPettyCashVoucher(
       narration: `${cleanNarration} — Payee: ${input.payeeName.trim()}`,
       partyType: "OTHER",
       sourceType: "ADJUSTMENT",
-      sourceId: imprest.id,
+      sourceId: crypto.randomUUID(),
       costCentreId: input.costCentreId || null,
       billReference: input.billReference?.trim() || null,
       actorUserId: actor.userId,

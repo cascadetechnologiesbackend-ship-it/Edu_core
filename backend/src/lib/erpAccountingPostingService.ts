@@ -460,7 +460,7 @@ export async function postRteClaimSettlementVoucher(
       partyType: "GOVERNMENT_RTE",
       partyId: claim.studentId,
       sourceType: "RTE_REIMBURSEMENT",
-      sourceId: claim.id,
+      sourceId: `${claim.id}:${input.referenceNumber || Date.now()}`,
       bankAccountId: input.bankAccountId || null,
       instrumentNumber: input.referenceNumber || null,
       actorUserId,
@@ -483,7 +483,6 @@ export async function postRteClaimSettlementVoucher(
       .update(rteReimbursementClaims)
       .set({
         claimStatus: "SETTLED",
-        reimbursedAmount: amtStr,
         updatedAt: new Date(),
       })
       .where(
@@ -493,7 +492,7 @@ export async function postRteClaimSettlementVoucher(
         ),
       );
 
-    if (input.bankAccountId) {
+    if (input.bankAccountId && !posted?.alreadyExisted) {
       await tx
         .update(bankAccounts)
         .set({
@@ -874,7 +873,7 @@ export async function postTcExitSettlementVoucher(
       if (res?.voucher?.voucherNumber) {
         results.push({ kind: "CAUTION_REFUND", voucherNumber: res.voucher.voucherNumber });
       }
-      if (input.bankAccountId) {
+      if (input.bankAccountId && !res?.alreadyExisted) {
         await tx
           .update(bankAccounts)
           .set({
