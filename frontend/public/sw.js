@@ -1,5 +1,5 @@
 // SchoolMitra Production Service Worker (PWA Spec 3.2 - Privacy Hardened)
-const CACHE_VERSION = "schoolmitra-v2";
+const CACHE_VERSION = "schoolmitra-v3";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const EXAMS_CACHE = `${CACHE_VERSION}-exams`;
 
@@ -22,7 +22,17 @@ if (isDevHost) {
 }
 
 // Derive basePath dynamically so sw.js works at both "/" and "/educore"
-const SW_BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, "");
+const SW_BASE_PATH = self.location.pathname
+  .replace(/\/sw\.js$/, "")
+  .replace(/\/+$/, "");
+
+function stripBasePath(pathname) {
+  if (!SW_BASE_PATH) return pathname;
+  if (pathname === SW_BASE_PATH) return "/";
+  return pathname.startsWith(`${SW_BASE_PATH}/`)
+    ? pathname.slice(SW_BASE_PATH.length)
+    : pathname;
+}
 
 // Strictly restricted precache assets: NO authenticated pages or student data
 const PRECACHE_ASSETS = [
@@ -38,7 +48,16 @@ const PRECACHE_ASSETS = [
 self.addEventListener("install", (event) => {
   if (isDevHost) return;
   event.waitUntil(
-    caches.open(STATIC_CACHE).then((cache) => cache.addAll(PRECACHE_ASSETS))
+    caches.open(STATIC_CACHE).then((cache) =>
+      Promise.allSettled(
+        PRECACHE_ASSETS.map(async (assetUrl) => {
+          const response = await fetch(assetUrl, { cache: "no-cache" });
+          if (response.ok && !response.redirected) {
+            await cache.put(assetUrl, response);
+          }
+        })
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -78,6 +97,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Only consider safe, idempotent GET requests
+  if (event.request.method !== "GET") {
+    return;
+  }
+
   const url = new URL(event.request.url);
 
   // 1. Exclude third-party APIs (Razorpay, S3 external endpoints)
@@ -85,16 +109,30 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  const appPath = stripBasePath(url.pathname);
+
+  // Never intercept or cache Next.js App Router dynamic _rsc flight payloads
+  if (url.searchParams.has("_rsc")) {
+    return;
+  }
+
   // 2a. Offline examination datesheets and released admit card PDFs (UX-P03): Network-first with cache fallback
   if (
-    url.pathname.startsWith("/api/admit-cards/") ||
-    url.pathname.startsWith("/api/exams/datesheet") ||
+    appPath.startsWith("/api/admit-cards/") ||
+    appPath.startsWith("/api/exams/datesheet") ||
+    appPath.startsWith("/api/report-cards/") ||
     url.pathname.startsWith("/api/report-cards/")
   ) {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          if (response.ok && response.status === 200) {
+          const contentType = response.headers.get("content-type") || "";
+          if (
+            response.ok &&
+            response.status === 200 &&
+            !response.redirected &&
+            !contentType.includes("text/html")
+          ) {
             const clone = response.clone();
             caches.open(EXAMS_CACHE).then((cache) => cache.put(event.request, clone));
           }
@@ -116,18 +154,18 @@ self.addEventListener("fetch", (event) => {
   }
 
   // 2b. /api/* pass-through: NEVER cache general ERP API endpoints
-  if (url.pathname.startsWith("/api/")) {
+  if (appPath.startsWith("/api/")) {
     return;
   }
 
   // 3. Static immutable assets (_next/static/*): Cache-First with robust network fallback
-  if (url.pathname.startsWith("/_next/static/")) {
+  if (appPath.startsWith("/_next/static/")) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
         if (cached) return cached;
         return fetch(event.request)
           .then((response) => {
-            if (response.ok && response.status === 200) {
+            if (response.ok && response.status === 200 && !response.redirected) {
               const contentType = response.headers.get("content-type") || "";
               if (!contentType.includes("text/html")) {
                 const clone = response.clone();
@@ -149,7 +187,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request).catch(async () => {
-        const offlinePage = await caches.match("/offline");
+        const offlinePage = await caches.match(`${SW_BASE_PATH}/offline`);
         return (
           offlinePage ||
           new Response("Offline - Please connect to the internet", {
