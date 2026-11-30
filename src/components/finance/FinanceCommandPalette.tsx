@@ -90,7 +90,7 @@ export function FinanceCommandPalette({
         if (stored) {
           setRecentStudents(JSON.parse(stored).slice(0, 5));
         }
-      } catch {}
+      } catch { }
     }
   }, [open]);
 

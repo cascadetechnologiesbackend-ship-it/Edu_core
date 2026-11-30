@@ -162,11 +162,10 @@ export default async function ExpenseHeadsPage() {
                       </td>
                       <td className="py-3 px-4 text-center">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                            h.isActive
-                              ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800"
-                              : "bg-muted/60 text-gray-500 border-border/40"
-                          }`}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${h.isActive
+                            ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800"
+                            : "bg-muted/60 text-gray-500 border-border/40"
+                            }`}
                         >
                           {h.isActive ? "Active" : "Inactive"}
                         </span>
