@@ -252,7 +252,7 @@ export default async function TransactionsPage({
   return (
     <div className="space-y-6">
       {/* Finance Navigation Tabs */}
-      <FinanceTabs activeSection="finance" />
+      <FinanceTabs activeSection="finance" userRole={session.user.role} />
 
       {/* Header Banner & Quick Actions */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-card p-6 rounded-3xl border border-border/40 shadow-sm">

@@ -17,10 +17,10 @@ export interface FinanceTabItem {
 export const DEFAULT_FINANCE_PRIMARY_TABS: FinanceTabItem[] = [
   { id: "hub", label: "Finance Hub", href: "/school/fees-dashboard" },
   { id: "collect", label: "Collect Fee", href: "/school/collect-fees" },
-  { id: "dues", label: "Dues", href: "/school/due-fees" },
-  { id: "daybook", label: "Day Book", href: "/school/transactions" },
+  { id: "dues", label: "Dues Work List", href: "/school/due-fees" },
+  { id: "daybook", label: "Fee Receipts Book", href: "/school/transactions" },
   { id: "concessions", label: "Concessions", href: "/school/fees-discount" },
-  { id: "reconciliation", label: "Reconciliation", href: "/school/online-payments" },
+  { id: "reconciliation", label: "Online Payments", href: "/school/online-payments" },
 ];
 
 export const DEFAULT_FINANCE_OVERFLOW_TABS: FinanceTabItem[] = [
@@ -174,8 +174,8 @@ export function FinanceTabs({
   );
 
   return (
-    <div className={cn("w-fit max-w-full p-1.5 rounded-2xl bg-muted/40 border border-border/40 overflow-x-auto no-scrollbar", className)}>
-      <nav className="flex items-center gap-1 shrink-0" aria-label="Finance Navigation Tabs">
+    <div className={cn("relative w-fit max-w-full p-1.5 rounded-2xl bg-muted/40 border border-border/40", className)}>
+      <nav className="flex flex-wrap items-center gap-1" aria-label="Finance Navigation Tabs">
         {effectivePrimary.map((tab) => {
           const isActive = pathname === tab.href || pathname.startsWith(tab.href + "/");
           const activeColorClass =
