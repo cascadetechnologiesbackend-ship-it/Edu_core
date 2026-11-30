@@ -12,13 +12,37 @@ import {
   Settings,
   type LucideIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { OverviewTab } from "./tabs/OverviewTab";
-import { StaffTab } from "./tabs/StaffTab";
-import { AllocationsTab } from "./tabs/AllocationsTab";
-import { StructureTab } from "./tabs/StructureTab";
-import { LeavesTab } from "./tabs/LeavesTab";
-import { PayrollTab } from "./tabs/PayrollTab";
-import { SettingsTab } from "./tabs/SettingsTab";
+
+const TabFallback = () => (
+  <div className="h-48 rounded-2xl border border-border/50 bg-card/50 animate-pulse" />
+);
+
+const StaffTab = dynamic(() => import("./tabs/StaffTab").then((m) => m.StaffTab), {
+  ssr: false,
+  loading: () => <TabFallback />,
+});
+const AllocationsTab = dynamic(() => import("./tabs/AllocationsTab").then((m) => m.AllocationsTab), {
+  ssr: false,
+  loading: () => <TabFallback />,
+});
+const StructureTab = dynamic(() => import("./tabs/StructureTab").then((m) => m.StructureTab), {
+  ssr: false,
+  loading: () => <TabFallback />,
+});
+const LeavesTab = dynamic(() => import("./tabs/LeavesTab").then((m) => m.LeavesTab), {
+  ssr: false,
+  loading: () => <TabFallback />,
+});
+const PayrollTab = dynamic(() => import("./tabs/PayrollTab").then((m) => m.PayrollTab), {
+  ssr: false,
+  loading: () => <TabFallback />,
+});
+const SettingsTab = dynamic(() => import("./tabs/SettingsTab").then((m) => m.SettingsTab), {
+  ssr: false,
+  loading: () => <TabFallback />,
+});
 
 export type HRTabKey =
   | "overview"

@@ -19,6 +19,10 @@ import { cn } from "@/lib/utils";
 import { useSession } from "next-auth/react";
 import { secureSignOut } from "@/lib/authClient";
 import { getRoleConfig, type UserRole, type NavItem } from "../../lib/roleConfig";
+import {
+  modulePrepCoordinator,
+  createIntentPrefetchHandlers,
+} from "@/lib/modulePrepEngine";
 
 // Split heavy navigation icon map into dynamic chunk for shell leanliness (<= 100KB gzip)
 const SidebarIcon = dynamic(
@@ -62,41 +66,13 @@ export function Sidebar({
     onCloseMobile?.();
   }, [pathname]);
 
-  // Safe Debounced Hover Prefetch (S1-T1 / Closes OPEN-14)
-  // Max 2 in-flight prefetches with 150ms debounce prevents hover-sweep connection storms
-  const hoverTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const inFlightPrefetchesRef = useRef<Set<string>>(new Set());
-  const prefetchedRoutesRef = useRef<Set<string>>(new Set());
-
   const handlePointerEnter = (href: string) => {
-    if (prefetchedRoutesRef.current.has(href)) return;
-    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-    hoverTimerRef.current = setTimeout(() => {
-      // In-flight cap: maximum 2 concurrent prefetches
-      if (inFlightPrefetchesRef.current.size >= 2) return;
-      inFlightPrefetchesRef.current.add(href);
-      prefetchedRoutesRef.current.add(href);
-      try {
-        router.prefetch(href as any);
-      } catch {}
-      setTimeout(() => {
-        inFlightPrefetchesRef.current.delete(href);
-      }, 800);
-    }, 150);
+    createIntentPrefetchHandlers(href, router, role).onPointerEnter();
   };
 
   const handlePointerLeave = () => {
-    if (hoverTimerRef.current) {
-      clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
+    // Cleanup handled by createIntentPrefetchHandlers / coordinator debounce
   };
-
-  useEffect(() => {
-    return () => {
-      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-    };
-  }, []);
 
   // Load persisted collapse state
   useEffect(() => {
@@ -134,6 +110,12 @@ export function Sidebar({
 
   // FAIL-CLOSED: Determine role strictly without falling back to a privileged role (GT-01)
   const role = (userRole as UserRole) || (sessionRole as UserRole) || undefined;
+  const activeSchoolId = (sessionContext?.data?.user as any)?.schoolId as string | undefined;
+
+  useEffect(() => {
+    if (!role) return;
+    return modulePrepCoordinator.schedulePostLcpRoleWarmup(role, activeSchoolId, pathname, router);
+  }, [role, activeSchoolId, pathname, router]);
 
   // Compute profile destination per role
   const profileHref =

@@ -22,11 +22,16 @@ import {
   XCircle,
   Loader2,
 } from "lucide-react";
-import {
-  PromoteStudentModal,
+import dynamic from "next/dynamic";
+import type {
   ClassOption,
   YearOption,
 } from "./class-history/PromoteStudentModal";
+
+const PromoteStudentModal = dynamic(
+  () => import("./class-history/PromoteStudentModal").then((m) => m.PromoteStudentModal),
+  { ssr: false }
+);
 import { generateInvoicesForStudent } from "./fees/actions";
 import { verifyStudentDocument, rejectStudentDocument } from "../actions";
 import { IdentityHeader } from "@/components/ui/IdentityHeader";

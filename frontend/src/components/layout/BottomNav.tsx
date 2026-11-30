@@ -1,8 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect } from "react";
+import { useSession } from "next-auth/react";
+import {
+  modulePrepCoordinator,
+  createIntentPrefetchHandlers,
+} from "@/lib/modulePrepEngine";
 import {
   LayoutDashboard,
   CalendarCheck,
@@ -48,8 +53,24 @@ const ICON_MAP: Record<string, LucideIcon> = {
 
 export default function BottomNav({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [isLowTier, setIsLowTier] = useState(false);
+
+  let sessionRole: string | undefined;
+  let sessionSchoolId: string | undefined;
+  try {
+    const sc = useSession();
+    sessionRole = (sc?.data?.user as any)?.role;
+    sessionSchoolId = (sc?.data?.user as any)?.schoolId;
+  } catch {
+    sessionRole = undefined;
+  }
+
+  useEffect(() => {
+    if (!sessionRole) return;
+    return modulePrepCoordinator.schedulePostLcpRoleWarmup(sessionRole, sessionSchoolId, pathname, router);
+  }, [sessionRole, sessionSchoolId, pathname, router]);
 
   useEffect(() => {
     // Detect low-tier device to disable expensive backdrop-filter during scrolling (Spec 2.3 item 6)
@@ -89,11 +110,18 @@ export default function BottomNav({ items }: { items: NavItem[] }) {
             resolvedHref = `${resolvedHref}${sep}studentId=${currentStudentId}`;
           }
 
+          const intentHandlers = createIntentPrefetchHandlers(resolvedHref, router, sessionRole);
+
           return (
             <Link
               key={item.href}
               href={resolvedHref as any}
               prefetch={false}
+              onPointerEnter={intentHandlers.onPointerEnter}
+              onPointerLeave={intentHandlers.onPointerLeave}
+              onFocus={intentHandlers.onFocus}
+              onBlur={intentHandlers.onBlur}
+              onTouchStart={intentHandlers.onTouchStart}
               className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all relative min-h-[44px] select-none ${
                 isActive
                   ? "text-blue-400 dark:text-blue-400 font-semibold"

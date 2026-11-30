@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { createIntentPrefetchHandlers } from "@/lib/modulePrepEngine";
 import { ChevronDown, MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -132,6 +133,7 @@ export function FinanceTabs({
   className,
   userRole,
 }: FinanceTabsProps) {
+  const router = useRouter();
   const isAccountant = userRole === "ACCOUNTANT";
 
   const effectivePrimary = useMemo(
@@ -194,6 +196,8 @@ export function FinanceTabs({
             <Link
               key={tab.id}
               href={tab.href as any}
+              prefetch={false}
+              {...createIntentPrefetchHandlers(tab.href, router, userRole)}
               className={cn(
                 "relative inline-flex items-center gap-2 px-4 py-2 min-h-[40px] shrink-0 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 outline-none",
                 isActive
@@ -260,6 +264,8 @@ export function FinanceTabs({
                       <Link
                         key={tab.id}
                         href={tab.href as any}
+                        prefetch={false}
+                        {...createIntentPrefetchHandlers(tab.href, router, userRole)}
                         onClick={() => setDropdownOpen(false)}
                         className={cn(
                           "flex items-center justify-between px-3 py-2 text-sm transition-colors rounded-xl mx-1",

@@ -17,7 +17,12 @@ import { InsightFeedCard } from "./cards/InsightFeedCard";
 import { NoticeFeedCard } from "./cards/NoticeFeedCard";
 import { HomeworkDueFeedCard } from "./cards/HomeworkDueFeedCard";
 import { ClassworkPendingFeedCard } from "./cards/ClassworkPendingFeedCard";
-import { AttendanceWorkbench } from "./AttendanceWorkbench";
+import dynamic from "next/dynamic";
+
+const AttendanceWorkbench = dynamic(
+  () => import("./AttendanceWorkbench").then((m) => m.AttendanceWorkbench),
+  { ssr: false }
+);
 import type { DerivedTeacherFeedCard } from "@/lib/teacherEventEngine/types";
 import { useQuery } from "@tanstack/react-query";
 import { completeLessonPlanAction } from "@/app/(teacher)/teacher/classes/classesActions";
