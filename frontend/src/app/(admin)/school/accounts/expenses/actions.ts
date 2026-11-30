@@ -1,6 +1,6 @@
 "use server";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { expenseVouchers, accountLedgerTransactions, bankAccounts } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
@@ -44,15 +44,15 @@ export async function createExpenseVoucher(formData: FormData) {
 
   const entryDate = entryDateStr ? new Date(entryDateStr) : new Date();
 
-  // Enforce fiscal lock invariant (ACC-06)
-  await assertAcademicYearNotLocked(school.id, entryDate, db);
-
   const randSuffix = Math.floor(1000 + Math.random() * 9000);
   const voucherNumber = `EXP-${Date.now().toString().slice(-6)}-${randSuffix}`;
 
   let createdId = "";
 
-  await db.transaction(async (tx) => {
+  await withTenant(school.id, async (tx) => {
+    // Enforce fiscal lock invariant (ACC-06) inside tenant RLS context
+    await assertAcademicYearNotLocked(school.id, entryDate, tx);
+
     // 1. Create expense voucher
     const [voucher] = await tx
       .insert(expenseVouchers)
@@ -160,24 +160,24 @@ export async function approveExpenseVoucher(voucherId: string) {
   const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
   const school = await requireSchool(ctx);
 
-  const voucher = await db.query.expenseVouchers.findFirst({
-    where: and(eq(expenseVouchers.id, voucherId), eq(expenseVouchers.schoolId, school.id)),
-  });
+  await withTenant(school.id, async (tx) => {
+    const voucher = await tx.query.expenseVouchers.findFirst({
+      where: and(eq(expenseVouchers.id, voucherId), eq(expenseVouchers.schoolId, school.id)),
+    });
 
-  if (!voucher) throw new Error("Voucher not found.");
-  if (voucher.status === "APPROVED") return { success: true };
+    if (!voucher) throw new Error("Voucher not found.");
+    if (voucher.status === "APPROVED") return;
 
-  // Separation of duties: Submitter != Approver (enforced even for SUPER_ADMIN)
-  if (voucher.createdById && voucher.createdById === ctx.userId) {
-    throw new Error("Separation of duties: Voucher submitter cannot approve their own expense voucher.");
-  }
+    // Separation of duties: Submitter != Approver (enforced even for SUPER_ADMIN)
+    if (voucher.createdById && voucher.createdById === ctx.userId) {
+      throw new Error("Separation of duties: Voucher submitter cannot approve their own expense voucher.");
+    }
 
-  // Enforce fiscal lock invariant (ACC-06)
-  await assertAcademicYearNotLocked(school.id, voucher.entryDate, db);
+    // Enforce fiscal lock invariant (ACC-06)
+    await assertAcademicYearNotLocked(school.id, voucher.entryDate, tx);
 
-  const amount = parseFloat(voucher.amount);
+    const amount = parseFloat(voucher.amount);
 
-  await db.transaction(async (tx) => {
     await tx
       .update(expenseVouchers)
       .set({

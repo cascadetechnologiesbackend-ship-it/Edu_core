@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { expenseVouchers, expenseHeads, bankAccounts } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
@@ -37,27 +37,29 @@ export default async function ExpensesPage() {
   const canApprove =
     session.user.role === "SUPER_ADMIN" || session.user.role === "SCHOOL_ADMIN";
 
-  const [vouchers, activeHeads, activeBanks] = await Promise.all([
-    db.query.expenseVouchers.findMany({
-      where: eq(expenseVouchers.schoolId, schoolId),
-      with: {
-        expenseHead: true,
-        bankAccount: true,
-        createdBy: true,
-        approvedBy: true,
-      },
-      orderBy: [desc(expenseVouchers.entryDate)],
-      limit: 100,
-    }),
-    db.query.expenseHeads.findMany({
-      where: eq(expenseHeads.schoolId, schoolId),
-      orderBy: [desc(expenseHeads.name)],
-    }),
-    db.query.bankAccounts.findMany({
-      where: eq(bankAccounts.schoolId, schoolId),
-      orderBy: [desc(bankAccounts.bankName)],
-    }),
-  ]);
+  const [vouchers, activeHeads, activeBanks] = await withTenant(schoolId, (tx) =>
+    Promise.all([
+      tx.query.expenseVouchers.findMany({
+        where: eq(expenseVouchers.schoolId, schoolId),
+        with: {
+          expenseHead: true,
+          bankAccount: true,
+          createdBy: true,
+          approvedBy: true,
+        },
+        orderBy: [desc(expenseVouchers.entryDate)],
+        limit: 100,
+      }),
+      tx.query.expenseHeads.findMany({
+        where: eq(expenseHeads.schoolId, schoolId),
+        orderBy: [desc(expenseHeads.name)],
+      }),
+      tx.query.bankAccounts.findMany({
+        where: eq(bankAccounts.schoolId, schoolId),
+        orderBy: [desc(bankAccounts.bankName)],
+      }),
+    ]),
+  );
 
   const totalExpense = vouchers
     .filter((v) => v.status === "APPROVED" || v.status === "PAID")

@@ -52,10 +52,10 @@ export async function cancelTransaction(input: FormData | { paymentId: string; r
       return { success: false, message: "Payment ID and a cancellation reason are required." };
     }
 
-    // Enforce fiscal lock invariant (ACC-06)
-    await assertAcademicYearNotLocked(school.id, new Date(), db);
-
     const txOutcome = await withTenant(school.id, async (tx) => {
+      // Enforce fiscal lock invariant (ACC-06) inside tenant RLS context
+      await assertAcademicYearNotLocked(school.id, new Date(), tx);
+
       // 1. Lock the requested payment row
       const [targetPayment] = await tx
         .select()

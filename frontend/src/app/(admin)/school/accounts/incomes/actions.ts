@@ -1,6 +1,6 @@
 "use server";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { incomeVouchers, accountLedgerTransactions, bankAccounts } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
@@ -40,15 +40,15 @@ export async function createIncomeVoucher(formData: FormData) {
 
   const entryDate = entryDateStr ? new Date(entryDateStr) : new Date();
 
-  // Enforce fiscal lock invariant (ACC-06)
-  await assertAcademicYearNotLocked(school.id, entryDate, db);
-
   const randSuffix = Math.floor(1000 + Math.random() * 9000);
   const voucherNumber = `INC-${Date.now().toString().slice(-6)}-${randSuffix}`;
 
   let createdId = "";
 
-  await db.transaction(async (tx) => {
+  await withTenant(school.id, async (tx) => {
+    // Enforce fiscal lock invariant (ACC-06) inside tenant RLS context
+    await assertAcademicYearNotLocked(school.id, entryDate, tx);
+
     // 1. Create income voucher
     const [voucher] = await tx
       .insert(incomeVouchers)

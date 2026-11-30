@@ -1,10 +1,11 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { feeChallans, feeInvoices, schools } from "@/db/schema";
 import { eq, desc, and, inArray } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
+import { assertRouteAccess } from "@/lib/routeGuards";
 import { decryptData } from "@/lib/encryption";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
@@ -18,41 +19,50 @@ export default async function FeeChallansPage() {
   const session = await auth();
   if (!session?.user?.schoolId) redirect("/login");
 
+  const access = assertRouteAccess(session.user.role, "/school/fee-challans", {
+    id: session.user.id,
+    email: session.user.email ?? undefined,
+    schoolId: session.user.schoolId,
+  });
+  if (!access.allowed) redirect(access.redirectUrl || "/login");
+
   const schoolId = session.user.schoolId;
 
-  const [activeSchool, challans, unpaidInvoicesRaw] = await Promise.all([
-    db.query.schools.findFirst({
-      where: eq(schools.id, schoolId),
-    }),
-    db.query.feeChallans.findMany({
-      where: eq(feeChallans.schoolId, schoolId),
-      with: {
-        student: true,
-        invoice: {
-          with: {
-            feeStructure: {
-              with: {
-                feeHead: true,
+  const [activeSchool, challans, unpaidInvoicesRaw] = await withTenant(schoolId, (tx) =>
+    Promise.all([
+      tx.query.schools.findFirst({
+        where: eq(schools.id, schoolId),
+      }),
+      tx.query.feeChallans.findMany({
+        where: eq(feeChallans.schoolId, schoolId),
+        with: {
+          student: true,
+          invoice: {
+            with: {
+              feeStructure: {
+                with: {
+                  feeHead: true,
+                },
               },
             },
           },
         },
-      },
-      orderBy: [desc(feeChallans.createdAt)],
-      limit: 100,
-    }),
-    db.query.feeInvoices.findMany({
-      where: and(
-        eq(feeInvoices.schoolId, schoolId),
-        inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"])
-      ),
-      with: {
-        student: true,
-      },
-      orderBy: [desc(feeInvoices.dueDate)],
-      limit: 50,
-    }),
-  ]);
+        orderBy: [desc(feeChallans.createdAt)],
+        limit: 100,
+      }),
+      tx.query.feeInvoices.findMany({
+        where: and(
+          eq(feeInvoices.schoolId, schoolId),
+          inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"])
+        ),
+        with: {
+          student: true,
+        },
+        orderBy: [desc(feeInvoices.dueDate)],
+        limit: 50,
+      }),
+    ]),
+  );
 
   if (!activeSchool) return <div>School not found</div>;
 

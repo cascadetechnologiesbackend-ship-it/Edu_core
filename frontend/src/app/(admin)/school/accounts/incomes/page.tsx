@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { incomeVouchers, incomeHeads, bankAccounts } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
@@ -34,26 +34,28 @@ export default async function IncomesPage() {
 
   const schoolId = session.user.schoolId;
 
-  const [vouchers, activeHeads, activeBanks] = await Promise.all([
-    db.query.incomeVouchers.findMany({
-      where: eq(incomeVouchers.schoolId, schoolId),
-      with: {
-        incomeHead: true,
-        bankAccount: true,
-        createdBy: true,
-      },
-      orderBy: [desc(incomeVouchers.entryDate)],
-      limit: 100,
-    }),
-    db.query.incomeHeads.findMany({
-      where: eq(incomeHeads.schoolId, schoolId),
-      orderBy: [desc(incomeHeads.name)],
-    }),
-    db.query.bankAccounts.findMany({
-      where: eq(bankAccounts.schoolId, schoolId),
-      orderBy: [desc(bankAccounts.bankName)],
-    }),
-  ]);
+  const [vouchers, activeHeads, activeBanks] = await withTenant(schoolId, (tx) =>
+    Promise.all([
+      tx.query.incomeVouchers.findMany({
+        where: eq(incomeVouchers.schoolId, schoolId),
+        with: {
+          incomeHead: true,
+          bankAccount: true,
+          createdBy: true,
+        },
+        orderBy: [desc(incomeVouchers.entryDate)],
+        limit: 100,
+      }),
+      tx.query.incomeHeads.findMany({
+        where: eq(incomeHeads.schoolId, schoolId),
+        orderBy: [desc(incomeHeads.name)],
+      }),
+      tx.query.bankAccounts.findMany({
+        where: eq(bankAccounts.schoolId, schoolId),
+        orderBy: [desc(bankAccounts.bankName)],
+      }),
+    ]),
+  );
 
   const totalIncome = vouchers.reduce(
     (sum, v) => sum + parseFloat(v.amount || "0"),
