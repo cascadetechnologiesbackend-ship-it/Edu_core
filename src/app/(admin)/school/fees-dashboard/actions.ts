@@ -1,6 +1,6 @@
 "use server";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { academicYears, auditLogs } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -25,56 +25,64 @@ export async function toggleAcademicYearFiscalLockAction(input: {
       };
     }
 
-    const ay = await db.query.academicYears.findFirst({
-      where: and(
-        eq(academicYears.id, input.academicYearId),
-        eq(academicYears.schoolId, school.id),
-      ),
-    });
-
-    if (!ay) {
-      return { success: false, message: "Academic year not found for this school." };
-    }
-
-    const now = new Date();
-
-    await db
-      .update(academicYears)
-      .set({
-        isLocked: input.isLocked,
-        lockedAt: input.isLocked ? now : null,
-        lockedById: input.isLocked ? ctx.userId : null,
-        lockReason: input.isLocked ? reason : null,
-        updatedAt: now,
-      })
-      .where(and(eq(academicYears.id, ay.id), eq(academicYears.schoolId, school.id)));
-
     const reqCtx = getClientRequestContext();
-    // Mandatory Audit Log
-    await db.insert(auditLogs).values({
-      userId: ctx.userId,
-      userEmail: ctx.email || "super-admin@schoolmitra.internal",
-      userRole: ctx.role,
-      schoolId: school.id,
-      action: "WRITE",
-      tableName: "academic_years",
-      recordId: ay.id,
-      purposeId: "fiscal_governance",
-      ipAddress: reqCtx.ipAddress,
-      userAgent: reqCtx.userAgent,
-      metadata: {
-        action: input.isLocked ? "LOCK_FISCAL_YEAR" : "UNLOCK_FISCAL_YEAR",
-        academicYearLabel: ay.label,
-        reason,
-      },
+    const lockRes = await withTenant(school.id, async (tx) => {
+      const ay = await tx.query.academicYears.findFirst({
+        where: and(
+          eq(academicYears.id, input.academicYearId),
+          eq(academicYears.schoolId, school.id),
+        ),
+      });
+
+      if (!ay) {
+        return { success: false as const, message: "Academic year not found for this school." };
+      }
+
+      const now = new Date();
+
+      await tx
+        .update(academicYears)
+        .set({
+          isLocked: input.isLocked,
+          lockedAt: input.isLocked ? now : null,
+          lockedById: input.isLocked ? ctx.userId : null,
+          lockReason: input.isLocked ? reason : null,
+          updatedAt: now,
+        })
+        .where(and(eq(academicYears.id, ay.id), eq(academicYears.schoolId, school.id)));
+
+      // Mandatory Audit Log
+      await tx.insert(auditLogs).values({
+        userId: ctx.userId,
+        userEmail: ctx.email || "super-admin@schoolmitra.internal",
+        userRole: ctx.role,
+        schoolId: school.id,
+        action: "WRITE",
+        tableName: "academic_years",
+        recordId: ay.id,
+        purposeId: "fiscal_governance",
+        ipAddress: reqCtx.ipAddress,
+        userAgent: reqCtx.userAgent,
+        metadata: {
+          action: input.isLocked ? "FISCAL_LOCK" : "FISCAL_UNLOCK",
+          reason,
+          academicYearLabel: ay.label,
+        },
+      });
+
+      return { success: true as const, label: ay.label };
     });
+
+    if (!lockRes.success) {
+      return lockRes;
+    }
 
     revalidatePath("/school/fees-dashboard");
     revalidatePath("/school/accounting/dashboard");
 
     return {
       success: true,
-      message: `Academic year ${ay.label} ${input.isLocked ? "locked" : "unlocked"} successfully.`,
+      message: `Academic year ${lockRes.label} ${input.isLocked ? "locked" : "unlocked"} successfully.`,
     };
   } catch (err: any) {
     return {

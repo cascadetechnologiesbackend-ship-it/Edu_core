@@ -26,17 +26,19 @@ export default async function FeeStructuresPage() {
   const school = await requireSchool(ctx);
 
   // 1. Fetch active academic year
-  const activeYear = await db.query.academicYears.findFirst({
-    where: and(
-      eq(academicYears.isActive, true),
-      eq(academicYears.schoolId, school.id),
-    ),
-  });
+  const activeYear = await withTenant(school.id, (tx) =>
+    tx.query.academicYears.findFirst({
+      where: and(
+        eq(academicYears.isActive, true),
+        eq(academicYears.schoolId, school.id),
+      ),
+    }),
+  );
 
   if (!activeYear) {
     return (
       <div className="space-y-6">
-        <FinanceTabs activeSection="finance" />
+        <FinanceTabs activeSection="finance" userRole={ctx.role} />
         <div className="p-8 max-w-4xl mx-auto text-center space-y-4 bg-white dark:bg-card rounded-3xl border border-gray-200 dark:border-border/40 shadow-sm">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">
             No Active Academic Year Found

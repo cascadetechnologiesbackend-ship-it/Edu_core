@@ -34,7 +34,7 @@ export default async function AccountantLayout({
     redirect("/login?error=AccountDeactivated");
   }
 
-  const allowed = ["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"];
+  const allowed = ["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT", "PRINCIPAL"];
   if (!allowed.includes(session.user.role)) {
     const { assertRouteAccess } = await import("@/lib/routeGuards");
     const access = assertRouteAccess(session.user.role, "/accountant/dashboard", {

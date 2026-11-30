@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { ArrowLeft, Percent } from "lucide-react";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { academicYears } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { generateConcessionSummaryReport } from "@schoolmitra/backend/lib/financialReportsEngine";
@@ -38,10 +38,12 @@ export default async function ConcessionSummaryReportPage({
         const filterKey = { academicYearId: ayParam };
 
         // 1. Fetch academic years list (S3 reference/master)
-        const allYears = await db.query.academicYears.findMany({
-          where: eq(academicYears.schoolId, school.id),
-          orderBy: [desc(academicYears.startDate)],
-        });
+        const allYears = await withTenant(school.id, (tx) =>
+          tx.query.academicYears.findMany({
+            where: eq(academicYears.schoolId, school.id),
+            orderBy: [desc(academicYears.startDate)],
+          }),
+        );
 
         // 2. Check S2 cache for concession summary matrix (PF-R41 / PF-R45)
         let report = await getCachedFinanceData<any>(school.id, "concessions_summary", filterKey);

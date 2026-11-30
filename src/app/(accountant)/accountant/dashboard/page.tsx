@@ -42,18 +42,17 @@ export default async function AccountantDashboardPage({
   const dashboardData = await withDataPhaseTiming("/accountant/dashboard", async () => {
     return assertQueryBudget(
       async (): Promise<AccountantDashboardData | null> => {
-        const activeSchool = await db.query.schools.findFirst({
-          where: eq(schools.id, schoolId),
-          columns: { id: true, name: true },
-        });
-        if (!activeSchool) return null;
-
         const now = new Date();
         const todayStart = new Date(now);
         todayStart.setHours(0, 0, 0, 0);
         const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
         return await withTenant(schoolId, async (tx) => {
+          const activeSchool = await tx.query.schools.findFirst({
+            where: eq(schools.id, schoolId),
+            columns: { id: true, name: true },
+          });
+          if (!activeSchool) return null;
           const metaRes = await tx.execute(sql`
             SELECT
               COALESCE((
