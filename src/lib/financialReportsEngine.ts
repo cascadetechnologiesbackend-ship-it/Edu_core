@@ -122,81 +122,81 @@ export async function generateTrialBalanceReport(
       where: and(...txConditions),
     });
 
-  // Accumulate debits and credits per account
-  const debitMap = new Map<string, number>();
-  const creditMap = new Map<string, number>();
+    // Accumulate debits and credits per account
+    const debitMap = new Map<string, number>();
+    const creditMap = new Map<string, number>();
 
-  for (const tx of transactions) {
-    const amt = parseFloat(tx.amount || "0");
-    // Prevent double-counting legacy pre-WP10b multi-line JOURNAL_VOUCHER rows that populated both
-    // debitAccountId and creditAccountId on every leg when voucherLineId is null.
-    if (!tx.voucherLineId && tx.sourceType === "JOURNAL_VOUCHER" && tx.debitAccountId && tx.creditAccountId) {
-      if (tx.transactionType === "DEBIT") {
+    for (const tx of transactions) {
+      const amt = parseFloat(tx.amount || "0");
+      // Prevent double-counting legacy pre-WP10b multi-line JOURNAL_VOUCHER rows that populated both
+      // debitAccountId and creditAccountId on every leg when voucherLineId is null.
+      if (!tx.voucherLineId && tx.sourceType === "JOURNAL_VOUCHER" && tx.debitAccountId && tx.creditAccountId) {
+        if (tx.transactionType === "DEBIT") {
+          debitMap.set(tx.debitAccountId, (debitMap.get(tx.debitAccountId) || 0) + amt);
+        } else {
+          creditMap.set(tx.creditAccountId, (creditMap.get(tx.creditAccountId) || 0) + amt);
+        }
+        continue;
+      }
+      if (tx.debitAccountId) {
         debitMap.set(tx.debitAccountId, (debitMap.get(tx.debitAccountId) || 0) + amt);
-      } else {
+      }
+      if (tx.creditAccountId) {
         creditMap.set(tx.creditAccountId, (creditMap.get(tx.creditAccountId) || 0) + amt);
       }
-      continue;
     }
-    if (tx.debitAccountId) {
-      debitMap.set(tx.debitAccountId, (debitMap.get(tx.debitAccountId) || 0) + amt);
-    }
-    if (tx.creditAccountId) {
-      creditMap.set(tx.creditAccountId, (creditMap.get(tx.creditAccountId) || 0) + amt);
-    }
-  }
 
-  const rows: AccountReportRow[] = [];
-  let totalDebits = 0;
-  let totalCredits = 0;
+    const rows: AccountReportRow[] = [];
+    let totalDebits = 0;
+    let totalCredits = 0;
 
-  for (const acc of allAccounts) {
-    const debits = debitMap.get(acc.id) || 0;
-    const credits = creditMap.get(acc.id) || 0;
+    for (const acc of allAccounts) {
+      const debits = debitMap.get(acc.id) || 0;
+      const credits = creditMap.get(acc.id) || 0;
 
-    if (debits === 0 && credits === 0) continue;
+      if (debits === 0 && credits === 0) continue;
 
-    let netDebit = 0;
-    let netCredit = 0;
-    let balance = 0;
+      let netDebit = 0;
+      let netCredit = 0;
+      let balance = 0;
 
-    if (acc.type === "ASSET" || acc.type === "EXPENSE") {
-      balance = debits - credits;
-      if (balance >= 0) {
-        netDebit = balance;
+      if (acc.type === "ASSET" || acc.type === "EXPENSE") {
+        balance = debits - credits;
+        if (balance >= 0) {
+          netDebit = balance;
+        } else {
+          netCredit = Math.abs(balance);
+        }
       } else {
-        netCredit = Math.abs(balance);
+        balance = credits - debits;
+        if (balance >= 0) {
+          netCredit = balance;
+        } else {
+          netDebit = Math.abs(balance);
+        }
       }
-    } else {
-      balance = credits - debits;
-      if (balance >= 0) {
-        netCredit = balance;
-      } else {
-        netDebit = Math.abs(balance);
-      }
+
+      totalDebits += netDebit;
+      totalCredits += netCredit;
+
+      rows.push({
+        accountId: acc.id,
+        code: acc.code,
+        name: acc.name,
+        type: acc.type,
+        parentCode: acc.parentCode,
+        debitTotal: Math.round(debits * 100) / 100,
+        creditTotal: Math.round(credits * 100) / 100,
+        netDebit: Math.round(netDebit * 100) / 100,
+        netCredit: Math.round(netCredit * 100) / 100,
+        balance: Math.round(balance * 100) / 100,
+      });
     }
 
-    totalDebits += netDebit;
-    totalCredits += netCredit;
-
-    rows.push({
-      accountId: acc.id,
-      code: acc.code,
-      name: acc.name,
-      type: acc.type,
-      parentCode: acc.parentCode,
-      debitTotal: Math.round(debits * 100) / 100,
-      creditTotal: Math.round(credits * 100) / 100,
-      netDebit: Math.round(netDebit * 100) / 100,
-      netCredit: Math.round(netCredit * 100) / 100,
-      balance: Math.round(balance * 100) / 100,
-    });
-  }
-
-  const roundedDebits = Math.round(totalDebits * 100) / 100;
-  const roundedCredits = Math.round(totalCredits * 100) / 100;
-  const discrepancy = Math.round(Math.abs(roundedDebits - roundedCredits) * 100) / 100;
-  const isBalanced = discrepancy < 0.01;
+    const roundedDebits = Math.round(totalDebits * 100) / 100;
+    const roundedCredits = Math.round(totalCredits * 100) / 100;
+    const discrepancy = Math.round(Math.abs(roundedDebits - roundedCredits) * 100) / 100;
+    const isBalanced = discrepancy < 0.01;
 
     return {
       schoolId,
@@ -361,259 +361,259 @@ export async function generateConcessionSummaryReport(
       where: eq(schools.id, schoolId),
     });
 
-  // Resolve target academic year
-  let targetYear: any = null;
-  if (academicYearId) {
-    targetYear = await client.query.academicYears.findFirst({
-      where: and(
-        eq(academicYears.id, academicYearId),
-        eq(academicYears.schoolId, schoolId),
-      ),
-    });
-  }
-
-  if (!targetYear) {
-    targetYear = await client.query.academicYears.findFirst({
-      where: and(
-        eq(academicYears.schoolId, schoolId),
-        eq(academicYears.isActive, true),
-      ),
-    });
-  }
-
-  if (!targetYear) {
-    targetYear = await client.query.academicYears.findFirst({
-      where: eq(academicYears.schoolId, schoolId),
-      orderBy: (t: any, { desc }: any) => [desc(t.startDate)],
-    });
-  }
-
-  const academicYearName = targetYear?.label || "Current Academic Session";
-  const effectiveYearId = targetYear?.id;
-
-  // Fetch classes for school
-  const schoolClasses = await client.query.classes.findMany({
-    where: eq(classes.schoolId, schoolId),
-  });
-  const classMap = new Map<string, string>();
-  for (const c of schoolClasses) {
-    classMap.set(c.id, c.displayName || c.name);
-  }
-
-  // Fetch students for school
-  const schoolStudents = await client.query.students.findMany({
-    where: eq(students.schoolId, schoolId),
-  });
-  const studentClassMap = new Map<string, { classId: string | null; className: string }>();
-  for (const s of schoolStudents) {
-    const cId = s.currentClassId || null;
-    const cName = cId ? (classMap.get(cId) || "Enrolled Class") : "General / Unassigned";
-    studentClassMap.set(s.id, { classId: cId, className: cName });
-  }
-
-  // Fetch fee structures if effectiveYearId is present
-  const structureConditions = [eq(feeStructures.schoolId, schoolId)];
-  if (effectiveYearId) {
-    structureConditions.push(eq(feeStructures.academicYearId, effectiveYearId));
-  }
-  const schoolStructures = await client.query.feeStructures.findMany({
-    where: and(...structureConditions),
-  });
-  const structureMap = new Map<string, { classId: string | null; feeHeadId: string | null }>();
-  for (const fs of schoolStructures) {
-    structureMap.set(fs.id, { classId: fs.classId || null, feeHeadId: fs.feeHeadId || null });
-  }
-
-  // Fetch concessions for school & year
-  const concessionConditions = [
-    eq(feeConcessions.schoolId, schoolId),
-    eq(feeConcessions.isActive, true),
-    sql`"deleted_at" IS NULL`,
-  ];
-  if (effectiveYearId) {
-    concessionConditions.push(eq(feeConcessions.academicYearId, effectiveYearId));
-  }
-  const schoolConcessions = await client.query.feeConcessions.findMany({
-    where: and(...concessionConditions),
-  });
-
-  // Map studentId -> list of active concessions
-  const studentConcessionsMap = new Map<string, typeof schoolConcessions>();
-  for (const c of schoolConcessions) {
-    if (c.studentId) {
-      const list = studentConcessionsMap.get(c.studentId) || [];
-      list.push(c);
-      studentConcessionsMap.set(c.studentId, list);
-    }
-  }
-
-  // Fetch invoices for school & year
-  const invoiceConditions = [
-    eq(feeInvoices.schoolId, schoolId),
-    sql`"deleted_at" IS NULL`,
-  ];
-  if (effectiveYearId) {
-    invoiceConditions.push(eq(feeInvoices.academicYearId, effectiveYearId));
-  }
-  const invoices = await client.query.feeInvoices.findMany({
-    where: and(...invoiceConditions),
-  });
-
-  // Group accumulator: Policy x ConcessionType x Term x Class
-  interface GroupAcc {
-    policyName: string;
-    concessionType: string;
-    term: string;
-    classId: string | null;
-    className: string;
-    studentIds: Set<string>;
-    grossAmount: number;
-    concessionAmount: number;
-  }
-  const groups = new Map<string, GroupAcc>();
-  const trackedStudentsWithInvoiceDiscount = new Set<string>();
-
-  for (const inv of invoices) {
-    const discount = parseFloat(inv.discountAmount || "0");
-    if (discount <= 0) continue;
-
-    trackedStudentsWithInvoiceDiscount.add(inv.studentId);
-    const gross = parseFloat(inv.grossAmount || "0");
-    const term = inv.term || "ANNUAL";
-
-    // Resolve class
-    const struct = inv.feeStructureId ? structureMap.get(inv.feeStructureId) : null;
-    const studentInfo = studentClassMap.get(inv.studentId);
-    const classId = struct?.classId || studentInfo?.classId || null;
-    const className = (classId ? classMap.get(classId) : null) || studentInfo?.className || "General / Unassigned";
-
-    // Resolve concession policy
-    const studentConcessions = studentConcessionsMap.get(inv.studentId) || [];
-    let policyName = "Administrative Fee Waiver";
-    let concessionType = "SPECIAL";
-
-    if (studentConcessions.length > 0) {
-      const matched = struct?.feeHeadId
-        ? studentConcessions.find((c: any) => c.appliesTo === "ALL" || c.appliesTo === struct.feeHeadId)
-        : studentConcessions[0];
-      const selected = matched || studentConcessions[0];
-      policyName = selected.concessionName;
-      concessionType = selected.concessionType;
+    // Resolve target academic year
+    let targetYear: any = null;
+    if (academicYearId) {
+      targetYear = await client.query.academicYears.findFirst({
+        where: and(
+          eq(academicYears.id, academicYearId),
+          eq(academicYears.schoolId, schoolId),
+        ),
+      });
     }
 
-    const groupKey = `${policyName}::${concessionType}::${term}::${className}`;
-    let group = groups.get(groupKey);
-    if (!group) {
-      group = {
+    if (!targetYear) {
+      targetYear = await client.query.academicYears.findFirst({
+        where: and(
+          eq(academicYears.schoolId, schoolId),
+          eq(academicYears.isActive, true),
+        ),
+      });
+    }
+
+    if (!targetYear) {
+      targetYear = await client.query.academicYears.findFirst({
+        where: eq(academicYears.schoolId, schoolId),
+        orderBy: (t: any, { desc }: any) => [desc(t.startDate)],
+      });
+    }
+
+    const academicYearName = targetYear?.label || "Current Academic Session";
+    const effectiveYearId = targetYear?.id;
+
+    // Fetch classes for school
+    const schoolClasses = await client.query.classes.findMany({
+      where: eq(classes.schoolId, schoolId),
+    });
+    const classMap = new Map<string, string>();
+    for (const c of schoolClasses) {
+      classMap.set(c.id, c.displayName || c.name);
+    }
+
+    // Fetch students for school
+    const schoolStudents = await client.query.students.findMany({
+      where: eq(students.schoolId, schoolId),
+    });
+    const studentClassMap = new Map<string, { classId: string | null; className: string }>();
+    for (const s of schoolStudents) {
+      const cId = s.currentClassId || null;
+      const cName = cId ? (classMap.get(cId) || "Enrolled Class") : "General / Unassigned";
+      studentClassMap.set(s.id, { classId: cId, className: cName });
+    }
+
+    // Fetch fee structures if effectiveYearId is present
+    const structureConditions = [eq(feeStructures.schoolId, schoolId)];
+    if (effectiveYearId) {
+      structureConditions.push(eq(feeStructures.academicYearId, effectiveYearId));
+    }
+    const schoolStructures = await client.query.feeStructures.findMany({
+      where: and(...structureConditions),
+    });
+    const structureMap = new Map<string, { classId: string | null; feeHeadId: string | null }>();
+    for (const fs of schoolStructures) {
+      structureMap.set(fs.id, { classId: fs.classId || null, feeHeadId: fs.feeHeadId || null });
+    }
+
+    // Fetch concessions for school & year
+    const concessionConditions = [
+      eq(feeConcessions.schoolId, schoolId),
+      eq(feeConcessions.isActive, true),
+      sql`"deleted_at" IS NULL`,
+    ];
+    if (effectiveYearId) {
+      concessionConditions.push(eq(feeConcessions.academicYearId, effectiveYearId));
+    }
+    const schoolConcessions = await client.query.feeConcessions.findMany({
+      where: and(...concessionConditions),
+    });
+
+    // Map studentId -> list of active concessions
+    const studentConcessionsMap = new Map<string, typeof schoolConcessions>();
+    for (const c of schoolConcessions) {
+      if (c.studentId) {
+        const list = studentConcessionsMap.get(c.studentId) || [];
+        list.push(c);
+        studentConcessionsMap.set(c.studentId, list);
+      }
+    }
+
+    // Fetch invoices for school & year
+    const invoiceConditions = [
+      eq(feeInvoices.schoolId, schoolId),
+      sql`"deleted_at" IS NULL`,
+    ];
+    if (effectiveYearId) {
+      invoiceConditions.push(eq(feeInvoices.academicYearId, effectiveYearId));
+    }
+    const invoices = await client.query.feeInvoices.findMany({
+      where: and(...invoiceConditions),
+    });
+
+    // Group accumulator: Policy x ConcessionType x Term x Class
+    interface GroupAcc {
+      policyName: string;
+      concessionType: string;
+      term: string;
+      classId: string | null;
+      className: string;
+      studentIds: Set<string>;
+      grossAmount: number;
+      concessionAmount: number;
+    }
+    const groups = new Map<string, GroupAcc>();
+    const trackedStudentsWithInvoiceDiscount = new Set<string>();
+
+    for (const inv of invoices) {
+      const discount = parseFloat(inv.discountAmount || "0");
+      if (discount <= 0) continue;
+
+      trackedStudentsWithInvoiceDiscount.add(inv.studentId);
+      const gross = parseFloat(inv.grossAmount || "0");
+      const term = inv.term || "ANNUAL";
+
+      // Resolve class
+      const struct = inv.feeStructureId ? structureMap.get(inv.feeStructureId) : null;
+      const studentInfo = studentClassMap.get(inv.studentId);
+      const classId = struct?.classId || studentInfo?.classId || null;
+      const className = (classId ? classMap.get(classId) : null) || studentInfo?.className || "General / Unassigned";
+
+      // Resolve concession policy
+      const studentConcessions = studentConcessionsMap.get(inv.studentId) || [];
+      let policyName = "Administrative Fee Waiver";
+      let concessionType = "SPECIAL";
+
+      if (studentConcessions.length > 0) {
+        const matched = struct?.feeHeadId
+          ? studentConcessions.find((c: any) => c.appliesTo === "ALL" || c.appliesTo === struct.feeHeadId)
+          : studentConcessions[0];
+        const selected = matched || studentConcessions[0];
+        policyName = selected.concessionName;
+        concessionType = selected.concessionType;
+      }
+
+      const groupKey = `${policyName}::${concessionType}::${term}::${className}`;
+      let group = groups.get(groupKey);
+      if (!group) {
+        group = {
+          policyName,
+          concessionType,
+          term,
+          classId,
+          className,
+          studentIds: new Set<string>(),
+          grossAmount: 0,
+          concessionAmount: 0,
+        };
+        groups.set(groupKey, group);
+      }
+
+      group.studentIds.add(inv.studentId);
+      group.grossAmount += gross;
+      group.concessionAmount += discount;
+    }
+
+    // Account for configured student concessions that have not yet generated discounted invoices
+    for (const c of schoolConcessions) {
+      if (!c.studentId || trackedStudentsWithInvoiceDiscount.has(c.studentId)) continue;
+
+      const studentInfo = studentClassMap.get(c.studentId);
+      const classId = studentInfo?.classId || null;
+      const className = studentInfo?.className || "General / Unassigned";
+      const term = "ANNUAL";
+      const policyName = c.concessionName;
+      const concessionType = c.concessionType;
+
+      const groupKey = `${policyName}::${concessionType}::${term}::${className}`;
+      let group = groups.get(groupKey);
+      if (!group) {
+        group = {
+          policyName,
+          concessionType,
+          term,
+          classId,
+          className,
+          studentIds: new Set<string>(),
+          grossAmount: 0,
+          concessionAmount: 0,
+        };
+        groups.set(groupKey, group);
+      }
+
+      group.studentIds.add(c.studentId);
+      const fixedDiscount = parseFloat(c.discountAmount || "0");
+      group.concessionAmount += fixedDiscount;
+      group.grossAmount += fixedDiscount; // baseline commitment
+    }
+
+    // Build rows
+    const allBeneficiaryIds = new Set<string>();
+    const rows: ConcessionSummaryRow[] = [];
+
+    for (const g of groups.values()) {
+      g.studentIds.forEach((id) => allBeneficiaryIds.add(id));
+      const gross = Math.round(g.grossAmount * 100) / 100;
+      const concession = Math.round(g.concessionAmount * 100) / 100;
+      const net = Math.round(Math.max(0, gross - concession) * 100) / 100;
+      const rate = gross > 0 ? Math.round(((net / gross) * 100) * 10) / 10 : 0;
+
+      rows.push({
+        policyName: g.policyName,
+        concessionType: g.concessionType,
+        term: g.term,
+        classId: g.classId,
+        className: g.className,
+        studentCount: g.studentIds.size,
+        grossAmount: gross,
+        concessionAmount: concession,
+        netRealized: net,
+        realizationRate: rate,
+      });
+    }
+
+    // Sort rows: Policy asc, Term asc, Class asc
+    rows.sort((a, b) => {
+      if (a.policyName !== b.policyName) return a.policyName.localeCompare(b.policyName);
+      if (a.term !== b.term) return a.term.localeCompare(b.term);
+      return a.className.localeCompare(b.className);
+    });
+
+    const totalGross = Math.round(rows.reduce((sum, r) => sum + r.grossAmount, 0) * 100) / 100;
+    const totalConcessions = Math.round(rows.reduce((sum, r) => sum + r.concessionAmount, 0) * 100) / 100;
+    const totalNetRealized = Math.round(Math.max(0, totalGross - totalConcessions) * 100) / 100;
+    const overallRealizationRate = totalGross > 0 ? Math.round(((totalNetRealized / totalGross) * 100) * 10) / 10 : (totalConcessions > 0 ? 0 : 100);
+
+    // Policy breakdown
+    const policyMap = new Map<string, { type: string; amount: number; students: Set<string> }>();
+    for (const g of groups.values()) {
+      let p = policyMap.get(g.policyName);
+      if (!p) {
+        p = { type: g.concessionType, amount: 0, students: new Set<string>() };
+        policyMap.set(g.policyName, p);
+      }
+      p.amount += g.concessionAmount;
+      g.studentIds.forEach((id) => p?.students.add(id));
+    }
+
+    const policyBreakdown: ConcessionPolicyBreakdown[] = Array.from(policyMap.entries()).map(([policyName, p]) => {
+      const amount = Math.round(p.amount * 100) / 100;
+      return {
         policyName,
-        concessionType,
-        term,
-        classId,
-        className,
-        studentIds: new Set<string>(),
-        grossAmount: 0,
-        concessionAmount: 0,
+        concessionType: p.type,
+        concessionAmount: amount,
+        studentCount: p.students.size,
+        percentageOfTotal: totalConcessions > 0 ? Math.round(((amount / totalConcessions) * 100) * 10) / 10 : 0,
       };
-      groups.set(groupKey, group);
-    }
-
-    group.studentIds.add(inv.studentId);
-    group.grossAmount += gross;
-    group.concessionAmount += discount;
-  }
-
-  // Account for configured student concessions that have not yet generated discounted invoices
-  for (const c of schoolConcessions) {
-    if (!c.studentId || trackedStudentsWithInvoiceDiscount.has(c.studentId)) continue;
-
-    const studentInfo = studentClassMap.get(c.studentId);
-    const classId = studentInfo?.classId || null;
-    const className = studentInfo?.className || "General / Unassigned";
-    const term = "ANNUAL";
-    const policyName = c.concessionName;
-    const concessionType = c.concessionType;
-
-    const groupKey = `${policyName}::${concessionType}::${term}::${className}`;
-    let group = groups.get(groupKey);
-    if (!group) {
-      group = {
-        policyName,
-        concessionType,
-        term,
-        classId,
-        className,
-        studentIds: new Set<string>(),
-        grossAmount: 0,
-        concessionAmount: 0,
-      };
-      groups.set(groupKey, group);
-    }
-
-    group.studentIds.add(c.studentId);
-    const fixedDiscount = parseFloat(c.discountAmount || "0");
-    group.concessionAmount += fixedDiscount;
-    group.grossAmount += fixedDiscount; // baseline commitment
-  }
-
-  // Build rows
-  const allBeneficiaryIds = new Set<string>();
-  const rows: ConcessionSummaryRow[] = [];
-
-  for (const g of groups.values()) {
-    g.studentIds.forEach((id) => allBeneficiaryIds.add(id));
-    const gross = Math.round(g.grossAmount * 100) / 100;
-    const concession = Math.round(g.concessionAmount * 100) / 100;
-    const net = Math.round(Math.max(0, gross - concession) * 100) / 100;
-    const rate = gross > 0 ? Math.round(((net / gross) * 100) * 10) / 10 : 0;
-
-    rows.push({
-      policyName: g.policyName,
-      concessionType: g.concessionType,
-      term: g.term,
-      classId: g.classId,
-      className: g.className,
-      studentCount: g.studentIds.size,
-      grossAmount: gross,
-      concessionAmount: concession,
-      netRealized: net,
-      realizationRate: rate,
-    });
-  }
-
-  // Sort rows: Policy asc, Term asc, Class asc
-  rows.sort((a, b) => {
-    if (a.policyName !== b.policyName) return a.policyName.localeCompare(b.policyName);
-    if (a.term !== b.term) return a.term.localeCompare(b.term);
-    return a.className.localeCompare(b.className);
-  });
-
-  const totalGross = Math.round(rows.reduce((sum, r) => sum + r.grossAmount, 0) * 100) / 100;
-  const totalConcessions = Math.round(rows.reduce((sum, r) => sum + r.concessionAmount, 0) * 100) / 100;
-  const totalNetRealized = Math.round(Math.max(0, totalGross - totalConcessions) * 100) / 100;
-  const overallRealizationRate = totalGross > 0 ? Math.round(((totalNetRealized / totalGross) * 100) * 10) / 10 : (totalConcessions > 0 ? 0 : 100);
-
-  // Policy breakdown
-  const policyMap = new Map<string, { type: string; amount: number; students: Set<string> }>();
-  for (const g of groups.values()) {
-    let p = policyMap.get(g.policyName);
-    if (!p) {
-      p = { type: g.concessionType, amount: 0, students: new Set<string>() };
-      policyMap.set(g.policyName, p);
-    }
-    p.amount += g.concessionAmount;
-    g.studentIds.forEach((id) => p?.students.add(id));
-  }
-
-  const policyBreakdown: ConcessionPolicyBreakdown[] = Array.from(policyMap.entries()).map(([policyName, p]) => {
-    const amount = Math.round(p.amount * 100) / 100;
-    return {
-      policyName,
-      concessionType: p.type,
-      concessionAmount: amount,
-      studentCount: p.students.size,
-      percentageOfTotal: totalConcessions > 0 ? Math.round(((amount / totalConcessions) * 100) * 10) / 10 : 0,
-    };
-  }).sort((a, b) => b.concessionAmount - a.concessionAmount);
+    }).sort((a, b) => b.concessionAmount - a.concessionAmount);
 
     return {
       schoolId,
@@ -737,9 +737,9 @@ export async function generateTdsPayableReport(
       }),
       typeof tx.query?.chartOfAccounts?.findMany === "function"
         ? tx.query.chartOfAccounts.findMany({
-            where: eq(chartOfAccounts.schoolId, schoolId),
-            columns: { id: true, code: true, name: true, subGroup: true },
-          })
+          where: eq(chartOfAccounts.schoolId, schoolId),
+          columns: { id: true, code: true, name: true, subGroup: true },
+        })
         : Promise.resolve([]),
     ]);
 
@@ -771,10 +771,10 @@ export async function generateTdsPayableReport(
     for (const v of vRows) {
       const voucherLinesList = Array.isArray((v as any).lines)
         ? ((v as any).lines as Array<{
-            accountId: string;
-            debitAmount: string;
-            creditAmount: string;
-          }>)
+          accountId: string;
+          debitAmount: string;
+          creditAmount: string;
+        }>)
         : [];
 
       let lineTdsCreditPaise = 0n;
