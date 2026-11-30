@@ -172,6 +172,12 @@ export async function autoMatchBankStatementItems(
       }),
     ]);
 
+    let bankCoaId: string | null = null;
+    try {
+      bankCoaId = await getBankAccountChartAccountId(schoolId, bankAccountId, tx);
+    } catch {
+      bankCoaId = null;
+    }
     const usedLedgerIds = new Set<string>();
     let matchedCount = 0;
     let ambiguousCount = 0;
@@ -185,6 +191,13 @@ export async function autoMatchBankStatementItems(
       const candidates = unreconciledLedger.filter((l) => {
         if (usedLedgerIds.has(l.id)) return false;
         if (l.bankAccountId !== bankAccountId) return false;
+        if (
+          bankCoaId &&
+          l.debitAccountId !== bankCoaId &&
+          l.creditAccountId !== bankCoaId
+        ) {
+          return false;
+        }
         if (toPaise(l.amount) !== itemPaise) return false;
         if (expectedBookSide === "DEBIT" && (!l.debitAccountId || l.transactionType !== "DEBIT")) {
           return false;
@@ -353,31 +366,31 @@ export async function postBrsAdjustmentVoucher(
     const isReceipt = item.direction === "CREDIT";
     const lines = isReceipt
       ? [
-          {
-            accountId: bankCoaId,
-            debitAmount: amtStr,
-            particulars: narration,
-          },
-          {
-            accountId: input.contraAccountId,
-            costCentreId: input.costCentreId || null,
-            creditAmount: amtStr,
-            particulars: narration,
-          },
-        ]
+        {
+          accountId: bankCoaId,
+          debitAmount: amtStr,
+          particulars: narration,
+        },
+        {
+          accountId: input.contraAccountId,
+          costCentreId: input.costCentreId || null,
+          creditAmount: amtStr,
+          particulars: narration,
+        },
+      ]
       : [
-          {
-            accountId: input.contraAccountId,
-            costCentreId: input.costCentreId || null,
-            debitAmount: amtStr,
-            particulars: narration,
-          },
-          {
-            accountId: bankCoaId,
-            creditAmount: amtStr,
-            particulars: narration,
-          },
-        ];
+        {
+          accountId: input.contraAccountId,
+          costCentreId: input.costCentreId || null,
+          debitAmount: amtStr,
+          particulars: narration,
+        },
+        {
+          accountId: bankCoaId,
+          creditAmount: amtStr,
+          particulars: narration,
+        },
+      ];
 
     const posted = await postSystemVoucher({
       schoolId,
@@ -402,6 +415,9 @@ export async function postBrsAdjustmentVoucher(
         eq(accountLedgerTransactions.sourceType, "ADJUSTMENT"),
         eq(accountLedgerTransactions.sourceId, item.id),
         eq(accountLedgerTransactions.bankAccountId, item.bankAccountId),
+        isReceipt
+          ? eq(accountLedgerTransactions.debitAccountId, bankCoaId)
+          : eq(accountLedgerTransactions.creditAccountId, bankCoaId),
       ),
     });
 
@@ -438,17 +454,19 @@ export async function postBrsAdjustmentVoucher(
         );
     }
 
-    await tx
-      .update(bankAccounts)
-      .set({
-        currentBalance: isReceipt
-          ? sql`${bankAccounts.currentBalance} + ${amtStr}`
-          : sql`${bankAccounts.currentBalance} - ${amtStr}`,
-        updatedAt: now,
-      })
-      .where(
-        and(eq(bankAccounts.id, item.bankAccountId), eq(bankAccounts.schoolId, schoolId)),
-      );
+    if (!posted?.alreadyExisted) {
+      await tx
+        .update(bankAccounts)
+        .set({
+          currentBalance: isReceipt
+            ? sql`${bankAccounts.currentBalance} + ${amtStr}`
+            : sql`${bankAccounts.currentBalance} - ${amtStr}`,
+          updatedAt: now,
+        })
+        .where(
+          and(eq(bankAccounts.id, item.bankAccountId), eq(bankAccounts.schoolId, schoolId)),
+        );
+    }
 
     await tx.insert(auditLogs).values({
       schoolId,
@@ -501,17 +519,17 @@ export async function getBrsReport(schoolId: string, bankAccountId: string) {
       }),
       typeof tx.query?.chartOfAccounts?.findMany === "function"
         ? tx.query.chartOfAccounts.findMany({
-            where: and(
-              eq(chartOfAccounts.schoolId, schoolId),
-              eq(chartOfAccounts.isActive, true),
-            ),
-            columns: { id: true, code: true, name: true, type: true },
-            orderBy: [asc(chartOfAccounts.code)],
-          })
+          where: and(
+            eq(chartOfAccounts.schoolId, schoolId),
+            eq(chartOfAccounts.isActive, true),
+          ),
+          columns: { id: true, code: true, name: true, type: true },
+          orderBy: [asc(chartOfAccounts.code)],
+        })
         : Promise.resolve([]),
     ]);
 
-    let statementNetPaise = 0n;
+    let statementNetPaise = toPaise(bank?.openingBalance || 0);
     let reconciledStatementPaise = 0n;
     for (const s of statementItems) {
       const p = toPaise(s.amount);
@@ -521,8 +539,18 @@ export async function getBrsReport(schoolId: string, bankAccountId: string) {
       }
     }
 
+    let bankCoaId: string | null = null;
+    try {
+      bankCoaId = await getBankAccountChartAccountId(schoolId, bankAccountId, tx);
+    } catch {
+      bankCoaId = null;
+    }
     const unreconciledLedger = ledgerRows.filter(
-      (l) => l.bankReconciliationStatus === "UNRECONCILED",
+      (l) =>
+        l.bankReconciliationStatus === "UNRECONCILED" &&
+        (!bankCoaId ||
+          l.debitAccountId === bankCoaId ||
+          l.creditAccountId === bankCoaId),
     );
     const unmatchedStatement = statementItems.filter((s) => !s.ledgerTransactionId);
 
