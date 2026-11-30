@@ -85,8 +85,7 @@ export async function processSchoolLateFeesAndInstallments(
 
       if (
         policy.appliesToHeadIds.length > 0 &&
-        inv.feeStructure &&
-        !policy.appliesToHeadIds.includes(inv.feeStructure.feeHeadId)
+        (!inv.feeStructure || !policy.appliesToHeadIds.includes(inv.feeStructure.feeHeadId))
       ) {
         continue;
       }
@@ -138,8 +137,8 @@ export async function processSchoolLateFeesAndInstallments(
 
       await tx.insert(notices).values({
         schoolId,
-        title: `Fee Schedule Update — Invoice #${inv.invoiceNumber}`,
-        content: `A late fee of ₹${fromPaise(addPaise)} has been added to Invoice #${inv.invoiceNumber} after the grace period. Updated balance: ₹${fromPaise(nextBalancePaise)}.`,
+        title: `Fee Schedule Update — Overdue Late Fee Policy`,
+        content: `A late fee has been assessed on overdue fee invoices past the ${policy.graceDays}-day grace period. Please check your Parent Portal for updated balances.`,
         audienceType: "PARENTS",
         createdById: SYSTEM_CRON_ACTOR_ID,
         isPublished: true,
