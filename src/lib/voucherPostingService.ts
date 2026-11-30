@@ -136,11 +136,23 @@ export async function assertFiscalPeriodOpenForPosting(
     LIMIT 1
     FOR SHARE
   `);
-  const row = (res.rows || res)[0];
+  let row = (res.rows || res)[0];
   if (!row) {
-    throw new Error(
-      `No fiscal period covers voucher date ${voucherDateIso}. Create an OPEN fiscal period first.`,
-    );
+    // Auto-provision initial OPEN Indian FY (Apr 1 - Mar 31) if school has no fiscal periods yet
+    const existingAny = await tx.execute(sql`
+      SELECT "id" FROM "fiscal_periods" WHERE "school_id" = ${schoolId} LIMIT 1
+    `);
+    if (((existingAny.rows || existingAny) as any[]).length === 0) {
+      const dt = new Date(`${voucherDateIso}T00:00:00.000Z`);
+      const yr = dt.getUTCMonth() >= 3 ? dt.getUTCFullYear() : dt.getUTCFullYear() - 1;
+      const fyStart = `${yr}-04-01`;
+      const fyEnd = `${yr + 1}-03-31`;
+      row = await createFiscalPeriod(schoolId, fyStart, fyEnd, tx);
+    } else {
+      throw new Error(
+        `No fiscal period covers voucher date ${voucherDateIso}. Create an OPEN fiscal period first.`,
+      );
+    }
   }
   if (row.status !== "OPEN") {
     throw new Error(
@@ -659,8 +671,8 @@ export async function createManualVoucher(
     const instrumentStatus = isPostDated
       ? "POST_DATED"
       : input.instrumentNumber
-      ? "DEPOSITED"
-      : "NONE";
+        ? "DEPOSITED"
+        : "NONE";
 
     const [created] = await tx
       .insert(vouchers)
@@ -786,8 +798,8 @@ export async function editDraftVoucher(
     const instrumentStatus = isPostDated
       ? "POST_DATED"
       : input.instrumentNumber
-      ? "DEPOSITED"
-      : "NONE";
+        ? "DEPOSITED"
+        : "NONE";
 
     const [updated] = await tx
       .update(vouchers)
