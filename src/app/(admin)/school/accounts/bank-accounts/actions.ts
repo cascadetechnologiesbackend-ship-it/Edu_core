@@ -1,6 +1,6 @@
 "use server";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { bankAccounts, accountLedgerTransactions } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
@@ -34,12 +34,12 @@ export async function createBankAccount(formData: FormData) {
     throw new Error("Opening balance must be a valid non-negative number.");
   }
 
-  // Enforce fiscal lock invariant (ACC-06)
-  await assertAcademicYearNotLocked(school.id, new Date(), db);
-
   let createdId = "";
 
-  await db.transaction(async (tx) => {
+  await withTenant(school.id, async (tx) => {
+    // Enforce fiscal lock invariant (ACC-06) inside tenant RLS context
+    await assertAcademicYearNotLocked(school.id, new Date(), tx);
+
     const [created] = await tx
       .insert(bankAccounts)
       .values({
@@ -109,7 +109,7 @@ export async function toggleBankAccountStatus(id: string, isActive: boolean) {
   const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
   const school = await requireSchool(ctx);
 
-  await db.transaction(async (tx) => {
+  await withTenant(school.id, async (tx) => {
     await tx
       .update(bankAccounts)
       .set({

@@ -1,6 +1,6 @@
 "use server";
 
-import { db } from "@/db";
+import { db, withTenant } from "@/db";
 import { feeChallans, feeInvoices, feePayments, accountLedgerTransactions, bankAccounts } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -60,24 +60,25 @@ export async function clearChallan(formData: FormData) {
     const challanId = formData.get("challanId") as string;
     const referenceNumber = (formData.get("referenceNumber") as string)?.trim() || null;
 
-    const challan = await db.query.feeChallans.findFirst({
-      where: and(eq(feeChallans.id, challanId), eq(feeChallans.schoolId, school.id)),
-      with: {
-        invoice: true,
-      },
-    });
-
-    if (!challan) return { success: false, message: "Challan not found" };
-    if (challan.status === "CLEARED") return { success: false, message: "Challan already cleared" };
-
-    // Enforce fiscal lock invariant (ACC-06)
-    await assertAcademicYearNotLocked(school.id, new Date(), db);
-
-    const invoice = challan.invoice;
-    const clearedAmount = parseFloat(challan.amount);
     const receiptNumber = `REC-CHL-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
-    await db.transaction(async (tx) => {
+    const clearRes = await withTenant(school.id, async (tx) => {
+      const challan = await tx.query.feeChallans.findFirst({
+        where: and(eq(feeChallans.id, challanId), eq(feeChallans.schoolId, school.id)),
+        with: {
+          invoice: true,
+        },
+      });
+
+      if (!challan) return { success: false as const, message: "Challan not found" };
+      if (challan.status === "CLEARED") return { success: false as const, message: "Challan already cleared" };
+
+      // Enforce fiscal lock invariant (ACC-06) inside tenant RLS context
+      await assertAcademicYearNotLocked(school.id, new Date(), tx);
+
+      const invoice = challan.invoice;
+      const clearedAmount = parseFloat(challan.amount);
+
       // 1. Update Challan
       await tx
         .update(feeChallans)
@@ -184,13 +185,17 @@ export async function clearChallan(formData: FormData) {
         reason: `Bank challan ${challan.challanNumber} cleared and credited to bank account`,
         performedById: ctx.userId,
       });
+
+      return { success: true as const, challanNumber: challan.challanNumber };
     });
+
+    if (!clearRes.success) return clearRes;
 
     revalidatePath("/school/fee-challans");
     revalidatePath("/school/transactions");
     revalidatePath("/school/accounting/dashboard");
     revalidatePath("/school/accounts/bank-accounts");
-    return { success: true, message: `Challan #${challan.challanNumber} cleared successfully.` };
+    return { success: true, message: `Challan #${clearRes.challanNumber} cleared successfully.` };
   } catch (error: any) {
     return { success: false, message: error.message };
   }

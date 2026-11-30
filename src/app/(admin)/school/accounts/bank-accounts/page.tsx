@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { bankAccounts } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
@@ -36,10 +36,12 @@ export default async function BankAccountsPage() {
   const canManageBanks =
     session.user.role === "SUPER_ADMIN" || session.user.role === "SCHOOL_ADMIN";
 
-  const accounts = await db.query.bankAccounts.findMany({
-    where: eq(bankAccounts.schoolId, schoolId),
-    orderBy: [desc(bankAccounts.createdAt)],
-  });
+  const accounts = await withTenant(schoolId, (tx) =>
+    tx.query.bankAccounts.findMany({
+      where: eq(bankAccounts.schoolId, schoolId),
+      orderBy: [desc(bankAccounts.createdAt)],
+    }),
+  );
 
   const totalBalance = accounts.reduce(
     (sum, acc) => sum + parseFloat(acc.currentBalance || "0"),
