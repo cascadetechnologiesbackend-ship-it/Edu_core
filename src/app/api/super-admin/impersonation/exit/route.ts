@@ -16,7 +16,7 @@ export async function POST() {
   const existingToken = cookieStore.get("sm_impersonation")?.value;
   const parsed = verifyImpersonationToken(existingToken);
 
-  if (parsed?.schoolId) {
+  if (parsed?.schoolId && parsed.superAdminId === session.user.id) {
     await logPlatformAuditEvent({
       superAdminId: session.user.id,
       superAdminEmail: session.user.email ?? "",

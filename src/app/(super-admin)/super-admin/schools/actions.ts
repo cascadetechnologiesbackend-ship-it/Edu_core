@@ -11,21 +11,47 @@ import { logPlatformAuditEvent } from "@/lib/auditLogger";
 import { invalidateSchoolCache } from "@/lib/schoolCache";
 import { revalidatePath } from "next/cache";
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // Server action for Impersonation
 export async function startImpersonationAction(formData: FormData) {
   const authCtx = await requireAuth(["SUPER_ADMIN"]);
 
-  const schoolId = formData.get("schoolId") as string;
-  const schoolName = formData.get("schoolName") as string;
+  const schoolId = String(formData.get("schoolId") || "").trim();
 
-  if (!schoolId) return;
+  if (!schoolId || !UUID_REGEX.test(schoolId)) {
+    throw new Error("FORBIDDEN: Valid target school ID is required for impersonation.");
+  }
+
+  const [targetSchool] = await db
+    .select({
+      id: schools.id,
+      name: schools.name,
+      isActive: schools.isActive,
+      status: schools.status,
+      deletedAt: schools.deletedAt,
+    })
+    .from(schools)
+    .where(eq(schools.id, schoolId))
+    .limit(1);
+
+  if (
+    !targetSchool ||
+    !targetSchool.isActive ||
+    targetSchool.deletedAt != null ||
+    (targetSchool.status && targetSchool.status !== "ACTIVE")
+  ) {
+    throw new Error("FORBIDDEN: Cannot impersonate an inactive, suspended, archived, or non-existent school.");
+  }
+
+  const resolvedSchoolName = targetSchool.name || "School Instance";
 
   const token = signImpersonationToken(
     {
       superAdminId: authCtx.userId,
       superAdminEmail: authCtx.email ?? "",
-      schoolId,
-      schoolName: schoolName || "School Instance",
+      schoolId: targetSchool.id,
+      schoolName: resolvedSchoolName,
       role: "SCHOOL_ADMIN",
     },
     60,
@@ -35,11 +61,11 @@ export async function startImpersonationAction(formData: FormData) {
     superAdminId: authCtx.userId,
     superAdminEmail: authCtx.email ?? "",
     action: "START_IMPERSONATION",
-    targetSchoolId: schoolId,
+    targetSchoolId: targetSchool.id,
     entityType: "school",
-    entityId: schoolId,
+    entityId: targetSchool.id,
     metadata: {
-      schoolName: schoolName || "School Instance",
+      schoolName: resolvedSchoolName,
       ttlMinutes: 60,
     },
   });
