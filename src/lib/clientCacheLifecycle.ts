@@ -1,11 +1,57 @@
 "use client";
 
-import { useContext } from "react";
+import { useContext, useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { SessionContext } from "next-auth/react";
 import { normalizeQueryScope, type QueryScope } from "./queryKeys";
 
 let registeredQueryClient: QueryClient | null = null;
+let effectiveScopeOverride: QueryScope | null = null;
+const effectiveScopeListeners = new Set<() => void>();
+
+export function setEffectiveSessionScopeOverride(scope: QueryScope | null): void {
+  const nextSerialized = scope
+    ? `${JSON.stringify(normalizeQueryScope(scope))}:${Boolean(scope.isImpersonating)}`
+    : null;
+  const prevSerialized = effectiveScopeOverride
+    ? `${JSON.stringify(normalizeQueryScope(effectiveScopeOverride))}:${Boolean(effectiveScopeOverride.isImpersonating)}`
+    : null;
+  if (nextSerialized === prevSerialized) return;
+  effectiveScopeOverride = scope;
+  for (const listener of effectiveScopeListeners) {
+    listener();
+  }
+}
+
+export function subscribeEffectiveSessionScopeOverride(listener: () => void): () => void {
+  effectiveScopeListeners.add(listener);
+  return () => {
+    effectiveScopeListeners.delete(listener);
+  };
+}
+
+export function getEffectiveSessionScopeOverride(): QueryScope | null {
+  return effectiveScopeOverride;
+}
+
+export function hasVolatileClientStorage(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.sessionStorage.length > 0) return true;
+    for (const key of VOLATILE_LOCAL_STORAGE_KEYS) {
+      if (window.localStorage.getItem(key) !== null) return true;
+    }
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && VOLATILE_LOCAL_STORAGE_PREFIXES.some((prefix) => k.startsWith(prefix))) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return false;
+}
 
 const VOLATILE_LOCAL_STORAGE_KEYS = [
   "edu_counter_recent_students",
@@ -149,13 +195,20 @@ export async function syncServiceWorkerSessionScope(scopeKey: string | null): Pr
  */
 export function useOptionalQueryScope(override?: QueryScope) {
   const sessionCtx = useContext(SessionContext);
+  const scopeOverride = useSyncExternalStore(
+    subscribeEffectiveSessionScopeOverride,
+    getEffectiveSessionScopeOverride,
+    () => null,
+  );
   const sessionUser = sessionCtx?.data?.user as
     | { id?: string; schoolId?: string | null; role?: string | null }
     | undefined;
 
   return normalizeQueryScope({
-    schoolId: override?.schoolId ?? sessionUser?.schoolId ?? null,
-    userId: override?.userId ?? sessionUser?.id ?? null,
-    role: override?.role ?? sessionUser?.role ?? null,
+    schoolId: override?.schoolId ?? scopeOverride?.schoolId ?? sessionUser?.schoolId ?? null,
+    userId: override?.userId ?? scopeOverride?.userId ?? sessionUser?.id ?? null,
+    role: override?.role ?? scopeOverride?.role ?? sessionUser?.role ?? null,
+    isImpersonating:
+      override?.isImpersonating ?? scopeOverride?.isImpersonating ?? false,
   });
 }

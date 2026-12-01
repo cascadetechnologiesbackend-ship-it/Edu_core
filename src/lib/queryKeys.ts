@@ -2,6 +2,7 @@ export interface QueryScope {
   schoolId?: string | null | undefined;
   userId?: string | null | undefined;
   role?: string | null | undefined;
+  isImpersonating?: boolean | null | undefined;
 }
 
 export interface NormalizedQueryScope {
@@ -20,12 +21,16 @@ export function normalizeQueryScope(scope?: QueryScope): NormalizedQueryScope {
 
 export function getScopeIdentityKey(scope?: QueryScope): string {
   const s = normalizeQueryScope(scope);
-  return `${s.userId}:${s.schoolId}:${s.role}`;
+  return scope?.isImpersonating
+    ? `${s.userId}:${s.schoolId}:${s.role}:imp`
+    : `${s.userId}:${s.schoolId}:${s.role}`;
 }
 
 export function buildScopePrefix(scope?: QueryScope) {
   const s = normalizeQueryScope(scope);
-  return ["tenant", s.schoolId, "user", s.userId, "role", s.role] as const;
+  return scope?.isImpersonating
+    ? (["tenant", s.schoolId, "user", s.userId, "role", s.role, "imp"] as const)
+    : (["tenant", s.schoolId, "user", s.userId, "role", s.role] as const);
 }
 
 /**
