@@ -46,86 +46,72 @@ export default async function DpdpPage() {
     return assertQueryBudget(
       async () => {
         return await withTenant(schoolId, async (tx: any) => {
-          // Run all queries concurrently in a single Promise.all within tenant context (PF-R125)
-          const [
-            purposes,
-            [studentCountRes],
-            consentCounts,
-            pendingRequests,
-            pendingGrievances,
-            softDeletedStudents,
-            softDeletedStaff,
-            vendors,
-            breaches,
-            logs,
-            incidents,
-          ] = await Promise.all([
-            tx.query.consentPurposes.findMany({
-              where: eq(consentPurposes.isActive, true),
-            }),
-            tx
-              .select({ count: sql<number>`count(*)::int` })
-              .from(students)
-              .where(
-                and(
-                  eq(students.schoolId, schoolId),
-                  eq(students.isActive, true),
-                  isNull(students.deletedAt)
-                )
-              ),
-            tx
-              .select({
-                purposeId: consentRecords.purposeId,
-                grantedCount: sql<number>`count(distinct ${consentRecords.studentId})::int`,
-              })
-              .from(consentRecords)
-              .where(
-                and(
-                  eq(consentRecords.schoolId, schoolId),
-                  eq(consentRecords.granted, true),
-                  isNull(consentRecords.withdrawnAt)
-                )
+          // Execute queries sequentially inside the single withTenant transaction client (PF-R125)
+          const purposes = await tx.query.consentPurposes.findMany({
+            where: eq(consentPurposes.isActive, true),
+          });
+          const [studentCountRes] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(students)
+            .where(
+              and(
+                eq(students.schoolId, schoolId),
+                eq(students.isActive, true),
+                isNull(students.deletedAt)
               )
-              .groupBy(consentRecords.purposeId),
-            tx.query.rightsRequests.findMany({
-              where: eq(rightsRequests.schoolId, schoolId),
-              orderBy: (t: any, { asc }: any) => [asc(t.dueAt)],
-              limit: 50,
-            }),
-            tx.query.dpdpGrievances.findMany({
-              where: eq(dpdpGrievances.schoolId, schoolId),
-              orderBy: (t: any, { asc }: any) => [asc(t.dueAt)],
-              limit: 50,
-            }),
-            tx.query.students.findMany({
-              where: and(eq(students.schoolId, schoolId), isNotNull(students.deletedAt)),
-              limit: 50,
-            }),
-            tx.query.staff.findMany({
-              where: and(eq(staff.schoolId, schoolId), isNotNull(staff.deletedAt)),
-              limit: 50,
-            }),
-            tx.query.vendorRegister.findMany({
-              where: and(eq(vendorRegister.schoolId, schoolId), isNull(vendorRegister.deletedAt)),
-              orderBy: (t: any, { desc }: any) => [desc(t.createdAt)],
-              limit: 50,
-            }),
-            tx.query.dataBreachLog.findMany({
-              where: eq(dataBreachLog.schoolId, schoolId),
-              orderBy: (t: any, { desc }: any) => [desc(t.detectedAt)],
-              limit: 50,
-            }),
-            tx.query.auditLogs.findMany({
-              where: eq(auditLogs.schoolId, schoolId),
-              orderBy: (t: any, { desc }: any) => [desc(t.createdAt)],
-              limit: 100,
-            }),
-            tx.query.piiAuditTrails.findMany({
-              where: eq(piiAuditTrails.schoolId, schoolId),
-              orderBy: (t: any, { desc }: any) => [desc(t.createdAt)],
-              limit: 100,
-            }),
-          ]);
+            );
+          const consentCounts = await tx
+            .select({
+              purposeId: consentRecords.purposeId,
+              grantedCount: sql<number>`count(distinct ${consentRecords.studentId})::int`,
+            })
+            .from(consentRecords)
+            .where(
+              and(
+                eq(consentRecords.schoolId, schoolId),
+                eq(consentRecords.granted, true),
+                isNull(consentRecords.withdrawnAt)
+              )
+            )
+            .groupBy(consentRecords.purposeId);
+          const pendingRequests = await tx.query.rightsRequests.findMany({
+            where: eq(rightsRequests.schoolId, schoolId),
+            orderBy: (t: any, { asc }: any) => [asc(t.dueAt)],
+            limit: 50,
+          });
+          const pendingGrievances = await tx.query.dpdpGrievances.findMany({
+            where: eq(dpdpGrievances.schoolId, schoolId),
+            orderBy: (t: any, { asc }: any) => [asc(t.dueAt)],
+            limit: 50,
+          });
+          const softDeletedStudents = await tx.query.students.findMany({
+            where: and(eq(students.schoolId, schoolId), isNotNull(students.deletedAt)),
+            limit: 50,
+          });
+          const softDeletedStaff = await tx.query.staff.findMany({
+            where: and(eq(staff.schoolId, schoolId), isNotNull(staff.deletedAt)),
+            limit: 50,
+          });
+          const vendors = await tx.query.vendorRegister.findMany({
+            where: and(eq(vendorRegister.schoolId, schoolId), isNull(vendorRegister.deletedAt)),
+            orderBy: (t: any, { desc }: any) => [desc(t.createdAt)],
+            limit: 50,
+          });
+          const breaches = await tx.query.dataBreachLog.findMany({
+            where: eq(dataBreachLog.schoolId, schoolId),
+            orderBy: (t: any, { desc }: any) => [desc(t.detectedAt)],
+            limit: 50,
+          });
+          const logs = await tx.query.auditLogs.findMany({
+            where: eq(auditLogs.schoolId, schoolId),
+            orderBy: (t: any, { desc }: any) => [desc(t.createdAt)],
+            limit: 100,
+          });
+          const incidents = await tx.query.piiAuditTrails.findMany({
+            where: eq(piiAuditTrails.schoolId, schoolId),
+            orderBy: (t: any, { desc }: any) => [desc(t.createdAt)],
+            limit: 100,
+          });
 
           const totalStudentsCount = Number(studentCountRes?.count ?? 0);
           const consentCountMap = new Map(

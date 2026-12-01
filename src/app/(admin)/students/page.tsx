@@ -40,47 +40,46 @@ export default async function StudentsDirectoryPage() {
           const studentCondition = isAdmin
             ? eq(students.schoolId, school.id)
             : and(
-                eq(students.schoolId, school.id),
-                sql`${students.currentSectionId} IN (
+              eq(students.schoolId, school.id),
+              sql`${students.currentSectionId} IN (
                   SELECT s.id FROM sections s WHERE s.school_id = ${school.id} AND s.is_active = true AND (
                     s.class_teacher_id = ${ctx.userId}
                     OR s.id IN (SELECT sst.section_id FROM section_subject_teachers sst WHERE sst.school_id = ${school.id} AND sst.teacher_id = ${ctx.userId} AND sst.is_active = true)
                     OR s.class_id IN (SELECT cs.class_id FROM class_subjects cs WHERE cs.school_id = ${school.id} AND cs.assigned_teacher_id = ${ctx.userId})
                   )
                 )`
-              );
+            );
 
-          // Run classes, sections, and initial students within withTenant to satisfy RLS
+          // Run classes, sections, and initial students sequentially within withTenant
+          // to satisfy RLS without issuing concurrent queries on one pg transaction client.
           const { classesList, allSections, initialStudentRows } = await withTenant(school.id, async (tx) => {
-            const [classesList, allSections, initialStudentRows] = await Promise.all([
-              tx.query.classes.findMany({
-                where: and(
-                  eq(classes.schoolId, school.id),
-                  eq(classes.isActive, true),
-                ),
-                orderBy: [classes.sortOrder, classes.displayName],
-              }),
-              tx.query.sections.findMany({
-                where: eq(sections.schoolId, school.id),
-                with: { class: true },
-              }),
-              tx.query.students.findMany({
-                where: studentCondition,
-                columns: {
-                  id: true,
-                  admissionNumber: true,
-                  firstNameEncrypted: true,
-                  lastNameEncrypted: true,
-                  gender: true,
-                  currentClassId: true,
-                  currentSectionId: true,
-                  isActive: true,
-                  createdAt: true,
-                },
-                orderBy: [desc(students.createdAt)],
-                limit: INITIAL_PAGE_SIZE + 1, // +1 for cursor computation
-              }),
-            ]);
+            const classesList = await tx.query.classes.findMany({
+              where: and(
+                eq(classes.schoolId, school.id),
+                eq(classes.isActive, true),
+              ),
+              orderBy: [classes.sortOrder, classes.displayName],
+            });
+            const allSections = await tx.query.sections.findMany({
+              where: eq(sections.schoolId, school.id),
+              with: { class: true },
+            });
+            const initialStudentRows = await tx.query.students.findMany({
+              where: studentCondition,
+              columns: {
+                id: true,
+                admissionNumber: true,
+                firstNameEncrypted: true,
+                lastNameEncrypted: true,
+                gender: true,
+                currentClassId: true,
+                currentSectionId: true,
+                isActive: true,
+                createdAt: true,
+              },
+              orderBy: [desc(students.createdAt)],
+              limit: INITIAL_PAGE_SIZE + 1, // +1 for cursor computation
+            });
 
             return { classesList, allSections, initialStudentRows };
           });

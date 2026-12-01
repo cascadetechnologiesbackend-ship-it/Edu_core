@@ -213,34 +213,32 @@ export async function getTeacherAttendanceRoster(
     const startOfDay = new Date(new Date(dateStr).setHours(0, 0, 0, 0));
     const endOfDay = new Date(new Date(dateStr).setHours(23, 59, 59, 999));
 
-    // 5. Query Roster, Existing Attendance, and Approved Leaves in parallel
-    const [rosterEntries, attendanceRecords, approvedLeaves] = await Promise.all([
-      tx.query.studentClassHistory.findMany({
-        where: and(
-          eq(studentClassHistory.sectionId, sectionId),
-          eq(studentClassHistory.academicYearId, activeYear.id)
-        ),
-        with: {
-          student: true,
-        },
-      }),
-      tx.query.studentAttendance.findMany({
-        where: and(
-          eq(studentAttendance.sectionId, sectionId),
-          eq(studentAttendance.academicYearId, activeYear.id),
-          sql`${studentAttendance.attendanceDate} >= ${startOfDay}`,
-          sql`${studentAttendance.attendanceDate} <= ${endOfDay}`
-        ),
-      }),
-      tx.query.studentLeaveRequests.findMany({
-        where: and(
-          eq(studentLeaveRequests.schoolId, school.id),
-          eq(studentLeaveRequests.status, "APPROVED"),
-          sql`${studentLeaveRequests.startDate} <= ${endOfDay}`,
-          sql`${studentLeaveRequests.endDate} >= ${startOfDay}`
-        ),
-      }),
-    ]);
+    // 5. Query Roster, Existing Attendance, and Approved Leaves sequentially on tx
+    const rosterEntries = await tx.query.studentClassHistory.findMany({
+      where: and(
+        eq(studentClassHistory.sectionId, sectionId),
+        eq(studentClassHistory.academicYearId, activeYear.id)
+      ),
+      with: {
+        student: true,
+      },
+    });
+    const attendanceRecords = await tx.query.studentAttendance.findMany({
+      where: and(
+        eq(studentAttendance.sectionId, sectionId),
+        eq(studentAttendance.academicYearId, activeYear.id),
+        sql`${studentAttendance.attendanceDate} >= ${startOfDay}`,
+        sql`${studentAttendance.attendanceDate} <= ${endOfDay}`
+      ),
+    });
+    const approvedLeaves = await tx.query.studentLeaveRequests.findMany({
+      where: and(
+        eq(studentLeaveRequests.schoolId, school.id),
+        eq(studentLeaveRequests.status, "APPROVED"),
+        sql`${studentLeaveRequests.startDate} <= ${endOfDay}`,
+        sql`${studentLeaveRequests.endDate} >= ${startOfDay}`
+      ),
+    });
 
     const attendanceMap = new Map(
       attendanceRecords.map((r) => [
@@ -493,39 +491,37 @@ export async function saveTeacherAttendanceRoster(
         })
       : null;
 
-    // 5. Fetch existing records and approved leaves for date
-    const [existingRecords, approvedLeaves] = await Promise.all([
-      tx
-        .select()
-        .from(studentAttendance)
-        .where(
-          and(
-            eq(studentAttendance.schoolId, school.id),
-            eq(studentAttendance.sectionId, sectionId),
-            inArray(studentAttendance.studentId, studentIds),
-            sql`${studentAttendance.attendanceDate} >= ${startOfDay}`,
-            sql`${studentAttendance.attendanceDate} <= ${endOfDay}`,
-            periodId
-              ? eq(studentAttendance.periodId, periodId)
-              : sql`${studentAttendance.periodId} IS NULL`
-          )
-        ),
-      tx
-        .select({
-          studentId: studentLeaveRequests.studentId,
-          reason: studentLeaveRequests.reason,
-        })
-        .from(studentLeaveRequests)
-        .where(
-          and(
-            eq(studentLeaveRequests.schoolId, school.id),
-            inArray(studentLeaveRequests.studentId, studentIds),
-            eq(studentLeaveRequests.status, "APPROVED"),
-            sql`${studentLeaveRequests.startDate} <= ${endOfDay}`,
-            sql`${studentLeaveRequests.endDate} >= ${startOfDay}`
-          )
-        ),
-    ]);
+    // 5. Fetch existing records and approved leaves sequentially on single tx
+    const existingRecords = await tx
+      .select()
+      .from(studentAttendance)
+      .where(
+        and(
+          eq(studentAttendance.schoolId, school.id),
+          eq(studentAttendance.sectionId, sectionId),
+          inArray(studentAttendance.studentId, studentIds),
+          sql`${studentAttendance.attendanceDate} >= ${startOfDay}`,
+          sql`${studentAttendance.attendanceDate} <= ${endOfDay}`,
+          periodId
+            ? eq(studentAttendance.periodId, periodId)
+            : sql`${studentAttendance.periodId} IS NULL`
+        )
+      );
+    const approvedLeaves = await tx
+      .select({
+        studentId: studentLeaveRequests.studentId,
+        reason: studentLeaveRequests.reason,
+      })
+      .from(studentLeaveRequests)
+      .where(
+        and(
+          eq(studentLeaveRequests.schoolId, school.id),
+          inArray(studentLeaveRequests.studentId, studentIds),
+          eq(studentLeaveRequests.status, "APPROVED"),
+          sql`${studentLeaveRequests.startDate} <= ${endOfDay}`,
+          sql`${studentLeaveRequests.endDate} >= ${startOfDay}`
+        )
+      );
 
     const existingMap = new Map(existingRecords.map((r) => [r.studentId, r]));
 
