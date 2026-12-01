@@ -1,5 +1,6 @@
 import { db } from "@/db";
 import { auditLogs } from "@/db/schema";
+import { withTenant } from "@/lib/tenant";
 import type { AuditLogEntry, AuditTableName } from "@schoolmitra/dpdp";
 import { redactPii } from "@schoolmitra/dpdp";
 
@@ -8,7 +9,7 @@ import { redactPii } from "@schoolmitra/dpdp";
 // DPDP Act 2023 Section 8(5) — Mandatory audit trail for all PII access.
 
 /**
- * Write a single audit log entry.
+ * Write a single audit log entry inside verified tenant context.
  * PII is NEVER stored in audit logs — only record IDs and non-PII metadata.
  */
 export async function writeAuditLog(entry: AuditLogEntry): Promise<void> {
@@ -16,49 +17,66 @@ export async function writeAuditLog(entry: AuditLogEntry): Promise<void> {
     ? redactPii(entry.metadata as Record<string, unknown>)
     : null;
 
-  await db.insert(auditLogs).values({
-    userId: entry.userId,
-    userEmail: "[audit-redacted]", // Email not stored in audit log
-    userRole: entry.userRole,
-    schoolId: entry.schoolId,
-    action: entry.action,
-    tableName: entry.tableName,
-    recordId: entry.recordId ?? null,
-    purposeId: entry.purposeId ?? null,
-    ipAddress: entry.ipAddress,
-    userAgent: entry.userAgent,
-    metadata: safeMetadata as Record<string, unknown> | null,
-  });
+  await withTenant(
+    entry.schoolId,
+    async (tx) => {
+      await tx.insert(auditLogs).values({
+        userId: entry.userId,
+        userEmail: "[audit-redacted]", // Email not stored in audit log
+        userRole: entry.userRole,
+        schoolId: entry.schoolId,
+        action: entry.action,
+        tableName: entry.tableName,
+        recordId: entry.recordId ?? null,
+        purposeId: entry.purposeId ?? null,
+        ipAddress: entry.ipAddress,
+        userAgent: entry.userAgent,
+        metadata: safeMetadata as Record<string, unknown> | null,
+      });
+    },
+    { actorId: entry.userId },
+  );
 }
 
 /**
- * Write multiple audit log entries atomically.
+ * Write multiple audit log entries atomically grouped per school inside verified tenant context.
  */
 export async function writeAuditLogBatch(
   entries: readonly AuditLogEntry[],
 ): Promise<void> {
   if (entries.length === 0) return;
 
-  await db.insert(auditLogs).values(
-    entries.map((entry) => ({
-      userId: entry.userId,
-      userEmail: "[audit-redacted]",
-      userRole: entry.userRole,
-      schoolId: entry.schoolId,
-      action: entry.action,
-      tableName: entry.tableName,
-      recordId: entry.recordId ?? null,
-      purposeId: entry.purposeId ?? null,
-      ipAddress: entry.ipAddress,
-      userAgent: entry.userAgent,
-      metadata: entry.metadata
-        ? (redactPii(entry.metadata as Record<string, unknown>) as Record<
-            string,
-            unknown
-          >)
-        : null,
-    })),
-  );
+  const bySchool = new Map<string, AuditLogEntry[]>();
+  for (const entry of entries) {
+    const list = bySchool.get(entry.schoolId) || [];
+    list.push(entry);
+    bySchool.set(entry.schoolId, list);
+  }
+
+  for (const [schoolId, schoolEntries] of bySchool.entries()) {
+    await withTenant(schoolId, async (tx) => {
+      await tx.insert(auditLogs).values(
+        schoolEntries.map((entry) => ({
+          userId: entry.userId,
+          userEmail: "[audit-redacted]",
+          userRole: entry.userRole,
+          schoolId: entry.schoolId,
+          action: entry.action,
+          tableName: entry.tableName,
+          recordId: entry.recordId ?? null,
+          purposeId: entry.purposeId ?? null,
+          ipAddress: entry.ipAddress,
+          userAgent: entry.userAgent,
+          metadata: entry.metadata
+            ? (redactPii(entry.metadata as Record<string, unknown>) as Record<
+                string,
+                unknown
+              >)
+            : null,
+        })),
+      );
+    });
+  }
 }
 
 // ─── Convenience wrappers ─────────────────────────────────────────────────────
