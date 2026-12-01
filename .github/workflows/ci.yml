@@ -99,6 +99,9 @@ jobs:
       - name: Run Monorepo Lint
         run: pnpm --filter @schoolmitra/frontend run lint
 
+      - name: Verify Single-Tx Concurrency Ratchet (AG-07)
+        run: pnpm run audit:tx-concurrency
+
       - name: Run Database Migrations (Owner / Superuser Identity)
         run: pnpm --filter @schoolmitra/database run db:migrate
         env:

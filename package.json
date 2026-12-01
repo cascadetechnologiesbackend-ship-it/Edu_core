@@ -22,6 +22,7 @@
     "audit:unscoped-writes": "node scripts/audit-unscoped-writes.mjs",
     "audit:lifecycle": "node scripts/audit-lifecycle-hygiene.mjs",
     "audit:d1-honesty": "node scripts/d1-honesty-scanner.mjs",
+    "audit:tx-concurrency": "node scripts/audit-tx-concurrency.mjs",
     "db:bootstrap-app-role": "node scripts/bootstrap-app-role.mjs",
     "rehearse:exams": "tsx scripts/rehearse-offline-exams-e2e.ts",
     "version:auto": "node scripts/bump-version.mjs auto",

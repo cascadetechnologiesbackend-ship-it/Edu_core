@@ -4,8 +4,9 @@ This rule enforces sub-100ms response times and ultra-responsive UI rendering ac
 
 ## 1. Eliminate Database Query Waterfalls (N+1 Queries)
 - **Parallelize Independent Queries**:
-  - NEVER run sequential `await` calls for independent data fetches.
-  - Always execute independent queries concurrently using `Promise.all([queryA, queryB, queryC])`.
+  - Execute independent **pool-level** or external I/O operations concurrently with `Promise.all([...])`, and coalesce shared cold misses (single-flight).
+  - **Single-Transaction Sequential Invariant**: NEVER pass a single `tx` / `pg.Client` (inside `withTenant` / `db.transaction`) into `Promise.all`. Execute queries sharing one transaction client strictly sequentially (`pg@8` deprecates concurrent `client.query()` on a single connection and RLS setup GUCs run per-transaction).
+  - **Query Logger Infrastructure Exclusions**: Keep internal transaction plumbing (`security.set_verified_tenant_context`, `to_regprocedure`) whitelisted in `database/src/queryLogger.ts` (`isInfrastructureQuery()`) so SSR query-budget enforcement does not flag setup overhead.
 - **Avoid Queries in Loops**:
   - NEVER execute queries inside `.map()`, `.forEach()`, or `for` loops.
   - Fetch related entities in bulk using `inArray(table.id, ids)` or relational joins (`with: { ... }`).
@@ -44,7 +45,11 @@ This rule enforces sub-100ms response times and ultra-responsive UI rendering ac
 - **Server Components by Default**:
   - Keep components as React Server Components (RSC) unless interactive state (`useState`, `useEffect`, event listeners) is strictly needed.
   - Push `"use client"` down to the smallest possible leaf component (e.g., `CheckoutButton.tsx`, `ExportButton.tsx`, modal toggles).
-  - Avoid importing large client libraries (e.g. PDF renderers, charting engines) in root bundles; dynamic import (`next/dynamic`) when needed.
+  - Avoid importing large client libraries (e.g. PDF renderers, charting engines, telemetry reporters like `WebVitalsReporter`) in root bundles; dynamic import (`next/dynamic(..., { ssr: false })`) when needed.
+- **Single Responsive DOM Tree**:
+  - Never mount duplicate desktop (`hidden md:block`) and mobile (`block md:hidden`) subtrees for tables or directories. Render one responsive CSS tree (`grid -> md:table`) to stay `< 1,200` DOM nodes with `CLS = 0` and pass `frontend/scripts/check-bundle-budgets.mjs`.
+- **Bounded Background Prefetching**:
+  - Never prefetch all routes blindly. Cap background route prefetching at **max 2 concurrent prefetches**, beginning only after initial LCP and hydration, and throttle under resource/DB pressure.
 
 ## 7. Production Environment Readiness
 - **Production Build Execution**:
@@ -53,6 +58,6 @@ This rule enforces sub-100ms response times and ultra-responsive UI rendering ac
 
 ## 8. Development & Build Isolation Invariant
 - **NEVER Run `next build` While `next dev` Is Running**:
-  - Running `next build` concurrently in the same workspace purges and overwrites `.next/` with production chunk hashes.
-  - This immediately corrupts the active development server's in-memory chunk registry, causing subsequent page requests to fail with `Cannot find module`, 404 on CSS/JS chunks, and unstyled raw HTML.
-  - To verify type safety and compilation while the dev server is active, ONLY use `pnpm exec tsc --noEmit`.
+  - Running a default `next build` concurrently in the same workspace purges and overwrites `.next/` with production chunk hashes, corrupting the active `next dev` server.
+  - **Safe Isolated Production Build Protocol**: When `next dev` is running externally, isolate production verification builds using `NEXT_DIST_DIR=".next-verify"` invoked directly via `pnpm --filter @schoolmitra/frontend exec next build` (do **not** rely on `turbo run build`, which caches `.next/**` rather than `.next-verify/**`).
+  - Always remove `frontend/.next-verify` and restore `git checkout -- frontend/tsconfig.json` cleanly after running `node frontend/scripts/check-bundle-budgets.mjs` or starting a temporary verification server.

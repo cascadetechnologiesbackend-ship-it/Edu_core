@@ -29,6 +29,8 @@
   - If a migration fails or is renamed, investigate and resolve the root schema difference rather than forcing hashes in the database ledger.
 - **Index & DDL Verification**:
   - Always verify DDL statements (especially partial unique indexes like `sst_active_unique_idx`) against live PostgreSQL system catalogs (`pg_indexes`, `pg_constraint`), not just migration files.
+- **Non-Transactional `CONCURRENTLY` Index Migrations**:
+  - When adding hot-path indexes (`CREATE INDEX CONCURRENTLY`), keep DDL outside explicit transactions via `migrationRunner.ts` / `migrate.ts`, clean up prior `INVALID` index artifacts safely before `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, confirm `indisvalid = true` in `pg_index`, and document rollback drops plus before/after `EXPLAIN (ANALYZE, BUFFERS)` query plans.
 
 ## 3. Strict Multi-Tenant Isolation
 - **Mandatory `schoolId` Filter**:
@@ -61,6 +63,9 @@
   2. **Tier 2 — Runtime / Integration Reachable**: Routes respond with valid HTTP status codes and database mutations execute correctly via server actions.
   3. **Tier 3 — Visual Browser QA**: Real browser session with interactive DOM assertions, click events, and viewport rendering.
 - Never report Tier 1 or 2 as proof of Tier 3.
+- **Post-Final-Edit Scope & Shared Test DB Accounting**:
+  - Re-run verification checks after the final code edit before reporting results, and report any earlier runtime/benchmark checks strictly with the commit hash they ran against.
+  - Never report a suite as "all passing" if any case failed or was skipped; explicitly separate unrelated pre-existing baseline failures, parallel contention resolved in serial runs, and cumulative fixture failures on shared local test databases (`Isolation School A` `a1111111-...`).
 
 ## 7. Domain Invariants (Academic Management System)
 - **Section Teacher Precedence**: If an active allocation exists for `(class_subject_id, section_id)`, that section teacher has exclusive authority. Class-level subject teacher fallback applies only when no active section allocation exists.
