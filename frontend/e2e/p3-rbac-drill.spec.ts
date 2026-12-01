@@ -4,6 +4,10 @@ const PASSWORD = "schoolmitra_dev";
 
 async function loginAs(page: any, email: string) {
   await page.goto("/login");
+  const credBtn = page.locator('button:has-text("Sign in with custom credentials")');
+  if (await credBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await credBtn.click();
+  }
   await page.fill('input[id="login-email"]', email);
   await page.fill('input[id="login-password"]', PASSWORD);
   await page.click('button[type="submit"]');

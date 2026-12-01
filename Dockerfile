@@ -19,6 +19,7 @@ COPY database/package.json ./database/
 COPY frontend/package.json ./frontend/
 COPY packages/domain-events/package.json ./packages/domain-events/
 COPY packages/dpdp/package.json ./packages/dpdp/
+COPY packages/entity-engine/package.json ./packages/entity-engine/
 COPY packages/validators/package.json ./packages/validators/
 COPY packages/eslint-plugin-schoolmitra/package.json ./packages/eslint-plugin-schoolmitra/
 
@@ -36,6 +37,7 @@ COPY --from=deps /app/database/node_modules ./database/node_modules
 COPY --from=deps /app/frontend/node_modules ./frontend/node_modules
 COPY --from=deps /app/packages/domain-events/node_modules ./packages/domain-events/node_modules
 COPY --from=deps /app/packages/dpdp/node_modules ./packages/dpdp/node_modules
+COPY --from=deps /app/packages/entity-engine/node_modules ./packages/entity-engine/node_modules
 COPY --from=deps /app/packages/validators/node_modules ./packages/validators/node_modules
 
 ENV NODE_ENV=production
