@@ -3,9 +3,11 @@ import {
   DEFAULT_LOCAL_DATABASE_URL,
   createPoolConfig,
   getAppDatabaseUrl,
+  getDatabaseUsername,
   getMigrationDatabaseUrl,
   getMigrationDatabaseDetails,
   isNeonDatabaseUrl,
+  isTransactionPooledUrl,
   normalizeConnectionString,
 } from "../../../../database/src/neonEnv";
 
@@ -123,6 +125,33 @@ describe("Neon Connection & Pool Config (neon + neon-postgres skills)", () => {
     expect(serverlessCfg.min).toBe(0);
     expect(serverlessCfg.max).toBe(5);
     expect(serverlessCfg.idleTimeoutMillis).toBe(5000);
+  });
+
+  it("extracts database username and identifies PgBouncer / Neon transaction-pooled URLs", () => {
+    expect(
+      getDatabaseUsername("postgresql://schoolmitra_app_login:pass@localhost:5444/db"),
+    ).toBe("schoolmitra_app_login");
+
+    expect(
+      isTransactionPooledUrl(
+        "postgresql://neondb_owner:secret@ep-example-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
+      ),
+    ).toBe(true);
+    expect(
+      isTransactionPooledUrl(
+        "postgresql://schoolmitra:secret@127.0.0.1:6432/schoolmitra_erp",
+      ),
+    ).toBe(true);
+    expect(
+      isTransactionPooledUrl(
+        "postgresql://schoolmitra:secret@127.0.0.1:5444/schoolmitra_erp?pgbouncer=true",
+      ),
+    ).toBe(true);
+    expect(
+      isTransactionPooledUrl(
+        "postgresql://schoolmitra_app_login:secret@127.0.0.1:5444/schoolmitra_erp",
+      ),
+    ).toBe(false);
   });
 });
 

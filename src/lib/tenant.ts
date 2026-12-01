@@ -161,6 +161,15 @@ export async function getTenantFromSession(schoolId: string | null | undefined) 
  */
 let isSecurityGateAvailable: boolean | null = null;
 
+function shouldSkipTransactionAppRole(): boolean {
+  return (
+    process.env.DB_SKIP_SET_ROLE === "true" ||
+    Boolean(process.env.npm_lifecycle_event?.includes("seed")) ||
+    Boolean(process.env.npm_lifecycle_event?.includes("migrate")) ||
+    Boolean(process.env.npm_lifecycle_event?.includes("reset"))
+  );
+}
+
 export type TenantTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export async function withTenant<T>(
@@ -171,10 +180,17 @@ export async function withTenant<T>(
   const actorId = options?.actorId || "system-actor";
   const sessionId = options?.sessionId || "default-session";
   const capability = TenantSecurityService.generateTenantCapability(schoolId, actorId, sessionId);
+  const enforceAppRole = !shouldSkipTransactionAppRole();
 
   return await db.transaction(async (tx) => {
     if (typeof tx?.execute === "function") {
-      await tx.execute(sql`SELECT set_config('app.current_school_id', ${schoolId}, true)`);
+      if (enforceAppRole) {
+        await tx.execute(
+          sql`SELECT set_config('role', 'schoolmitra_app', true), set_config('app.current_school_id', ${schoolId}, true)`
+        );
+      } else {
+        await tx.execute(sql`SELECT set_config('app.current_school_id', ${schoolId}, true)`);
+      }
 
       if (isSecurityGateAvailable === null) {
         try {
@@ -220,9 +236,16 @@ export async function withTenant<T>(
 export async function withAuthContext<T>(
   txCallback: (tx: any) => Promise<T>,
 ): Promise<T> {
+  const enforceAppRole = !shouldSkipTransactionAppRole();
   return await db.transaction(async (tx) => {
     if (typeof tx?.execute === "function") {
-      await tx.execute(sql`SELECT set_config('app.current_role', 'SYSTEM_AUTH', true)`);
+      if (enforceAppRole) {
+        await tx.execute(
+          sql`SELECT set_config('role', 'schoolmitra_app', true), set_config('app.current_role', 'SYSTEM_AUTH', true)`
+        );
+      } else {
+        await tx.execute(sql`SELECT set_config('app.current_role', 'SYSTEM_AUTH', true)`);
+      }
     }
     return await txCallback(tx);
   });
@@ -239,9 +262,16 @@ export async function withAuthContext<T>(
 export async function withPlatformContext<T>(
   txCallback: (tx: any) => Promise<T>,
 ): Promise<T> {
+  const enforceAppRole = !shouldSkipTransactionAppRole();
   return await db.transaction(async (tx) => {
     if (typeof tx?.execute === "function") {
-      await tx.execute(sql`SELECT set_config('app.current_role', 'PLATFORM_ADMIN', true)`);
+      if (enforceAppRole) {
+        await tx.execute(
+          sql`SELECT set_config('role', 'schoolmitra_app', true), set_config('app.current_role', 'PLATFORM_ADMIN', true)`
+        );
+      } else {
+        await tx.execute(sql`SELECT set_config('app.current_role', 'PLATFORM_ADMIN', true)`);
+      }
     }
     return await txCallback(tx);
   });
