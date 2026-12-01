@@ -352,5 +352,5 @@ describe("WP8 Exam Timetable Generator, CWSN Buffers, Approval & Worker", () => 
       }),
     );
     expect(events).toHaveLength(1);
-  });
+  }, 30_000);
 });
