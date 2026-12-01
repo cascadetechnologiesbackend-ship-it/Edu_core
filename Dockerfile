@@ -13,7 +13,7 @@ WORKDIR /app
 FROM base AS deps
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs ./
 COPY backend/package.json ./backend/
 COPY database/package.json ./database/
 COPY frontend/package.json ./frontend/
