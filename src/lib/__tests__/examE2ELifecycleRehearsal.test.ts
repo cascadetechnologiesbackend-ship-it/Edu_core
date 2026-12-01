@@ -14,15 +14,18 @@ import {
   resultSnapshots,
   reportCardJobs,
   subjects,
+  students,
 } from "@schoolmitra/database";
 import { withTenant } from "@/lib/tenant";
 
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 import { seedExamBoardDefaults } from "../examSeeding";
+import { encryptData } from "../encryption";
 
 const TEST_EXAM_ID = "eeeeeee1-1111-4eee-8eee-111111111111";
 const TEST_PRAC_EXAM_TYPE_ID = "eeeeeee0-0000-4eee-8eee-000000000000";
 const TEST_SETUP_ID = "eeeeeee4-4444-4eee-8eee-444444444444";
+const TEST_STUDENT_ID = "eeeeeee8-8888-4eee-8eee-888888888888";
 
 describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite", () => {
   const schoolA = ISOLATION_IDS.schoolA;
@@ -30,12 +33,36 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
   beforeAll(async () => {
     await seedIsolationSchools();
     await withTenant(schoolA.id, async (tx) => {
+      // Dedicated rehearsal student so parallel seedIsolationSchools() calls on
+      // ISOLATION_IDS.schoolA.studentId never toggle is_current on TEST_SETUP_ID snapshots.
+      await tx
+        .insert(students)
+        .values({
+          id: TEST_STUDENT_ID,
+          schoolId: schoolA.id,
+          academicYearId: schoolA.academicYearId,
+          admissionNumber: "ADM-REH-A1",
+          firstNameEncrypted: encryptData("Aarav"),
+          lastNameEncrypted: encryptData("Sharma"),
+          dateOfBirth: new Date("2010-05-15T00:00:00.000Z"),
+          gender: "MALE",
+          category: "GENERAL",
+          admissionDate: new Date("2026-04-01T00:00:00.000Z"),
+          currentClassId: schoolA.classId,
+          isActive: true,
+        })
+        .onConflictDoUpdate({
+          target: students.id,
+          set: { primaryParentUserId: null },
+        });
+
+      const R_SUBJ_SCI_ID = "a4444444-4444-4444-8444-444444444445";
+      const R_SUBJ_ENG_ID = "a4444444-4444-4444-8444-444444444446";
+
       const existing = await tx.query.exams.findFirst({
         where: eq(exams.id, TEST_EXAM_ID),
       });
       if (!existing) {
-        const R_SUBJ_SCI_ID = "a4444444-4444-4444-8444-444444444445";
-        const R_SUBJ_ENG_ID = "a4444444-4444-4444-8444-444444444446";
         await tx.insert(subjects).values([
           { id: R_SUBJ_SCI_ID, schoolId: schoolA.id, code: "SCI-A", name: "Science", subjectType: "THEORY", maxMarks: 100, passingMarks: 33, isActive: true },
           { id: R_SUBJ_ENG_ID, schoolId: schoolA.id, code: "ENG-A", name: "English", subjectType: "THEORY", maxMarks: 100, passingMarks: 33, isActive: true },
@@ -87,23 +114,6 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
           feeLockMode: "OFF",
         }).onConflictDoNothing();
 
-        await tx.insert(examAdmitCardHolds).values({
-          id: "eeeeeee9-9999-4eee-8eee-999999999999",
-          schoolId: schoolA.id,
-          examId: TEST_EXAM_ID,
-          studentId: schoolA.studentId,
-          reason: "Pending Library Book Return",
-          placedById: schoolA.adminUserId,
-          releasedById: schoolA.adminUserId,
-          releasedAt: new Date(),
-        }).onConflictDoNothing();
-
-        await tx.insert(markEntries).values([
-          { schoolId: schoolA.id, examId: TEST_EXAM_ID, studentId: schoolA.studentId, subjectId: schoolA.subjectId, marksObtained: "74.00", maxMarks: "80.00", practicalMarks: "18.00", practicalMaxMarks: "20.00", grade: "A1", gradePoint: "10.00", status: "SUBMITTED", enteredById: schoolA.teacherA1UserId },
-          { schoolId: schoolA.id, examId: TEST_EXAM_ID, studentId: schoolA.studentId, subjectId: R_SUBJ_SCI_ID, marksObtained: "68.00", maxMarks: "80.00", practicalMarks: "19.00", practicalMaxMarks: "20.00", grade: "A2", gradePoint: "9.00", status: "SUBMITTED", enteredById: schoolA.teacherA2UserId },
-          { schoolId: schoolA.id, examId: TEST_EXAM_ID, studentId: schoolA.studentId, subjectId: R_SUBJ_ENG_ID, marksObtained: "62.00", maxMarks: "80.00", practicalMarks: "17.00", practicalMaxMarks: "20.00", grade: "B1", gradePoint: "8.00", status: "SUBMITTED", enteredById: schoolA.teacherA1UserId },
-        ]).onConflictDoNothing();
-
         await tx.insert(examMarksLocks).values([
           { schoolId: schoolA.id, examId: TEST_EXAM_ID, classId: schoolA.classId, subjectId: schoolA.subjectId, status: "LOCKED", lockedById: schoolA.adminUserId, lockedAt: new Date() },
           { schoolId: schoolA.id, examId: TEST_EXAM_ID, classId: schoolA.classId, subjectId: R_SUBJ_SCI_ID, status: "LOCKED", lockedById: schoolA.adminUserId, lockedAt: new Date() },
@@ -124,44 +134,6 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
           })
           .onConflictDoNothing();
 
-        const snapshotPayload = {
-          student: { id: schoolA.studentId, name: "Aarav Sharma", admissionNumber: "ADM-A1", rollNumber: 1, class: "Class 10", section: "A" },
-          scholastic: [
-            { subjectId: schoolA.subjectId, subjectName: "Mathematics", subjectCode: "MATH-A", theoryMarks: 74, theoryMaxMarks: 80, practicalMarks: 18, practicalMaxMarks: 20, totalMarks: 92, maxMarks: 100, grade: "A1", gradePoint: 10 },
-            { subjectId: R_SUBJ_SCI_ID, subjectName: "Science", subjectCode: "SCI-A", theoryMarks: 68, theoryMaxMarks: 80, practicalMarks: 19, practicalMaxMarks: 20, totalMarks: 87, maxMarks: 100, grade: "A2", gradePoint: 9 },
-            { subjectId: R_SUBJ_ENG_ID, subjectName: "English", subjectCode: "ENG-A", theoryMarks: 62, theoryMaxMarks: 80, practicalMarks: 17, practicalMaxMarks: 20, totalMarks: 79, maxMarks: 100, grade: "B1", gradePoint: 8 },
-          ],
-          summary: { grandTotalMarks: 258, totalMaxMarks: 300, percentage: 86.0, overallGrade: "A2", cgpa: 9.0, result: "PASSED", classRank: 1 },
-        };
-        await tx.delete(resultSnapshots).where(
-          and(
-            eq(resultSnapshots.setupId, TEST_SETUP_ID),
-            eq(resultSnapshots.studentId, schoolA.studentId),
-          ),
-        );
-        await tx.insert(resultSnapshots).values({
-          id: "eeeeeee6-6666-4eee-8eee-666666666666",
-          schoolId: schoolA.id,
-          setupId: TEST_SETUP_ID,
-          studentId: schoolA.studentId,
-          version: 1,
-          payload: snapshotPayload,
-          frozenAt: new Date(),
-          frozenById: schoolA.adminUserId,
-          isCurrent: true,
-          publishedAt: new Date(),
-        }).onConflictDoUpdate({
-          target: [resultSnapshots.setupId, resultSnapshots.studentId, resultSnapshots.version],
-          set: { isCurrent: true },
-        });
-
-        await tx.update(resultSnapshots).set({ isCurrent: true }).where(
-          and(
-            eq(resultSnapshots.setupId, TEST_SETUP_ID),
-            eq(resultSnapshots.studentId, schoolA.studentId),
-          ),
-        );
-
         await tx.insert(reportCardJobs).values({
           id: "eeeeeee7-7777-4eee-8eee-777777777777",
           schoolId: schoolA.id,
@@ -178,6 +150,81 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
         }).onConflictDoNothing();
       }
 
+      // Ensure student-scoped rehearsal fixtures exist for TEST_STUDENT_ID (both fresh CI DBs and reused local DBs)
+      await tx
+        .insert(examAdmitCardHolds)
+        .values({
+          id: "eeeeeee9-9999-4eee-8eee-999999999999",
+          schoolId: schoolA.id,
+          examId: TEST_EXAM_ID,
+          studentId: TEST_STUDENT_ID,
+          reason: "Pending Library Book Return",
+          placedById: schoolA.adminUserId,
+          releasedById: schoolA.adminUserId,
+          releasedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: examAdmitCardHolds.id,
+          set: { studentId: TEST_STUDENT_ID, releasedAt: new Date() },
+        });
+
+      const existingMarks = await tx.query.markEntries.findMany({
+        where: and(
+          eq(markEntries.examId, TEST_EXAM_ID),
+          eq(markEntries.studentId, TEST_STUDENT_ID),
+        ),
+      });
+      if (existingMarks.length < 3) {
+        await tx
+          .insert(markEntries)
+          .values([
+            { schoolId: schoolA.id, examId: TEST_EXAM_ID, studentId: TEST_STUDENT_ID, subjectId: schoolA.subjectId, marksObtained: "74.00", maxMarks: "80.00", practicalMarks: "18.00", practicalMaxMarks: "20.00", grade: "A1", gradePoint: "10.00", status: "SUBMITTED", enteredById: schoolA.teacherA1UserId },
+            { schoolId: schoolA.id, examId: TEST_EXAM_ID, studentId: TEST_STUDENT_ID, subjectId: R_SUBJ_SCI_ID, marksObtained: "68.00", maxMarks: "80.00", practicalMarks: "19.00", practicalMaxMarks: "20.00", grade: "A2", gradePoint: "9.00", status: "SUBMITTED", enteredById: schoolA.teacherA2UserId },
+            { schoolId: schoolA.id, examId: TEST_EXAM_ID, studentId: TEST_STUDENT_ID, subjectId: R_SUBJ_ENG_ID, marksObtained: "62.00", maxMarks: "80.00", practicalMarks: "17.00", practicalMaxMarks: "20.00", grade: "B1", gradePoint: "8.00", status: "SUBMITTED", enteredById: schoolA.teacherA1UserId },
+          ])
+          .onConflictDoNothing();
+      }
+
+      const existingSnap = await tx.query.resultSnapshots.findFirst({
+        where: and(
+          eq(resultSnapshots.setupId, TEST_SETUP_ID),
+          eq(resultSnapshots.studentId, TEST_STUDENT_ID),
+          eq(resultSnapshots.version, 1),
+        ),
+      });
+      if (!existingSnap) {
+        const snapshotPayload = {
+          student: { id: TEST_STUDENT_ID, name: "Aarav Sharma", admissionNumber: "ADM-A1", rollNumber: 1, class: "Class 10", section: "A" },
+          scholastic: [
+            { subjectId: schoolA.subjectId, subjectName: "Mathematics", subjectCode: "MATH-A", theoryMarks: 74, theoryMaxMarks: 80, practicalMarks: 18, practicalMaxMarks: 20, totalMarks: 92, maxMarks: 100, grade: "A1", gradePoint: 10 },
+            { subjectId: R_SUBJ_SCI_ID, subjectName: "Science", subjectCode: "SCI-A", theoryMarks: 68, theoryMaxMarks: 80, practicalMarks: 19, practicalMaxMarks: 20, totalMarks: 87, maxMarks: 100, grade: "A2", gradePoint: 9 },
+            { subjectId: R_SUBJ_ENG_ID, subjectName: "English", subjectCode: "ENG-A", theoryMarks: 62, theoryMaxMarks: 80, practicalMarks: 17, practicalMaxMarks: 20, totalMarks: 79, maxMarks: 100, grade: "B1", gradePoint: 8 },
+          ],
+          summary: { grandTotalMarks: 258, totalMaxMarks: 300, percentage: 86.0, overallGrade: "A2", cgpa: 9.0, result: "PASSED", classRank: 1 },
+        };
+        await tx
+          .delete(resultSnapshots)
+          .where(eq(resultSnapshots.setupId, TEST_SETUP_ID));
+        await tx
+          .insert(resultSnapshots)
+          .values({
+            id: "eeeeeee6-6666-4eee-8eee-666666666666",
+            schoolId: schoolA.id,
+            setupId: TEST_SETUP_ID,
+            studentId: TEST_STUDENT_ID,
+            version: 1,
+            payload: snapshotPayload,
+            frozenAt: new Date(),
+            frozenById: schoolA.adminUserId,
+            isCurrent: true,
+            publishedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: [resultSnapshots.setupId, resultSnapshots.studentId, resultSnapshots.version],
+            set: { isCurrent: true },
+          });
+      }
+
       // Always restore deterministic current result snapshot state across repeated runs
       await tx
         .update(resultSnapshots)
@@ -185,7 +232,7 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
         .where(
           and(
             eq(resultSnapshots.setupId, TEST_SETUP_ID),
-            eq(resultSnapshots.studentId, schoolA.studentId),
+            eq(resultSnapshots.studentId, TEST_STUDENT_ID),
             ne(resultSnapshots.version, 1),
           ),
         );
@@ -195,7 +242,7 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
         .where(
           and(
             eq(resultSnapshots.setupId, TEST_SETUP_ID),
-            eq(resultSnapshots.studentId, schoolA.studentId),
+            eq(resultSnapshots.studentId, TEST_STUDENT_ID),
             eq(resultSnapshots.version, 1),
           ),
         );
@@ -269,7 +316,7 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
       return await tx.query.examAdmitCardHolds.findMany({
         where: and(
           eq(examAdmitCardHolds.examId, TEST_EXAM_ID),
-          eq(examAdmitCardHolds.studentId, schoolA.studentId)
+          eq(examAdmitCardHolds.studentId, TEST_STUDENT_ID)
         ),
       });
     });
@@ -284,7 +331,7 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
       return await tx.query.markEntries.findMany({
         where: and(
           eq(markEntries.examId, TEST_EXAM_ID),
-          eq(markEntries.studentId, schoolA.studentId)
+          eq(markEntries.studentId, TEST_STUDENT_ID)
         ),
       });
     });
@@ -325,7 +372,7 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
       return await tx.query.resultSnapshots.findFirst({
         where: and(
           eq(resultSnapshots.setupId, TEST_SETUP_ID),
-          eq(resultSnapshots.studentId, schoolA.studentId),
+          eq(resultSnapshots.studentId, TEST_STUDENT_ID),
           eq(resultSnapshots.isCurrent, true)
         ),
       });
