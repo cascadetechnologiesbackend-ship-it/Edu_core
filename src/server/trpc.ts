@@ -146,6 +146,50 @@ const isAuthed = t.middleware(async ({ ctx, next }) => {
   const schoolId = session.user.schoolId;
   const role = session.user.role;
 
+  let rawImpCookie: string | undefined;
+  try {
+    rawImpCookie = ctx.req?.cookies?.get?.("sm_impersonation")?.value;
+    if (!rawImpCookie) {
+      const { cookies } = await import("next/headers");
+      rawImpCookie = cookies().get("sm_impersonation")?.value;
+    }
+  } catch {}
+
+  if (rawImpCookie) {
+    const { validateImpersonationTokenForUser } = await import("@/lib/serverAuth");
+    const impCheck = await validateImpersonationTokenForUser(rawImpCookie, {
+      id: session.user.id ?? "",
+      role: String(role || ""),
+    });
+    if (impCheck.status === "invalid") {
+      throw new TRPCError({
+        code: "UNAUTHORIZED",
+        message: impCheck.reason,
+      });
+    }
+    if (impCheck.status === "active") {
+      const impersonatedSession = {
+        ...session,
+        user: {
+          ...session.user,
+          schoolId: impCheck.state.schoolId,
+          role: "SCHOOL_ADMIN",
+          isImpersonating: true,
+          impersonatedBySuperAdminId: session.user.id,
+        },
+      };
+      return await withTenant(impCheck.state.schoolId, async (tx) => {
+        return next({
+          ctx: {
+            ...ctx,
+            session: impersonatedSession,
+            db: tx as any,
+          },
+        });
+      });
+    }
+  }
+
   if (schoolId) {
     return await withTenant(schoolId, async (tx) => {
       return next({
@@ -159,45 +203,6 @@ const isAuthed = t.middleware(async ({ ctx, next }) => {
   }
 
   if (role === "SUPER_ADMIN") {
-    // Check for active impersonation session via sm_impersonation cookie
-    let impersonatedSchoolId: string | null = null;
-    try {
-      const impCookie = ctx.req?.cookies?.get?.("sm_impersonation")?.value;
-      let token = impCookie;
-      if (!token) {
-        const { cookies } = await import("next/headers");
-        token = cookies().get("sm_impersonation")?.value;
-      }
-      if (token) {
-        const { verifyImpersonationToken } = await import("@/lib/impersonation");
-        const payload = verifyImpersonationToken(token);
-        if (payload?.schoolId) {
-          impersonatedSchoolId = payload.schoolId;
-        }
-      }
-    } catch {}
-
-    if (impersonatedSchoolId) {
-      // Impersonated sessions are tenant sessions: run inside withTenant
-      const impersonatedSession = {
-        ...session,
-        user: {
-          ...session.user,
-          schoolId: impersonatedSchoolId,
-          role: "SCHOOL_ADMIN",
-        },
-      };
-      return await withTenant(impersonatedSchoolId, async (tx) => {
-        return next({
-          ctx: {
-            ...ctx,
-            session: impersonatedSession,
-            db: tx as any,
-          },
-        });
-      });
-    }
-
     // Non-impersonated SUPER_ADMIN: platform read-only cross-tenant access via PLATFORM_ADMIN
     return await withPlatformContext(async (tx) => {
       return next({
@@ -230,19 +235,41 @@ export function withRole(allowedRoles: readonly Role[]) {
 
     const userRole = ctx.session.user.role as Role | undefined;
     let effectiveRole = userRole;
+    let isImpersonating = Boolean((ctx.session.user as any).isImpersonating);
 
-    // Check if SUPER_ADMIN is impersonating a school
+    // Check if SUPER_ADMIN has an impersonation cookie when middleware is composed standalone
     if (userRole === "SUPER_ADMIN") {
-      const impCookie = ctx.req?.cookies?.get("sm_impersonation")?.value;
-      if (impCookie) {
+      let impCookie = ctx.req?.cookies?.get?.("sm_impersonation")?.value;
+      if (!impCookie) {
         try {
-          const { verifyImpersonationToken } = await import("@/lib/impersonation");
-          const impData = verifyImpersonationToken(impCookie);
-          if (impData?.schoolId && impData.superAdminId === ctx.session.user.id) {
-            effectiveRole = "SCHOOL_ADMIN" as Role;
-          }
+          const { cookies } = await import("next/headers");
+          impCookie = cookies().get("sm_impersonation")?.value;
         } catch {}
       }
+      if (impCookie) {
+        const { validateImpersonationTokenForUser } = await import("@/lib/serverAuth");
+        const impCheck = await validateImpersonationTokenForUser(impCookie, {
+          id: ctx.session.user.id ?? "",
+          role: userRole,
+        });
+        if (impCheck.status === "invalid") {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: impCheck.reason,
+          });
+        }
+        if (impCheck.status === "active") {
+          effectiveRole = "SCHOOL_ADMIN" as Role;
+          isImpersonating = true;
+        }
+      }
+    }
+
+    if (isImpersonating && !allowedRoles.includes(effectiveRole!)) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "Platform SUPER_ADMIN actions are blocked while impersonating a school.",
+      });
     }
 
     if (!effectiveRole || !allowedRoles.includes(effectiveRole)) {

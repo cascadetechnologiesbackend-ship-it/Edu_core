@@ -71,6 +71,20 @@ export function verifyImpersonationToken(token?: string | null): ImpersonationPa
       Buffer.from(payloadStr!, "base64url").toString("utf8"),
     );
 
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      typeof payload.superAdminId !== "string" ||
+      payload.superAdminId.length === 0 ||
+      typeof payload.schoolId !== "string" ||
+      payload.schoolId.length === 0 ||
+      payload.role !== "SCHOOL_ADMIN" ||
+      typeof payload.exp !== "number" ||
+      !Number.isFinite(payload.exp)
+    ) {
+      return null;
+    }
+
     // Expiration check
     if (Date.now() > payload.exp) {
       return null;
