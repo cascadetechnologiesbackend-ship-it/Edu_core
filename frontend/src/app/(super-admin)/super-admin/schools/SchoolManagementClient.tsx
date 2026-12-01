@@ -310,8 +310,8 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                               action={startImpersonationAction}
                               onSubmit={() => {
                                 void clearClientRuntimeCaches({
-                                  purgeServiceWorker: false,
-                                  clearOfflineQueues: false,
+                                  purgeServiceWorker: true,
+                                  clearOfflineQueues: true,
                                 });
                               }}
                             >

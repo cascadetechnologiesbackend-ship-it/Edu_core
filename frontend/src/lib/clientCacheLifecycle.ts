@@ -91,6 +91,13 @@ export async function clearClientRuntimeCaches(
       if ("serviceWorker" in navigator) {
         try {
           navigator.serviceWorker.controller?.postMessage({ type: "CLEAR_AUTH_CACHE" });
+          if (typeof navigator.serviceWorker.getRegistrations === "function") {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            for (const reg of regs) {
+              reg.active?.postMessage({ type: "CLEAR_AUTH_CACHE" });
+              reg.waiting?.postMessage({ type: "CLEAR_AUTH_CACHE" });
+            }
+          }
         } catch {
           // ignore SW messaging errors
         }
@@ -110,6 +117,29 @@ export async function clearClientRuntimeCaches(
     router?.refresh?.();
   } catch {
     // ignore router refresh errors
+  }
+}
+
+/**
+ * Propagates the current authenticated identity scope key ("userId:schoolId:role" or null)
+ * to the active Service Worker so exam document caching strictly enforces current-session binding.
+ */
+export async function syncServiceWorkerSessionScope(scopeKey: string | null): Promise<void> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+  try {
+    const msg = { type: "SET_SESSION_SCOPE", scopeKey };
+    navigator.serviceWorker.controller?.postMessage(msg);
+    if (typeof navigator.serviceWorker.getRegistrations === "function") {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      for (const reg of regs) {
+        if (reg.active && reg.active !== navigator.serviceWorker.controller) {
+          reg.active.postMessage(msg);
+        }
+        reg.waiting?.postMessage(msg);
+      }
+    }
+  } catch {
+    // ignore SW messaging errors
   }
 }
 

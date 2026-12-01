@@ -10,6 +10,7 @@ import { WebVitalsReporter } from "@/components/telemetry/WebVitalsReporter";
 import {
   clearClientRuntimeCaches,
   registerQueryClient,
+  syncServiceWorkerSessionScope,
 } from "@/lib/clientCacheLifecycle";
 import { getScopeIdentityKey } from "@/lib/queryKeys";
 
@@ -33,15 +34,21 @@ function SessionCacheIsolationGuard() {
         })
       : null;
 
-    if (prevAuthenticatedKeyRef.current !== null && prevAuthenticatedKeyRef.current !== nextKey) {
-      void clearClientRuntimeCaches({
-        purgeServiceWorker: nextKey === null,
-        clearOfflineQueues: nextKey === null,
-        router,
-      });
-    }
+    const didIdentityTransition =
+      prevAuthenticatedKeyRef.current !== null && prevAuthenticatedKeyRef.current !== nextKey;
 
     prevAuthenticatedKeyRef.current = nextKey;
+
+    void (async () => {
+      if (didIdentityTransition) {
+        await clearClientRuntimeCaches({
+          purgeServiceWorker: true,
+          clearOfflineQueues: true,
+          router,
+        });
+      }
+      await syncServiceWorkerSessionScope(nextKey);
+    })();
   }, [session, status, router]);
 
   return null;
