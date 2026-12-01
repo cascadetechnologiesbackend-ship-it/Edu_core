@@ -1,6 +1,8 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { and, eq } from "drizzle-orm";
 import {
+  academicYears,
+  classes,
   exams,
   examTypes,
   examSchedules,
@@ -26,7 +28,13 @@ import { processDueExamApprovals } from "../../workers/examApprovalWorker";
 describe("WP8 Exam Timetable Generator, CWSN Buffers, Approval & Worker", () => {
   const schoolAId = ISOLATION_IDS.schoolA.id;
   const yearAId = ISOLATION_IDS.schoolA.academicYearId;
-  const classAId = ISOLATION_IDS.schoolA.classId;
+  let testAcademicYearId: string | null = null;
+  let testClassId = ISOLATION_IDS.schoolA.classId;
+  let createdExamId: string | null = null;
+  let createdExamTypeId: string | null = null;
+  let createdSubjectId: string | null = null;
+  let createdClassSubjId: string | null = null;
+  let createdRoomId: string | null = null;
 
   const coordinatorActor = {
     userId: ISOLATION_IDS.schoolA.adminUserId,
@@ -48,9 +56,83 @@ describe("WP8 Exam Timetable Generator, CWSN Buffers, Approval & Worker", () => 
     await seedIsolationSchools();
   });
 
+  afterAll(async () => {
+    await withTenant(schoolAId, async (tx) => {
+      if (createdExamId) {
+        await tx
+          .delete(examSchedules)
+          .where(and(eq(examSchedules.schoolId, schoolAId), eq(examSchedules.examId, createdExamId)));
+        await tx
+          .delete(examScheduleProposals)
+          .where(and(eq(examScheduleProposals.schoolId, schoolAId), eq(examScheduleProposals.examId, createdExamId)));
+        await tx
+          .delete(domainEvents)
+          .where(and(eq(domainEvents.schoolId, schoolAId), eq(domainEvents.aggregateId, createdExamId)));
+        await tx
+          .delete(exams)
+          .where(and(eq(exams.schoolId, schoolAId), eq(exams.id, createdExamId)));
+      }
+      if (createdClassSubjId) {
+        await tx
+          .delete(classSubjects)
+          .where(and(eq(classSubjects.schoolId, schoolAId), eq(classSubjects.id, createdClassSubjId)));
+      }
+      if (testClassId !== ISOLATION_IDS.schoolA.classId) {
+        await tx
+          .delete(classes)
+          .where(and(eq(classes.schoolId, schoolAId), eq(classes.id, testClassId)));
+      }
+      if (testAcademicYearId) {
+        await tx
+          .delete(academicYears)
+          .where(and(eq(academicYears.schoolId, schoolAId), eq(academicYears.id, testAcademicYearId)));
+      }
+      if (createdSubjectId) {
+        await tx
+          .delete(subjects)
+          .where(and(eq(subjects.schoolId, schoolAId), eq(subjects.id, createdSubjectId)));
+      }
+      if (createdRoomId) {
+        await tx
+          .delete(rooms)
+          .where(and(eq(rooms.schoolId, schoolAId), eq(rooms.id, createdRoomId)));
+      }
+      if (createdExamTypeId) {
+        await tx
+          .delete(examTypes)
+          .where(and(eq(examTypes.schoolId, schoolAId), eq(examTypes.id, createdExamTypeId)));
+      }
+    }).catch(() => {});
+  });
+
   async function seedDraftExam() {
     const runId = Math.random().toString(36).slice(2, 8);
     return withTenant(schoolAId, async (tx) => {
+      const [ay] = await tx
+        .insert(academicYears)
+        .values({
+          schoolId: schoolAId,
+          label: `TEST-TT-AY-${runId}`,
+          startDate: new Date("2091-04-01T00:00:00Z"),
+          endDate: new Date("2092-03-31T23:59:59Z"),
+          isActive: false,
+        })
+        .returning();
+      testAcademicYearId = ay!.id;
+
+      const [cls] = await tx
+        .insert(classes)
+        .values({
+          schoolId: schoolAId,
+          academicYearId: testAcademicYearId,
+          gradeLevel: "CLASS_10",
+          displayName: `TimetableTest_${runId}`,
+          sortOrder: 98,
+          isActive: true,
+        })
+        .returning();
+      testClassId = cls!.id;
+
       const [et] = await tx
         .insert(examTypes)
         .values({
@@ -60,12 +142,13 @@ describe("WP8 Exam Timetable Generator, CWSN Buffers, Approval & Worker", () => 
           examType: "HALF_YEARLY",
         })
         .returning();
+      createdExamTypeId = et!.id;
 
       const [exam] = await tx
         .insert(exams)
         .values({
           schoolId: schoolAId,
-          academicYearId: yearAId,
+          academicYearId: testAcademicYearId,
           examTypeId: et!.id,
           name: `WP8 Exam ${runId}`,
           startDate: new Date("2026-12-10T00:00:00Z"),
@@ -74,6 +157,7 @@ describe("WP8 Exam Timetable Generator, CWSN Buffers, Approval & Worker", () => 
           approvalStatus: "DRAFT",
         })
         .returning();
+      createdExamId = exam!.id;
 
       const [subj] = await tx
         .insert(subjects)
@@ -86,23 +170,32 @@ describe("WP8 Exam Timetable Generator, CWSN Buffers, Approval & Worker", () => 
           passingMarks: 33,
         })
         .returning();
+      createdSubjectId = subj!.id;
 
-      await tx.insert(classSubjects).values({
-        schoolId: schoolAId,
-        classId: classAId,
-        subjectId: subj!.id,
-        periodsPerWeek: 5,
-      });
+      const [cs] = await tx
+        .insert(classSubjects)
+        .values({
+          schoolId: schoolAId,
+          classId: testClassId,
+          subjectId: subj!.id,
+          periodsPerWeek: 5,
+        })
+        .returning();
+      createdClassSubjId = cs!.id;
 
-      await tx.insert(rooms).values({
-        schoolId: schoolAId,
-        code: `HALL_${runId}`.toUpperCase(),
-        name: `Exam Hall ${runId}`,
-        roomType: "HALL",
-        capacity: 120,
-        isExamUsable: true,
-        isActive: true,
-      });
+      const [room] = await tx
+        .insert(rooms)
+        .values({
+          schoolId: schoolAId,
+          code: `HALL_${runId}`.toUpperCase(),
+          name: `Exam Hall ${runId}`,
+          roomType: "HALL",
+          capacity: 120,
+          isExamUsable: true,
+          isActive: true,
+        })
+        .returning();
+      createdRoomId = room!.id;
 
       return exam!;
     });
@@ -122,7 +215,7 @@ describe("WP8 Exam Timetable Generator, CWSN Buffers, Approval & Worker", () => 
       schoolAId,
       {
         examId: exam.id,
-        classIds: [classAId],
+        classIds: [testClassId],
         minGapDays: 1,
         defaultStartTime: "09:00",
         defaultDurationMinutes: 180,

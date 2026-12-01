@@ -6,6 +6,7 @@ const {
   mockWithTenant,
   mockAutoAssignFees,
   mockApplyRteExemption,
+  makeSelectChain,
 } = vi.hoisted(() => {
   const selectChain = (rows: unknown[] = []) => {
     const c: Record<string, unknown> = {
@@ -13,6 +14,8 @@ const {
       innerJoin: vi.fn(() => c),
       where: vi.fn(() => c),
       limit: vi.fn().mockResolvedValue(rows),
+      then: (resolve: (v: unknown[]) => unknown, reject: (e: unknown) => unknown) =>
+        Promise.resolve(rows).then(resolve, reject),
     };
     return c;
   };
@@ -31,13 +34,14 @@ const {
       students: { findMany: vi.fn() },
       schools: { findFirst: vi.fn() },
       streams: { findFirst: vi.fn() },
-      vouchers: { findFirst: vi.fn() },
+      vouchers: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
       studentAttendance: { findFirst: vi.fn() },
     },
     execute: vi.fn(),
     select: vi.fn(() => selectChain([])),
     insert: vi.fn(),
     update: vi.fn(),
+    delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue([]) })),
   };
   return {
     mockTx: tx,
@@ -46,6 +50,7 @@ const {
     ),
     mockAutoAssignFees: vi.fn().mockResolvedValue(1),
     mockApplyRteExemption: vi.fn().mockResolvedValue({ applied: true }),
+    makeSelectChain: selectChain,
   };
 });
 
@@ -209,7 +214,16 @@ describe("WP11 Academic Year Rollover Orchestrator", () => {
       id: "ay-to",
       label: "2027-28",
     });
-    mockTx.query.vouchers.findFirst.mockResolvedValue({ id: "vch-live-1" });
+    mockTx.query.vouchers.findMany.mockResolvedValue([
+      {
+        id: "vch-live-1",
+        voucherType: "PAYMENT",
+        sourceType: "ADJUSTMENT",
+        sourceId: null,
+        status: "POSTED",
+        reversedVoucherId: null,
+      },
+    ]);
 
     await expect(
       rollbackRolloverRun("school-1", "run-1", "2027-28", {
@@ -316,5 +330,59 @@ describe("WP11 Academic Year Rollover Orchestrator", () => {
     expect(row.getCell(8).numFmt).toBe("@");
     expect(row.getCell(6).value).toBe(0);
     expect(row.getCell(7).value).toBe("");
+  });
+
+  it("allows clean rollback when only system rollover RTE accrual vouchers exist in toYear (AG-04)", async () => {
+    mockTx.query.rolloverRuns.findFirst.mockResolvedValue({
+      id: "run-clean",
+      fromYearId: "ay-from",
+      toYearId: "ay-to",
+    });
+    mockTx.query.academicYears.findFirst.mockResolvedValue({
+      id: "ay-to",
+      label: "2027-28",
+    });
+    mockTx.query.studentAttendance.findFirst.mockResolvedValue(null);
+    mockTx.query.vouchers.findMany.mockResolvedValue([
+      {
+        id: "vch-rte-1",
+        voucherType: "JOURNAL",
+        sourceType: "RTE_REIMBURSEMENT",
+        sourceId: "claim-1",
+        status: "POSTED",
+        reversedVoucherId: null,
+      },
+    ]);
+    mockTx.query.rolloverStudentDecisions.findMany.mockResolvedValue([
+      {
+        studentId: "stu-1",
+        isGraduating: false,
+        previousClassId: "cls-1",
+        previousSectionId: "sec-1",
+        previousStreamId: null,
+        previousRollNumber: 1,
+        previousStatus: true,
+        previousEffectiveFromDate: null,
+      },
+    ]);
+    mockTx.update.mockImplementation(() => makeUpdateChain());
+    mockTx.delete.mockImplementation(() => ({ where: vi.fn().mockResolvedValue([]) }));
+
+    let selectIdx = 0;
+    mockTx.select.mockImplementation(() => {
+      selectIdx++;
+      if (selectIdx === 1) return makeSelectChain([]); // feePayments (empty)
+      if (selectIdx === 2) return makeSelectChain([{ id: "claim-1" }]); // rteReimbursementClaims
+      if (selectIdx === 3) return makeSelectChain([]); // feeInvoices
+      return makeSelectChain([]); // reversedVoucherId refs
+    });
+
+    const res = await rollbackRolloverRun("school-1", "run-clean", "2027-28", {
+      userId: "u-prin",
+      email: "prin@school.test",
+      role: "PRINCIPAL",
+    });
+    expect(res).toEqual({ rolledBackStudents: 1, status: "ROLLED_BACK" });
+    expect(mockTx.delete).toHaveBeenCalled();
   });
 });

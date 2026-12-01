@@ -393,30 +393,36 @@ describe("Release Gate: Real-DB Golden-Path Cross-WP E2E & Ops/Font Verification
     const rb = await rollbackRolloverRun(SCHOOL_ID, dryRun!.id, "2027-28", actorPrin);
     expect(rb).toEqual({ rolledBackStudents: 2, status: "ROLLED_BACK" });
 
-    const [
+    const {
       restoredRte,
       restoredGrad,
       restoredFromYear,
       toHistoryRows,
       remainingAlumni,
       remainingCarryForwards,
-    ] = await withTenant(SCHOOL_ID, async (tx) =>
-      Promise.all([
-        tx.query.students.findFirst({ where: eq(students.id, STU_RTE_ID) }),
-        tx.query.students.findFirst({ where: eq(students.id, STU_GRAD_ID) }),
-        tx.query.academicYears.findFirst({ where: eq(academicYears.id, AY_FROM_ID) }),
-        tx.query.studentClassHistory.findMany({
-          where: and(
-            eq(studentClassHistory.schoolId, SCHOOL_ID),
-            eq(studentClassHistory.academicYearId, executed.toYearId),
-          ),
-        }),
-        tx.query.alumni.findMany({ where: eq(alumni.schoolId, SCHOOL_ID) }),
-        tx.query.feeCarryForwards.findMany({
-          where: eq(feeCarryForwards.schoolId, SCHOOL_ID),
-        }),
-      ]),
-    );
+    } = await withTenant(SCHOOL_ID, async (tx) => {
+      const restoredRte = await tx.query.students.findFirst({ where: eq(students.id, STU_RTE_ID) });
+      const restoredGrad = await tx.query.students.findFirst({ where: eq(students.id, STU_GRAD_ID) });
+      const restoredFromYear = await tx.query.academicYears.findFirst({ where: eq(academicYears.id, AY_FROM_ID) });
+      const toHistoryRows = await tx.query.studentClassHistory.findMany({
+        where: and(
+          eq(studentClassHistory.schoolId, SCHOOL_ID),
+          eq(studentClassHistory.academicYearId, executed.toYearId),
+        ),
+      });
+      const remainingAlumni = await tx.query.alumni.findMany({ where: eq(alumni.schoolId, SCHOOL_ID) });
+      const remainingCarryForwards = await tx.query.feeCarryForwards.findMany({
+        where: eq(feeCarryForwards.schoolId, SCHOOL_ID),
+      });
+      return {
+        restoredRte,
+        restoredGrad,
+        restoredFromYear,
+        toHistoryRows,
+        remainingAlumni,
+        remainingCarryForwards,
+      };
+    });
     expect(restoredRte?.academicYearId).toBe(AY_FROM_ID);
     expect(restoredRte?.currentClassId).toBe(CLS_1_ID);
     expect(restoredGrad?.isActive).toBe(true);
@@ -426,7 +432,7 @@ describe("Release Gate: Real-DB Golden-Path Cross-WP E2E & Ops/Font Verification
     expect(remainingAlumni).toHaveLength(0);
     expect(remainingCarryForwards).toHaveLength(0);
 
-    // 8. Re-run dry-run & execute, then add attendance in toYear to verify fail-closed ROLLBACK_BLOCKED
+    // 8. Live manual voucher in toYear must still trigger fail-closed ROLLBACK_BLOCKED
     const dryRun2 = await runRolloverDryRun(
       SCHOOL_ID,
       AY_FROM_ID,
@@ -440,7 +446,26 @@ describe("Release Gate: Real-DB Golden-Path Cross-WP E2E & Ops/Font Verification
     );
     const exec2 = await executeRolloverRun(SCHOOL_ID, dryRun2!.id, actorPrin);
 
-    // Clear rollback blockers check by inserting live attendance in toYear
+    await postSystemVoucher({
+      schoolId: SCHOOL_ID,
+      academicYearId: exec2.toYearId,
+      voucherType: "PAYMENT",
+      voucherDate: new Date("2026-06-20"),
+      narration: "Manual live expense voucher in target year",
+      sourceType: "ADJUSTMENT",
+      sourceId: crypto.randomUUID(),
+      actorUserId: USER_PRIN_ID,
+      lines: [
+        { accountId: COA_FEE_ID, debitAmount: "250.00", creditAmount: "0.00" },
+        { accountId: COA_CASH_ID, debitAmount: "0.00", creditAmount: "250.00" },
+      ],
+    });
+
+    await expect(
+      rollbackRolloverRun(SCHOOL_ID, dryRun2!.id, "2027-28", actorPrin),
+    ).rejects.toThrow(/ROLLBACK_BLOCKED/);
+
+    // 9. Attendance in toYear also triggers fail-closed ROLLBACK_BLOCKED
     await withTenant(SCHOOL_ID, async (tx) => {
       const stu = await tx.query.students.findFirst({ where: eq(students.id, STU_RTE_ID) });
       await tx.insert(studentAttendance).values({

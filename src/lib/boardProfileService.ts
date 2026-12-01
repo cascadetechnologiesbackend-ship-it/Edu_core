@@ -304,33 +304,30 @@ export async function previewBoardSwitch(
   targetBoard: SchoolBoard,
 ) {
   return withTenant(schoolId, async (tx) => {
-    const [schoolRow, targetYear, activeYear, existingExamTypes, existingAreas] =
-      await Promise.all([
-        tx.query.schools.findFirst({
-          where: eq(schools.id, schoolId),
-          columns: { board: true },
-        }),
-        tx.query.academicYears.findFirst({
-          where: and(
-            eq(academicYears.id, targetAcademicYearId),
-            eq(academicYears.schoolId, schoolId),
-          ),
-        }),
-        tx.query.academicYears.findFirst({
-          where: and(
-            eq(academicYears.schoolId, schoolId),
-            eq(academicYears.isActive, true),
-          ),
-        }),
-        tx.query.examTypes.findMany({
-          where: eq(examTypes.schoolId, schoolId),
-          columns: { code: true },
-        }),
-        tx.query.cocurricularAreas.findMany({
-          where: eq(cocurricularAreas.schoolId, schoolId),
-          columns: { name: true },
-        }),
-      ]);
+    const schoolRow = await tx.query.schools.findFirst({
+      where: eq(schools.id, schoolId),
+      columns: { board: true },
+    });
+    const targetYear = await tx.query.academicYears.findFirst({
+      where: and(
+        eq(academicYears.id, targetAcademicYearId),
+        eq(academicYears.schoolId, schoolId),
+      ),
+    });
+    const activeYear = await tx.query.academicYears.findFirst({
+      where: and(
+        eq(academicYears.schoolId, schoolId),
+        eq(academicYears.isActive, true),
+      ),
+    });
+    const existingExamTypes = await tx.query.examTypes.findMany({
+      where: eq(examTypes.schoolId, schoolId),
+      columns: { code: true },
+    });
+    const existingAreas = await tx.query.cocurricularAreas.findMany({
+      where: eq(cocurricularAreas.schoolId, schoolId),
+      columns: { name: true },
+    });
 
     if (!targetYear) throw new Error("Target academic year not found.");
     if (targetYear.isActive || targetYear.isLocked) {

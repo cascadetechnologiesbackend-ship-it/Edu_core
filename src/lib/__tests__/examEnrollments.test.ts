@@ -15,6 +15,7 @@ import {
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 import { db } from "@/db";
 import {
+  academicYears,
   classes,
   subjects,
   classSubjects,
@@ -22,7 +23,7 @@ import {
   students,
   studentSubjectEnrollments,
 } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray, or } from "drizzle-orm";
 import { withTenant } from "../tenant";
 
 const dbUrl =
@@ -32,9 +33,12 @@ const dbUrl =
 
 describe("S11 Layer 1: Student Subject & Elective Enrollment Engine", () => {
   let pool: Pool;
+  let testAcademicYearId: string;
   let testClassId: string;
   let testSectionId: string;
   let testSectionName: string;
+  let mandatorySubjectId: string;
+  let electiveSubjectId: string;
   let mandatoryClassSubjId: string;
   let electiveClassSubjId: string;
   let student1Id: string;
@@ -47,14 +51,37 @@ describe("S11 Layer 1: Student Subject & Elective Enrollment Engine", () => {
     const schoolId = ISOLATION_IDS.schoolA.id;
     const academicYearId = ISOLATION_IDS.schoolA.academicYearId;
 
-    testClassId = ISOLATION_IDS.schoolA.classId;
-    student1Id = ISOLATION_IDS.schoolA.studentId;
-
     const runId = Math.random().toString(36).substring(2, 7);
     testSectionName = `Sec_${runId}`;
 
     await withTenant(schoolId, async (tx) => {
-      // 0. Create a section for this class
+      // 0a. Create an isolated synthetic academic year & class so parallel exam timetable tests on schoolA.classId cannot lock/reference these fixtures
+      const [ay] = await tx
+        .insert(academicYears)
+        .values({
+          schoolId,
+          label: `TEST-ENR-AY-${runId}`,
+          startDate: new Date("2090-04-01T00:00:00Z"),
+          endDate: new Date("2091-03-31T23:59:59Z"),
+          isActive: false,
+        })
+        .returning();
+      testAcademicYearId = ay!.id;
+
+      const [cls] = await tx
+        .insert(classes)
+        .values({
+          schoolId,
+          academicYearId: testAcademicYearId,
+          gradeLevel: "CLASS_10",
+          displayName: `EnrollmentTest_${runId}`,
+          sortOrder: 99,
+          isActive: true,
+        })
+        .returning();
+      testClassId = cls!.id;
+
+      // 0b. Create a section for this class
       const [sec] = await tx
         .insert(sections)
         .values({
@@ -77,6 +104,7 @@ describe("S11 Layer 1: Student Subject & Elective Enrollment Engine", () => {
           passingMarks: 33,
         })
         .returning();
+      mandatorySubjectId = subMandatory!.id;
 
       const [subElective] = await tx
         .insert(subjects)
@@ -89,6 +117,7 @@ describe("S11 Layer 1: Student Subject & Elective Enrollment Engine", () => {
           passingMarks: 33,
         })
         .returning();
+      electiveSubjectId = subElective!.id;
 
       // 3. Map subjects to class (one mandatory, one elective)
       const [csMand] = await tx
@@ -155,7 +184,60 @@ describe("S11 Layer 1: Student Subject & Elective Enrollment Engine", () => {
   });
 
   afterAll(async () => {
-    await pool.end();
+    const schoolId = ISOLATION_IDS.schoolA.id;
+    try {
+      await withTenant(schoolId, async (tx) => {
+        const stuIds = [student1Id, student2Id].filter(Boolean);
+        const csIds = [mandatoryClassSubjId, electiveClassSubjId].filter(Boolean);
+        const subjIds = [mandatorySubjectId, electiveSubjectId].filter(Boolean);
+
+        if (stuIds.length > 0 && csIds.length > 0) {
+          await tx
+            .delete(studentSubjectEnrollments)
+            .where(
+              and(
+                eq(studentSubjectEnrollments.schoolId, schoolId),
+                or(
+                  inArray(studentSubjectEnrollments.studentId, stuIds),
+                  inArray(studentSubjectEnrollments.classSubjectId, csIds),
+                ),
+              ),
+            );
+        }
+        if (csIds.length > 0) {
+          await tx
+            .delete(classSubjects)
+            .where(and(eq(classSubjects.schoolId, schoolId), inArray(classSubjects.id, csIds)));
+        }
+        if (stuIds.length > 0) {
+          await tx
+            .delete(students)
+            .where(and(eq(students.schoolId, schoolId), inArray(students.id, stuIds)));
+        }
+        if (testSectionId) {
+          await tx
+            .delete(sections)
+            .where(and(eq(sections.schoolId, schoolId), eq(sections.id, testSectionId)));
+        }
+        if (testClassId && testClassId !== ISOLATION_IDS.schoolA.classId) {
+          await tx
+            .delete(classes)
+            .where(and(eq(classes.schoolId, schoolId), eq(classes.id, testClassId)));
+        }
+        if (testAcademicYearId) {
+          await tx
+            .delete(academicYears)
+            .where(and(eq(academicYears.schoolId, schoolId), eq(academicYears.id, testAcademicYearId)));
+        }
+        if (subjIds.length > 0) {
+          await tx
+            .delete(subjects)
+            .where(and(eq(subjects.schoolId, schoolId), inArray(subjects.id, subjIds)));
+        }
+      });
+    } finally {
+      await pool.end();
+    }
   });
 
   it("1.1: backfillMandatoryEnrollments creates ACTIVE records for non-electives and leaves electives unassigned", async () => {

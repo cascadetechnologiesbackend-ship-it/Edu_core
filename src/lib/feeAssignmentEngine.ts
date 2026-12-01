@@ -622,27 +622,25 @@ export async function previewMidYearFeeProration(
 
     if (!activeYear) return null;
 
-    const [classStructures, termRows] = await Promise.all([
-      tx.query.feeStructures.findMany({
-        where: and(
-          eq(feeStructures.schoolId, schoolId),
-          eq(feeStructures.academicYearId, activeYear.id),
-          eq(feeStructures.classId, input.classId),
-          eq(feeStructures.isActive, true),
-        ),
-        with: { feeHead: true },
-        orderBy: [asc(feeStructures.dueDate)],
-      }),
-      tx.query.academicTerms.findMany({
-        where: and(
-          eq(academicTerms.schoolId, schoolId),
-          eq(academicTerms.academicYearId, activeYear.id),
-          eq(academicTerms.isActive, true),
-          isNull(academicTerms.deletedAt),
-        ),
-        orderBy: [asc(academicTerms.sortOrder), asc(academicTerms.startDate)],
-      }),
-    ]);
+    const classStructures = await tx.query.feeStructures.findMany({
+      where: and(
+        eq(feeStructures.schoolId, schoolId),
+        eq(feeStructures.academicYearId, activeYear.id),
+        eq(feeStructures.classId, input.classId),
+        eq(feeStructures.isActive, true),
+      ),
+      with: { feeHead: true },
+      orderBy: [asc(feeStructures.dueDate)],
+    });
+    const termRows = await tx.query.academicTerms.findMany({
+      where: and(
+        eq(academicTerms.schoolId, schoolId),
+        eq(academicTerms.academicYearId, activeYear.id),
+        eq(academicTerms.isActive, true),
+        isNull(academicTerms.deletedAt),
+      ),
+      orderBy: [asc(academicTerms.sortOrder), asc(academicTerms.startDate)],
+    });
 
     const joiningDateIso = normalizeIsoDate(input.joiningDate);
     const yearStartIso = normalizeIsoDate(activeYear.startDate);

@@ -22,5 +22,9 @@ export default defineConfig({
     environment: "node",
     globals: true,
     exclude: ["**/node_modules/**", "**/dist/**"],
+    poolOptions: {
+      threads: { maxThreads: 4, minThreads: 1 },
+      forks: { maxForks: 4, minForks: 1 },
+    },
   },
 });

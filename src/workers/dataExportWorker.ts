@@ -139,17 +139,15 @@ export async function runDataExportJob(
 
     // Resolve reference maps for readable folder partitions
     const refData = await withTenant(schoolId, async (tx) => {
-      const [ayRows, examRows, fyRows] = await Promise.all([
-        tx.query.academicYears.findMany({
-          where: eq(academicYears.schoolId, schoolId),
-        }),
-        tx.query.exams.findMany({
-          where: eq(exams.schoolId, schoolId),
-        }),
-        tx.query.fiscalPeriods.findMany({
-          where: eq(fiscalPeriods.schoolId, schoolId),
-        }),
-      ]);
+      const ayRows = await tx.query.academicYears.findMany({
+        where: eq(academicYears.schoolId, schoolId),
+      });
+      const examRows = await tx.query.exams.findMany({
+        where: eq(exams.schoolId, schoolId),
+      });
+      const fyRows = await tx.query.fiscalPeriods.findMany({
+        where: eq(fiscalPeriods.schoolId, schoolId),
+      });
       return { ayRows, examRows, fyRows };
     });
 

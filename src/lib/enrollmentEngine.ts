@@ -156,10 +156,11 @@ export async function getClassEnrollmentMatrix(
       );
 
     const studentIds = classStudents.map((s) => s.studentId);
+    const classSubjIds = classSubjRows.map((c) => c.classSubjectId);
 
-    // 4. Fetch existing enrollments
+    // 4. Fetch existing enrollments scoped to this class's students and class subjects
     const existingEnrollments =
-      studentIds.length > 0
+      studentIds.length > 0 && classSubjIds.length > 0
         ? await scopedDb
             .select({
               studentId: studentSubjectEnrollments.studentId,
@@ -172,6 +173,7 @@ export async function getClassEnrollmentMatrix(
               and(
                 eq(studentSubjectEnrollments.schoolId, schoolId),
                 inArray(studentSubjectEnrollments.studentId, studentIds),
+                inArray(studentSubjectEnrollments.classSubjectId, classSubjIds),
               ),
             )
         : [];
@@ -368,37 +370,61 @@ export async function backfillMandatoryEnrollments(
   }
 
   return await withTenant(schoolId, async (scopedDb) => {
-    const result = await scopedDb.execute(sql`
-      INSERT INTO "student_subject_enrollments" (
-        "id",
-        "school_id",
-        "student_id",
-        "class_subject_id",
-        "is_elective_taken",
-        "enrollment_status",
-        "enrolled_at",
-        "updated_at"
-      )
-      SELECT
-        gen_random_uuid(),
-        s.school_id,
-        s.id AS student_id,
-        cs.id AS class_subject_id,
-        true,
-        'ACTIVE'::enrollment_status_enum,
-        now(),
-        now()
-      FROM "students" s
-      JOIN "class_subjects" cs ON cs.class_id = s.current_class_id AND cs.school_id = s.school_id
-      WHERE s.school_id = ${schoolId}
-        AND s.deleted_at IS NULL
-        AND s.is_active = true
-        AND s.current_class_id IS NOT NULL
-        AND cs.is_elective = false
-      ON CONFLICT ("student_id", "class_subject_id") DO NOTHING;
-    `);
+    const mandatorySubjects = await scopedDb
+      .select({ id: classSubjects.id, classId: classSubjects.classId })
+      .from(classSubjects)
+      .where(
+        and(
+          eq(classSubjects.schoolId, schoolId),
+          eq(classSubjects.isElective, false),
+        ),
+      );
 
-    return { insertedCount: Number(result.rowCount ?? 0) };
+    let insertedCount = 0;
+    for (const ms of mandatorySubjects) {
+      let batchInserted = 0;
+      do {
+        const result = await scopedDb.execute(sql`
+          INSERT INTO "student_subject_enrollments" (
+            "id",
+            "school_id",
+            "student_id",
+            "class_subject_id",
+            "is_elective_taken",
+            "enrollment_status",
+            "enrolled_at",
+            "updated_at"
+          )
+          SELECT
+            gen_random_uuid(),
+            ${schoolId}::uuid,
+            s.id AS student_id,
+            ${ms.id}::uuid AS class_subject_id,
+            true,
+            'ACTIVE'::enrollment_status_enum,
+            now(),
+            now()
+          FROM "students" s
+          WHERE s.school_id = ${schoolId}::uuid
+            AND s.deleted_at IS NULL
+            AND s.is_active = true
+            AND s.current_class_id = ${ms.classId}::uuid
+            AND NOT EXISTS (
+              SELECT 1
+              FROM "student_subject_enrollments" sse
+              WHERE sse.student_id = s.id
+                AND sse.class_subject_id = ${ms.id}::uuid
+            )
+          ORDER BY s.id
+          LIMIT 300
+          ON CONFLICT ("student_id", "class_subject_id") DO NOTHING;
+        `);
+        batchInserted = Number(result.rowCount ?? 0);
+        insertedCount += batchInserted;
+      } while (batchInserted === 300);
+    }
+
+    return { insertedCount };
   });
 }
 
