@@ -252,10 +252,10 @@ export function StudentDirectoryClient({
           )}
         </div>
 
-        {/* Desktop Table View (People Render as People per Law L12) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-muted/30 text-muted-foreground font-semibold uppercase text-[11px] tracking-wider border-b border-border/40">
+        {/* Single Responsive DOM Tree: Card grid < md, Data Table >= md */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left block md:table">
+            <thead className="hidden md:table-header-group bg-muted/30 text-muted-foreground font-semibold uppercase text-[11px] tracking-wider border-b border-border/40">
               <tr>
                 <th className="px-6 py-3.5">Student</th>
                 <th className="px-6 py-3.5">Admission Number</th>
@@ -265,10 +265,10 @@ export function StudentDirectoryClient({
                 <th className="px-6 py-3.5 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/40">
+            <tbody className="block md:table-row-group p-3 md:p-0 space-y-3 md:space-y-0 md:divide-y md:divide-border/40">
               {filteredStudents.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-12">
+                <tr className="block md:table-row">
+                  <td colSpan={6} className="block md:table-cell px-6 py-12">
                     <EmptyStateCTA
                       icon={Users}
                       title="No students match criteria"
@@ -292,35 +292,35 @@ export function StudentDirectoryClient({
                     <tr
                       key={student.id}
                       onClick={() => router.push(`/students/${student.id}`)}
-                      className="hover:bg-primary/5 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
+                      className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2.5 p-4 md:p-0 bg-card md:bg-transparent rounded-2xl md:rounded-none border border-border/40 md:border-0 shadow-level-1 md:shadow-none md:table-row hover:bg-primary/5 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
                     >
                       {/* Avatar + Loud Name (Law L12) */}
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div
+                      <td className="block col-span-1 min-w-0 md:table-cell md:px-6 md:py-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
                             className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs text-white shadow-xs shrink-0"
                             style={{ backgroundColor: avatarBg }}
                           >
                             {initials}
-                          </div>
-                          <div>
-                            <span className="font-bold text-sm text-gray-900 dark:text-white block group-hover:text-primary transition">
+                          </span>
+                          <span className="min-w-0">
+                            <span className="font-bold text-sm text-gray-900 dark:text-white block truncate group-hover:text-primary transition">
                               {student.fullName}
                             </span>
-                            <span className="text-[11px] text-gray-400 font-mono">
+                            <span className="text-[11px] text-gray-400 font-mono block">
                               Adm: {student.admissionNumber}
                             </span>
-                          </div>
+                          </span>
                         </div>
                       </td>
 
-                      {/* Admission Number */}
-                      <td className="px-6 py-4 font-mono font-semibold text-gray-700 dark:text-gray-300">
+                      {/* Admission Number (Desktop column; Admission already shown in mobile identity cell) */}
+                      <td className="hidden md:table-cell px-6 py-4 font-mono font-semibold text-gray-700 dark:text-gray-300">
                         {student.admissionNumber}
                       </td>
 
                       {/* Class & Section placement */}
-                      <td className="px-6 py-4">
+                      <td className="block col-span-1 md:table-cell md:px-6 md:py-4">
                         {student.className ? (
                           <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-gray-100 dark:bg-slate-800 text-gray-800 dark:text-gray-200">
                             {student.className} • Sec {student.sectionName || "A"}
@@ -333,12 +333,12 @@ export function StudentDirectoryClient({
                       </td>
 
                       {/* Gender */}
-                      <td className="px-6 py-4 text-gray-500 font-medium">
+                      <td className="block col-start-2 justify-self-end self-center md:table-cell md:px-6 md:py-4 text-gray-500 font-medium">
                         {student.gender}
                       </td>
 
                       {/* Status badge */}
-                      <td className="px-6 py-4 text-center">
+                      <td className="block col-start-2 row-start-1 justify-self-end self-center md:table-cell md:px-6 md:py-4 md:text-center">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
                             student.isActive
@@ -346,20 +346,19 @@ export function StudentDirectoryClient({
                               : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
                           }`}
                         >
-                          <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-                          <span>{student.isActive ? "Active" : "Inactive"}</span>
+                          {student.isActive ? "Active" : "Inactive"}
                         </span>
                       </td>
 
                       {/* Action */}
-                      <td className="px-6 py-4 text-right">
+                      <td className="block col-span-2 md:table-cell md:px-6 md:py-4 md:text-right">
                         <Link
                           href={`/students/${student.id}`}
                           prefetch={false}
                           onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-semibold hover:underline text-xs"
+                          className="w-full md:w-auto min-h-[40px] md:min-h-0 flex md:inline-flex items-center justify-center md:justify-end gap-1 rounded-xl md:rounded-none bg-primary md:bg-transparent hover:bg-primary/95 md:hover:bg-transparent text-white md:text-blue-600 md:dark:text-blue-400 font-bold md:font-semibold md:hover:underline text-xs shadow-xs md:shadow-none transition"
                         >
-                          <span>Student 360</span>
+                          Student 360
                           <ChevronRight className="w-3.5 h-3.5" />
                         </Link>
                       </td>
@@ -369,81 +368,6 @@ export function StudentDirectoryClient({
               )}
             </tbody>
           </table>
-        </div>
-
-        {/* Mobile Card View (< 768px per UX-R47) */}
-        <div className="block md:hidden p-3 space-y-3">
-          {filteredStudents.length === 0 ? (
-            <div className="p-8 text-center text-muted-foreground text-xs">
-              {isPending ? "Searching student records..." : "No students found matching your criteria."}
-            </div>
-          ) : (
-            filteredStudents.map((student) => {
-              const avatarBg = getAvatarColor(student.fullName);
-              const initials = getInitials(student.fullName);
-
-              return (
-                <div
-                  key={student.id}
-                  onClick={() => router.push(`/students/${student.id}`)}
-                  className="p-4 bg-card rounded-2xl border border-border/40 shadow-level-1 space-y-3 cursor-pointer active:scale-[0.99] transition-all"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs text-white shadow-xs shrink-0"
-                        style={{ backgroundColor: avatarBg }}
-                      >
-                        {initials}
-                      </div>
-                      <div className="min-w-0">
-                        <h4 className="font-bold text-sm text-gray-900 dark:text-white truncate">
-                          {student.fullName}
-                        </h4>
-                        <p className="font-mono text-[11px] text-gray-400">
-                          Adm: {student.admissionNumber}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                        student.isActive
-                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-                          : "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
-                      }`}
-                    >
-                      {student.isActive ? "ACTIVE" : "INACTIVE"}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-xs text-gray-500 flex-wrap">
-                    {student.className ? (
-                      <span className="px-2.5 py-0.5 rounded-lg bg-gray-100 dark:bg-slate-800 font-bold text-gray-700 dark:text-gray-300">
-                        {student.className} • Sec {student.sectionName || "A"}
-                      </span>
-                    ) : (
-                      <span className="text-gray-400 italic">Unassigned</span>
-                    )}
-                    {student.gender && (
-                      <span className="px-2 py-0.5 rounded bg-gray-100/60 dark:bg-slate-800/60">
-                        {student.gender}
-                      </span>
-                    )}
-                  </div>
-
-                  <Link
-                    href={`/students/${student.id}`}
-                    prefetch={false}
-                    onClick={(e) => e.stopPropagation()}
-                    className="w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-xs transition"
-                  >
-                    <span>Open Student 360</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
-              );
-            })
-          )}
         </div>
 
         {/* Load More Pagination */}

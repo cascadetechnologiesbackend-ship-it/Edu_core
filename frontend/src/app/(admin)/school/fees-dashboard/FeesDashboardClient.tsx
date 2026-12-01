@@ -505,10 +505,10 @@ export function FeesDashboardClient({
             </Link>
           </div>
 
-          {/* Desktop Table View */}
-          <div className="hidden md:block overflow-x-auto flex-1">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
+          {/* Single Responsive DOM Tree: Card grid < md, Table >= md */}
+          <div className="overflow-x-auto flex-1">
+            <table className="w-full text-left border-collapse text-xs block md:table">
+              <thead className="hidden md:table-header-group">
                 <tr className="bg-muted/40 border-b border-border/40 text-muted-foreground uppercase tracking-wider font-semibold">
                   <th className="py-3 px-4">Student</th>
                   <th className="py-3 px-4">Class</th>
@@ -517,10 +517,10 @@ export function FeesDashboardClient({
                   <th className="py-3 px-4 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/30">
+              <tbody className="block md:table-row-group p-3 md:p-0 space-y-3 md:space-y-0 md:divide-y md:divide-border/30">
                 {topDefaulters.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                  <tr className="block md:table-row">
+                    <td colSpan={5} className="block md:table-cell py-8 text-center text-muted-foreground">
                       No overdue balances recorded for this academic year!
                     </td>
                   </tr>
@@ -528,9 +528,9 @@ export function FeesDashboardClient({
                   topDefaulters.map((item) => (
                     <tr
                       key={item.studentId}
-                      className="hover:bg-muted/30 transition"
+                      className="grid grid-cols-[1fr_auto] gap-2 p-3.5 md:p-0 bg-muted/30 md:bg-transparent rounded-2xl md:rounded-none border border-border/40 md:border-0 md:table-row hover:bg-muted/30 transition"
                     >
-                      <td className="py-3 px-4">
+                      <td className="block col-span-1 md:table-cell md:py-3 md:px-4">
                         <button
                           type="button"
                           onClick={() =>
@@ -541,7 +541,7 @@ export function FeesDashboardClient({
                               className: item.className,
                             })
                           }
-                          className="font-bold text-foreground hover:text-semantic-interactive text-left transition"
+                          className="font-bold text-sm md:text-xs text-foreground hover:text-semantic-interactive text-left transition"
                         >
                           {item.studentName}
                         </button>
@@ -549,19 +549,19 @@ export function FeesDashboardClient({
                           Adm #{item.admissionNumber}
                         </p>
                       </td>
-                      <td className="py-3 px-4 font-medium text-foreground/80">
+                      <td className="block col-span-1 md:table-cell md:py-3 md:px-4 font-medium text-foreground/80">
                         {item.className}
                       </td>
-                      <td className="py-3 px-4 text-center">
+                      <td className="block col-start-2 row-start-1 justify-self-end md:table-cell md:py-3 md:px-4 md:text-center">
                         <AgingBadge daysOverdue={item.daysOverdue} />
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-semantic-money-owed">
+                      <td className="block col-span-1 self-center md:table-cell md:py-3 md:px-4 md:text-right font-mono tabular-nums font-bold text-sm md:text-xs text-semantic-money-owed">
                         ₹{item.dueAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="block col-start-2 self-center justify-self-end md:table-cell md:py-3 md:px-4 md:text-right">
                         <Link
                           href={`/school/collect-fees?studentId=${encodeURIComponent(item.studentId)}` as any}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-semantic-interactive hover:bg-semantic-interactive/90 text-white font-semibold text-[11px] shadow-xs transition active:scale-95"
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 md:px-3 py-2 md:py-1.5 min-h-[40px] md:min-h-0 rounded-xl md:rounded-lg bg-semantic-interactive hover:bg-semantic-interactive/90 text-white font-bold md:font-semibold text-xs md:text-[11px] shadow-xs transition active:scale-95"
                         >
                           <CreditCard className="w-3.5 h-3.5" /> Collect
                         </Link>
@@ -571,61 +571,6 @@ export function FeesDashboardClient({
                 )}
               </tbody>
             </table>
-          </div>
-
-          {/* Mobile Card View (UX-R47) */}
-          <div className="block md:hidden divide-y divide-border/30 p-3 space-y-3">
-            {topDefaulters.length === 0 ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                No overdue balances recorded for this academic year!
-              </p>
-            ) : (
-              topDefaulters.map((item) => (
-                <div
-                  key={item.studentId}
-                  className="pt-3 first:pt-0 flex flex-col gap-2.5 bg-muted/30 p-3.5 rounded-2xl border border-border/40"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedStudentForDrawer({
-                          studentId: item.studentId,
-                          studentName: item.studentName,
-                          admissionNumber: item.admissionNumber,
-                          className: item.className,
-                        })
-                      }
-                      className="text-left font-bold text-sm text-foreground hover:text-semantic-interactive transition"
-                    >
-                      {item.studentName}
-                      <span className="block text-[11px] font-normal text-muted-foreground font-mono mt-0.5">
-                        Adm #{item.admissionNumber} • {item.className}
-                      </span>
-                    </button>
-                    <AgingBadge daysOverdue={item.daysOverdue} />
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1 border-t border-border/30">
-                    <div>
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
-                        Outstanding
-                      </span>
-                      <span className="font-mono tabular-nums font-bold text-base text-semantic-money-owed">
-                        ₹{item.dueAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-
-                    <Link
-                      href={`/school/collect-fees?studentId=${encodeURIComponent(item.studentId)}` as any}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-semantic-interactive hover:bg-semantic-interactive/90 text-white font-bold text-xs shadow-xs transition active:scale-95"
-                    >
-                      <CreditCard className="w-4 h-4" /> Collect Fee
-                    </Link>
-                  </div>
-                </div>
-              ))
-            )}
           </div>
         </div>
       </div>
@@ -690,10 +635,10 @@ export function FeesDashboardClient({
             </Link>
           </div>
 
-          {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto flex-1">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
+          {/* Single Responsive DOM Tree: Card grid < md, Table >= md */}
+          <div className="overflow-x-auto flex-1">
+            <table className="w-full text-left border-collapse text-xs block md:table">
+              <thead className="hidden md:table-header-group">
                 <tr className="bg-muted/40 border-b border-border/40 text-muted-foreground uppercase tracking-wider font-semibold">
                   <th className="py-3 px-4">Receipt #</th>
                   <th className="py-3 px-4">Student</th>
@@ -702,10 +647,10 @@ export function FeesDashboardClient({
                   <th className="py-3 px-4 text-right">Time</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/30">
+              <tbody className="block md:table-row-group p-3 md:p-0 space-y-2.5 md:space-y-0 md:divide-y md:divide-border/30">
                 {recentPayments.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                  <tr className="block md:table-row">
+                    <td colSpan={5} className="block md:table-cell py-8 text-center text-muted-foreground">
                       No payments processed yet for this academic year.
                     </td>
                   </tr>
@@ -713,9 +658,9 @@ export function FeesDashboardClient({
                   recentPayments.map((p) => (
                     <tr
                       key={p.id}
-                      className="hover:bg-muted/30 transition"
+                      className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.5 p-3 md:p-0 bg-muted/30 md:bg-transparent rounded-2xl md:rounded-none border border-border/40 md:border-0 md:table-row hover:bg-muted/30 transition"
                     >
-                      <td className="py-3 px-4 font-mono tabular-nums font-bold text-semantic-interactive">
+                      <td className="block col-span-1 self-center md:table-cell md:py-3 md:px-4 font-mono tabular-nums font-bold text-semantic-interactive">
                         <a
                           href={`/api/receipt/${p.id}`}
                           target="_blank"
@@ -727,19 +672,19 @@ export function FeesDashboardClient({
                           <ExternalLink className="w-3 h-3 opacity-70" />
                         </a>
                       </td>
-                      <td className="py-3 px-4 font-medium text-foreground">
+                      <td className="block col-span-1 md:table-cell md:py-3 md:px-4 font-medium text-foreground">
                         {p.studentName}
                         <span className="block text-[11px] text-muted-foreground font-mono">
                           Adm #{p.admissionNumber}
                         </span>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="block col-start-2 row-start-1 justify-self-end self-center md:table-cell md:py-3 md:px-4">
                         <StatusBadge status={p.paymentMethod} />
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-semantic-money-in">
+                      <td className="block col-start-2 row-start-2 justify-self-end self-start md:table-cell md:py-3 md:px-4 md:text-right font-mono tabular-nums font-bold text-sm md:text-xs text-semantic-money-in">
                         ₹{p.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                       </td>
-                      <td className="py-3 px-4 text-right text-muted-foreground">
+                      <td className="block col-span-2 md:table-cell md:py-3 md:px-4 md:text-right text-[10px] md:text-xs text-muted-foreground">
                         {new Date(p.paymentDate).toLocaleDateString("en-IN", {
                           month: "short",
                           day: "numeric",
@@ -752,52 +697,6 @@ export function FeesDashboardClient({
                 )}
               </tbody>
             </table>
-          </div>
-
-          {/* Mobile Card View (UX-R47) */}
-          <div className="block md:hidden divide-y divide-border/30 p-3 space-y-2.5">
-            {recentPayments.length === 0 ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                No payments processed yet for this academic year.
-              </p>
-            ) : (
-              recentPayments.map((p) => (
-                <div
-                  key={p.id}
-                  className="pt-2.5 first:pt-0 flex flex-col gap-2 bg-muted/30 p-3 rounded-2xl border border-border/40"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono tabular-nums font-bold text-xs text-semantic-interactive">
-                      #{p.receiptNumber}
-                    </span>
-                    <StatusBadge status={p.paymentMethod} />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <p className="font-bold text-xs text-foreground">
-                        {p.studentName}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground font-mono">
-                        Adm #{p.admissionNumber}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <span className="font-mono tabular-nums font-bold text-sm text-semantic-money-in block">
-                        ₹{p.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                      </span>
-                      <span className="text-[10px] text-muted-foreground">
-                        {new Date(p.paymentDate).toLocaleDateString("en-IN", {
-                          month: "short",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
           </div>
         </div>
       </div>
@@ -814,10 +713,10 @@ export function FeesDashboardClient({
           </p>
         </div>
 
-        {/* Desktop Table View */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
+        {/* Single Responsive DOM Tree: Card grid < md, Table >= md */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse block md:table">
+            <thead className="hidden md:table-header-group">
               <tr className="bg-muted/40 border-b border-border/40 text-muted-foreground uppercase tracking-wider font-semibold">
                 <th className="py-3 px-4">Class</th>
                 <th className="py-3 px-4 text-right">Invoiced (₹)</th>
@@ -826,29 +725,41 @@ export function FeesDashboardClient({
                 <th className="py-3 px-4 text-center">Recovery %</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/30">
+            <tbody className="block md:table-row-group p-3 md:p-0 space-y-2.5 md:space-y-0 md:divide-y md:divide-border/30">
               {classStats.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                <tr className="block md:table-row">
+                  <td colSpan={5} className="block md:table-cell py-8 text-center text-muted-foreground">
                     No class invoice structures assigned for this session.
                   </td>
                 </tr>
               ) : (
                 classStats.map((stat, i) => (
-                  <tr key={i} className="hover:bg-muted/30">
-                    <td className="py-3 px-4 font-bold text-foreground">
+                  <tr
+                    key={i}
+                    className="grid grid-cols-3 gap-2 p-3.5 md:p-0 bg-muted/30 md:bg-transparent rounded-2xl md:rounded-none border border-border/40 md:border-0 md:table-row hover:bg-muted/30"
+                  >
+                    <td className="block col-span-2 self-center md:table-cell md:py-3 md:px-4 font-bold text-sm md:text-xs text-foreground">
                       {stat.className}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-muted-foreground">
+                    <td className="block col-span-1 text-center md:text-right bg-card md:bg-transparent p-2 md:py-3 md:px-4 rounded-xl md:rounded-none border border-border/40 md:border-0 font-mono tabular-nums text-foreground md:text-muted-foreground font-bold md:font-normal">
+                      <span className="md:hidden block text-[9px] uppercase font-semibold tracking-wider text-muted-foreground mb-0.5">
+                        Invoiced
+                      </span>
                       ₹{stat.billed.toLocaleString("en-IN")}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-semantic-money-in font-semibold">
+                    <td className="block col-span-1 text-center md:text-right bg-card md:bg-transparent p-2 md:py-3 md:px-4 rounded-xl md:rounded-none border border-border/40 md:border-0 font-mono tabular-nums text-semantic-money-in font-bold md:font-semibold">
+                      <span className="md:hidden block text-[9px] uppercase font-semibold tracking-wider mb-0.5">
+                        Collected
+                      </span>
                       ₹{stat.collected.toLocaleString("en-IN")}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-semantic-money-owed font-semibold">
+                    <td className="block col-span-1 text-center md:text-right bg-card md:bg-transparent p-2 md:py-3 md:px-4 rounded-xl md:rounded-none border border-border/40 md:border-0 font-mono tabular-nums text-semantic-money-owed font-bold md:font-semibold">
+                      <span className="md:hidden block text-[9px] uppercase font-semibold tracking-wider mb-0.5">
+                        Due
+                      </span>
                       ₹{stat.due.toLocaleString("en-IN")}
                     </td>
-                    <td className="py-3 px-4 text-center">
+                    <td className="block col-start-3 row-start-1 justify-self-end self-center md:table-cell md:py-3 md:px-4 md:text-center">
                       <span
                         className={cn(
                           "inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border",
@@ -867,67 +778,6 @@ export function FeesDashboardClient({
               )}
             </tbody>
           </table>
-        </div>
-
-        {/* Mobile Card View (UX-R47) */}
-        <div className="block md:hidden divide-y divide-border/30 p-3 space-y-2.5">
-          {classStats.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              No class invoice structures assigned for this session.
-            </p>
-          ) : (
-            classStats.map((stat, i) => (
-              <div
-                key={i}
-                className="pt-2.5 first:pt-0 bg-muted/30 p-3.5 rounded-2xl border border-border/40 space-y-2"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-foreground">
-                    {stat.className}
-                  </span>
-                  <span
-                    className={cn(
-                      "inline-flex px-2 py-0.5 rounded-full text-xs font-semibold border",
-                      stat.rate >= 80
-                        ? "bg-semantic-money-in/12 text-semantic-money-in border-semantic-money-in/25"
-                        : stat.rate >= 50
-                        ? "bg-semantic-attention/12 text-semantic-attention border-semantic-attention/25"
-                        : "bg-semantic-money-owed/12 text-semantic-money-owed border-semantic-money-owed/25"
-                    )}
-                  >
-                    {stat.rate}% Recovery
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border/30 text-center">
-                  <div className="bg-card p-2 rounded-xl border border-border/40">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
-                      Invoiced
-                    </span>
-                    <span className="font-mono tabular-nums font-bold text-xs text-foreground">
-                      ₹{stat.billed.toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                  <div className="bg-card p-2 rounded-xl border border-border/40">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-semantic-money-in block">
-                      Collected
-                    </span>
-                    <span className="font-mono tabular-nums font-bold text-xs text-semantic-money-in">
-                      ₹{stat.collected.toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                  <div className="bg-card p-2 rounded-xl border border-border/40">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-semantic-money-owed block">
-                      Due
-                    </span>
-                    <span className="font-mono tabular-nums font-bold text-xs text-semantic-money-owed">
-                      ₹{stat.due.toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
         </div>
       </div>
 
