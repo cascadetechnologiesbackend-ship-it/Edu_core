@@ -149,9 +149,10 @@ export default async function ParentPortalAdmitCardsPage({
   const cards: StudentAdmitCardData[] = [];
 
   const reqCtx = getClientRequestContext();
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
   for (const st of myStudents) {
-    // Audit log
-    await db.insert(auditLogs).values({
+    // Audit log (RLS-safe via withTenant)
+    await insertTenantAuditLogSafely({
       schoolId: st.schoolId,
       userId,
       userEmail: session.user.email || "unknown@portal",

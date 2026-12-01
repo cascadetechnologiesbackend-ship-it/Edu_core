@@ -60,24 +60,21 @@ async function logHrAudit(
   recordId: string,
   metadata?: any,
 ) {
-  try {
-    const reqCtx = getClientRequestContext();
-    await db.insert(auditLogs).values({
-      userId: ctx.userId,
-      userEmail: "[audit-system]",
-      userRole: ctx.role as any,
-      schoolId: ctx.schoolId || "00000000-0000-0000-0000-000000000000",
-      action,
-      tableName,
-      recordId,
-      purposeId: "hr_records",
-      ipAddress: reqCtx.ipAddress,
-      userAgent: reqCtx.userAgent,
-      metadata: metadata || {},
-    });
-  } catch (err) {
-    console.error("Failed to log HR audit event:", err);
-  }
+  const reqCtx = getClientRequestContext();
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+  await insertTenantAuditLogSafely({
+    schoolId: ctx.schoolId,
+    userId: ctx.userId,
+    userEmail: "[audit-system]",
+    userRole: ctx.role,
+    action,
+    tableName,
+    recordId,
+    purposeId: "hr_records",
+    ipAddress: reqCtx.ipAddress,
+    userAgent: reqCtx.userAgent,
+    metadata: metadata || {},
+  });
 }
 
 // ─── Staff PII Reveal Action (DPDP Restricted & Tenant-Scoped) ───────────────

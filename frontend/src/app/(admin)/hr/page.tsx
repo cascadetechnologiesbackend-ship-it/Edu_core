@@ -63,6 +63,7 @@ export default async function HRPage() {
   const access = assertRouteAccess(role, "/hr", {
     id: ctx.userId,
     email: ctx.email,
+    schoolId: schoolId ?? undefined,
   });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");

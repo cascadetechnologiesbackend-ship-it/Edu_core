@@ -460,12 +460,13 @@ export async function loadBoardDefaultsForSchool(input?: {
   );
 
   const reqCtx = getClientRequestContext();
-  // Audit log entry per Amendment 11
-  await db.insert(auditLogs).values({
+  // Audit log entry per Amendment 11 (RLS-safe via withTenant)
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+  await insertTenantAuditLogSafely({
+    schoolId: school.id,
     userId: ctx.userId,
     userEmail: ctx.email,
     userRole: ctx.role,
-    schoolId: school.id,
     action: "WRITE",
     tableName: "examinations",
     recordId: school.id,
@@ -732,12 +733,13 @@ export async function createBoardTermPlan() {
     });
   }
 
-  // Amendment 11: Audit log entry
-  await db.insert(auditLogs).values({
+  // Amendment 11: Audit log entry (RLS-safe via withTenant)
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+  await insertTenantAuditLogSafely({
+    schoolId: school.id,
     userId: ctx.userId,
     userEmail: ctx.email,
     userRole: ctx.role,
-    schoolId: school.id,
     action: "WRITE",
     tableName: "examinations",
     recordId: school.id,

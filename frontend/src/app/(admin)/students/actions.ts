@@ -233,7 +233,8 @@ export async function verifyStudentDocument(documentId: string) {
         ),
       );
 
-    await db.insert(auditLogs).values({
+    const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+    await insertTenantAuditLogSafely({
       schoolId: school.id,
       userId: ctx.userId,
       userEmail: ctx.email,
@@ -306,7 +307,8 @@ export async function rejectStudentDocument(
         ),
       );
 
-    await db.insert(auditLogs).values({
+    const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+    await insertTenantAuditLogSafely({
       schoolId: school.id,
       userId: ctx.userId,
       userEmail: ctx.email,
@@ -459,8 +461,9 @@ export async function inviteAndLinkParentAction(studentId: string) {
       performedByUserId: ctx.userId,
     });
 
-    // Write audit log
-    await db.insert(auditLogs).values({
+    // Write audit log via withTenant
+    const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+    await insertTenantAuditLogSafely({
       schoolId: school.id,
       userId: ctx.userId,
       userEmail: ctx.email,

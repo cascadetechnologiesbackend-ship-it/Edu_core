@@ -201,7 +201,6 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
 
         const logFailedLogin = async (reason: string, targetUser?: { id?: string; schoolId?: string | null; role?: string }) => {
           try {
-            const { auditLogs } = await import("@/db/schema/core");
             let ip = "127.0.0.1";
             let ua = "Unknown";
             try {
@@ -211,25 +210,22 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
               ua = headerStore.get("user-agent") || "Unknown";
             } catch { }
 
-            const isUuid = (val?: string | null) =>
-              typeof val === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-
-            await db.insert(auditLogs).values({
-              userId: isUuid(targetUser?.id) ? targetUser!.id! : "00000000-0000-0000-0000-000000000000",
-              userEmail: email,
-              userRole: targetUser?.role || "UNKNOWN",
-              schoolId: isUuid(targetUser?.schoolId) ? targetUser!.schoolId! : "00000000-0000-0000-0000-000000000000",
+            const { persistSecurityAuditEvent } = await import("@/lib/auditLogger");
+            await persistSecurityAuditEvent({
+              event: "FAILED_LOGIN",
               action: "FAILED_LOGIN",
-              tableName: "users",
+              tableName: targetUser?.role === "SUPER_ADMIN" ? "super_admin_users" : "users",
               recordId: targetUser?.id || email,
               purposeId: "auth_security",
+              userId: targetUser?.id,
+              userEmail: email,
+              userRole: targetUser?.role || "UNKNOWN",
+              schoolId: targetUser?.schoolId,
               ipAddress: ip,
               userAgent: ua,
               metadata: {
-                event: "FAILED_LOGIN",
                 email,
                 reason,
-                timestamp: new Date().toISOString(),
               },
             });
           } catch (err) {

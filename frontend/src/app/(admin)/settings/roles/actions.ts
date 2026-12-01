@@ -29,24 +29,21 @@ async function logRbacAudit(
   recordId: string,
   metadata?: Record<string, unknown>,
 ) {
-  try {
-    const reqCtx = getClientRequestContext();
-    await db.insert(auditLogs).values({
-      userId: ctx.userId,
-      userEmail: ctx.role === "SUPER_ADMIN" ? "super-admin@schoolmitra.internal" : "[admin-system]",
-      userRole: ctx.role,
-      schoolId: ctx.schoolId || "00000000-0000-0000-0000-000000000000",
-      action,
-      tableName,
-      recordId,
-      purposeId: "rbac_governance",
-      ipAddress: reqCtx.ipAddress,
-      userAgent: reqCtx.userAgent,
-      metadata: metadata || {},
-    });
-  } catch (err) {
-    console.warn("Failed to write RBAC audit log:", err);
-  }
+  const reqCtx = getClientRequestContext();
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+  await insertTenantAuditLogSafely({
+    schoolId: ctx.schoolId,
+    userId: ctx.userId,
+    userEmail: ctx.role === "SUPER_ADMIN" ? "super-admin@schoolmitra.internal" : "[admin-system]",
+    userRole: ctx.role,
+    action,
+    tableName,
+    recordId,
+    purposeId: "rbac_governance",
+    ipAddress: reqCtx.ipAddress,
+    userAgent: reqCtx.userAgent,
+    metadata: metadata || {},
+  });
 }
 
 function safeRevalidate() {

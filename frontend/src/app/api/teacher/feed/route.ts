@@ -28,6 +28,19 @@ export async function GET(req: Request) {
 
     const allowed = ["TEACHER", "SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"];
     if (!allowed.includes(session.user.role)) {
+      const { persistSecurityAuditEvent } = await import("@/lib/auditLogger");
+      await persistSecurityAuditEvent({
+        event: "UNAUTHORIZED_API_ACCESS",
+        action: "READ",
+        tableName: "api",
+        recordId: "/api/teacher/feed",
+        purposeId: "rbac_security_enforcement",
+        userId: session.user.id,
+        userEmail: session.user.email,
+        userRole: session.user.role,
+        schoolId,
+        metadata: { endpoint: "/api/teacher/feed", reason: "ROLE_DENIED" },
+      });
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

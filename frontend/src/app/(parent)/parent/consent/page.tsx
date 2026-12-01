@@ -4,6 +4,13 @@ import { assertRouteAccess } from "@/lib/routeGuards";
 
 export default async function ParentConsentRedirectPage() {
   const session = await auth();
-  assertRouteAccess("/parent/consent", (session?.user as any)?.role);
+  const access = assertRouteAccess((session?.user as any)?.role, "/parent/consent", {
+    id: session?.user?.id,
+    email: session?.user?.email ?? undefined,
+    schoolId: (session?.user as any)?.schoolId ?? undefined,
+  });
+  if (!access.allowed) {
+    redirect(access.redirectUrl || "/login");
+  }
   redirect("/portal/consent");
 }

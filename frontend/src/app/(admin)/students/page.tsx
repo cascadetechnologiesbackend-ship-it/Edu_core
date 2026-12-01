@@ -17,7 +17,11 @@ const INITIAL_PAGE_SIZE = 30;
 
 export default async function StudentsDirectoryPage() {
   const ctx = await requireAuth();
-  const access = assertRouteAccess(ctx.role, "/students", { id: ctx.userId, email: ctx.email });
+  const access = assertRouteAccess(ctx.role, "/students", {
+    id: ctx.userId,
+    email: ctx.email,
+    schoolId: ctx.schoolId ?? undefined,
+  });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }

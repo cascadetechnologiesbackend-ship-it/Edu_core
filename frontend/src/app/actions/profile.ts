@@ -587,12 +587,12 @@ export async function uploadAvatarAction(
   }
 
   const reqCtx = getClientRequestContext();
-  // Audit log
-  await db.insert(auditLogs).values({
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+  await insertTenantAuditLogSafely({
+    schoolId: session.user.schoolId || null,
     userId,
     userEmail: "[audit-redacted]",
     userRole: session.user.role,
-    schoolId: session.user.schoolId || null,
     action: "WRITE",
     tableName: "persons",
     recordId: personId,

@@ -590,11 +590,12 @@ export async function saveTimetablePeriod(data: {
 
   try {
     const reqCtx = safeGetRequestContext();
-    await db.insert(auditLogs).values({
+    const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+    await insertTenantAuditLogSafely({
+      schoolId: session.user.schoolId,
       userId: session.user.id,
       userEmail: session.user.email || "admin@schoolmitra.internal",
       userRole: session.user.role,
-      schoolId: session.user.schoolId,
       action: "WRITE",
       tableName: "timetable_periods",
       recordId: persistedId || data.sectionId,
