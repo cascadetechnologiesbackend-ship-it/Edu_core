@@ -3,6 +3,7 @@ import {
   DEFAULT_FINANCE_PRIMARY_TABS,
   DEFAULT_FINANCE_OVERFLOW_TABS,
   DEFAULT_ACCOUNTS_PRIMARY_TABS,
+  DEFAULT_ACCOUNTS_OVERFLOW_TABS,
 } from "../FinanceTabs";
 
 describe("Finance Design System & Navigation Contracts", () => {
@@ -29,17 +30,22 @@ describe("Finance Design System & Navigation Contracts", () => {
     expect(overflowIds).toContain("import-center");
   });
 
-  it("defines clear accounts primary tabs covering chart of accounts and treasury", () => {
-    expect(DEFAULT_ACCOUNTS_PRIMARY_TABS.length).toBe(7);
+  it("defines 6 Tally ERP accounts primary tabs and preserves legacy accounts tabs in overflow", () => {
+    expect(DEFAULT_ACCOUNTS_PRIMARY_TABS.length).toBeLessThanOrEqual(6);
     expect(DEFAULT_ACCOUNTS_PRIMARY_TABS.map((t) => t.id)).toEqual([
       "accounts-hub",
-      "reports",
-      "incomes",
-      "expenses",
-      "bank-accounts",
-      "brs",
       "vouchers",
+      "day-book",
+      "ledgers",
+      "brs",
+      "reports",
     ]);
+
+    const accountsOverflowIds = DEFAULT_ACCOUNTS_OVERFLOW_TABS.map((t) => t.id);
+    expect(accountsOverflowIds).toContain("bank-accounts");
+    expect(accountsOverflowIds).toContain("incomes");
+    expect(accountsOverflowIds).toContain("expenses");
+    expect(accountsOverflowIds).toContain("audit");
   });
 });
 

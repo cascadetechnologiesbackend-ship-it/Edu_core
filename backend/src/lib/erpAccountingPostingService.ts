@@ -196,25 +196,14 @@ export async function postPayrollApprovalVoucher(
     const netSalaryPayableP =
       grossP > deductionsToStatutoryAndLoan ? grossP - deductionsToStatutoryAndLoan : 0n;
 
-    const [
-      salaryExpId,
-      employerStatExpId,
-      salaryPayableId,
-      epfPayableId,
-      esiPayableId,
-      ptPayableId,
-      tdsPayableId,
-      staffLoanId,
-    ] = await Promise.all([
-      getSalaryExpenseChartAccountId(schoolId, tx),
-      getEmployerStatutoryExpenseChartAccountId(schoolId, tx),
-      getSalaryPayableChartAccountId(schoolId, tx),
-      getEpfPayableChartAccountId(schoolId, tx),
-      getEsiPayableChartAccountId(schoolId, tx),
-      getPtPayableChartAccountId(schoolId, tx),
-      getTdsPayableChartAccountId(schoolId, tx),
-      getStaffLoanReceivableChartAccountId(schoolId, tx),
-    ]);
+    const salaryExpId = await getSalaryExpenseChartAccountId(schoolId, tx);
+    const employerStatExpId = await getEmployerStatutoryExpenseChartAccountId(schoolId, tx);
+    const salaryPayableId = await getSalaryPayableChartAccountId(schoolId, tx);
+    const epfPayableId = await getEpfPayableChartAccountId(schoolId, tx);
+    const esiPayableId = await getEsiPayableChartAccountId(schoolId, tx);
+    const ptPayableId = await getPtPayableChartAccountId(schoolId, tx);
+    const tdsPayableId = await getTdsPayableChartAccountId(schoolId, tx);
+    const staffLoanId = await getStaffLoanReceivableChartAccountId(schoolId, tx);
 
     const lines: Array<{
       accountId: string;
@@ -322,12 +311,10 @@ export async function postLibraryFineReceiptVoucher(
     if (amtP <= 0n) return null;
     const amtStr = fromPaise(amtP);
 
-    const [drAccountId, crAccountId] = await Promise.all([
-      input.bankAccountId
-        ? getBankAccountChartAccountId(schoolId, input.bankAccountId, tx)
-        : getCashMainChartAccountId(schoolId, tx),
-      getLibraryFineIncomeChartAccountId(schoolId, tx),
-    ]);
+    const drAccountId = input.bankAccountId
+      ? await getBankAccountChartAccountId(schoolId, input.bankAccountId, tx)
+      : await getCashMainChartAccountId(schoolId, tx);
+    const crAccountId = await getLibraryFineIncomeChartAccountId(schoolId, tx);
 
     return postSystemVoucher({
       schoolId,
@@ -380,14 +367,12 @@ export async function postRteClaimAccrualVoucher(
     if (amtP <= 0n) return null;
     const amtStr = fromPaise(amtP);
 
-    const [rteRecId, grantIncomeId] = await Promise.all([
-      getRteReceivableChartAccountId(schoolId, tx),
-      resolveOrProvisionSystemAccountByCode(
-        schoolId,
-        SYSTEM_ACCOUNT_CODES.GRANTS_DONATIONS_INCOME,
-        tx,
-      ),
-    ]);
+    const rteRecId = await getRteReceivableChartAccountId(schoolId, tx);
+    const grantIncomeId = await resolveOrProvisionSystemAccountByCode(
+      schoolId,
+      SYSTEM_ACCOUNT_CODES.GRANTS_DONATIONS_INCOME,
+      tx,
+    );
 
     return postSystemVoucher({
       schoolId,
@@ -444,12 +429,10 @@ export async function postRteClaimSettlementVoucher(
     });
     if (!claim) throw new Error("RTE reimbursement claim not found.");
 
-    const [drId, crId] = await Promise.all([
-      input.bankAccountId
-        ? getBankAccountChartAccountId(schoolId, input.bankAccountId, tx)
-        : getCashMainChartAccountId(schoolId, tx),
-      getRteReceivableChartAccountId(schoolId, tx),
-    ]);
+    const drId = input.bankAccountId
+      ? await getBankAccountChartAccountId(schoolId, input.bankAccountId, tx)
+      : await getCashMainChartAccountId(schoolId, tx);
+    const crId = await getRteReceivableChartAccountId(schoolId, tx);
 
     const posted = await postSystemVoucher({
       schoolId,
@@ -550,12 +533,10 @@ export async function postPurchaseOrderOrAssetVoucher(
         ? input.fixedAssetCode || SYSTEM_ACCOUNT_CODES.FIXED_ASSET_FURNITURE
         : SYSTEM_ACCOUNT_CODES.CAMPUS_UTILITIES_EXPENSE;
 
-    const [debitId, gstInId, tdsPayId, creditorId] = await Promise.all([
-      resolveOrProvisionSystemAccountByCode(schoolId, debitCoaCode, tx),
-      gstP > 0n ? getGstInputChartAccountId(schoolId, tx) : Promise.resolve(""),
-      tdsP > 0n ? getTdsPayableChartAccountId(schoolId, tx) : Promise.resolve(""),
-      getCreditorsControlChartAccountId(schoolId, tx),
-    ]);
+    const debitId = await resolveOrProvisionSystemAccountByCode(schoolId, debitCoaCode, tx);
+    const gstInId = gstP > 0n ? await getGstInputChartAccountId(schoolId, tx) : "";
+    const tdsPayId = tdsP > 0n ? await getTdsPayableChartAccountId(schoolId, tx) : "";
+    const creditorId = await getCreditorsControlChartAccountId(schoolId, tx);
 
     const lines: Array<{
       accountId: string;
@@ -633,10 +614,8 @@ export async function postFixedAssetDepreciationVoucher(
     const vDate = input.periodDate ? new Date(input.periodDate) : new Date();
     await assertAcademicYearNotLocked(schoolId, vDate, tx);
 
-    const [depExpId, accDepId] = await Promise.all([
-      getDepreciationExpenseChartAccountId(schoolId, tx),
-      getAccumulatedDepreciationChartAccountId(schoolId, tx),
-    ]);
+    const depExpId = await getDepreciationExpenseChartAccountId(schoolId, tx);
+    const accDepId = await getAccumulatedDepreciationChartAccountId(schoolId, tx);
 
     return postSystemVoucher({
       schoolId,
@@ -696,13 +675,11 @@ export async function postFeeInvoiceAccrualVoucher(
     if (netP <= 0n) return null;
     const revenueOrDepositP = netP > taxP ? netP - taxP : 0n;
 
-    const [receivableId, creditHeadId, gstOutId] = await Promise.all([
-      getStudentReceivableChartAccountId(schoolId, tx),
-      input.isRefundable
-        ? getCautionDepositChartAccountId(schoolId, tx)
-        : getFeeRevenueClearingChartAccountId(schoolId, tx),
-      taxP > 0n ? getGstOutputChartAccountId(schoolId, tx) : Promise.resolve(""),
-    ]);
+    const receivableId = await getStudentReceivableChartAccountId(schoolId, tx);
+    const creditHeadId = input.isRefundable
+      ? await getCautionDepositChartAccountId(schoolId, tx)
+      : await getFeeRevenueClearingChartAccountId(schoolId, tx);
+    const gstOutId = taxP > 0n ? await getGstOutputChartAccountId(schoolId, tx) : "";
 
     const lines: Array<{
       accountId: string;
@@ -776,10 +753,8 @@ export async function postLateFeeAccrualVoucher(
     if (amtP <= 0n) return null;
     const amtStr = fromPaise(amtP);
 
-    const [receivableId, feeRevId] = await Promise.all([
-      getStudentReceivableChartAccountId(schoolId, tx),
-      getFeeRevenueClearingChartAccountId(schoolId, tx),
-    ]);
+    const receivableId = await getStudentReceivableChartAccountId(schoolId, tx);
+    const feeRevId = await getFeeRevenueClearingChartAccountId(schoolId, tx);
 
     return postSystemVoucher({
       schoolId,
@@ -838,12 +813,10 @@ export async function postTcExitSettlementVoucher(
     const cappedP = toPaise(input.cappedFeeWaiverAmount || 0);
 
     if (refundP > 0n) {
-      const [cautionId, bankOrCashId] = await Promise.all([
-        getCautionDepositChartAccountId(schoolId, tx),
-        input.bankAccountId
-          ? getBankAccountChartAccountId(schoolId, input.bankAccountId, tx)
-          : getCashMainChartAccountId(schoolId, tx),
-      ]);
+      const cautionId = await getCautionDepositChartAccountId(schoolId, tx);
+      const bankOrCashId = input.bankAccountId
+        ? await getBankAccountChartAccountId(schoolId, input.bankAccountId, tx)
+        : await getCashMainChartAccountId(schoolId, tx);
       const amtStr = fromPaise(refundP);
       const res = await postSystemVoucher({
         schoolId,
@@ -890,10 +863,8 @@ export async function postTcExitSettlementVoucher(
     }
 
     if (forfeitP > 0n) {
-      const [cautionId, forfeitIncId] = await Promise.all([
-        getCautionDepositChartAccountId(schoolId, tx),
-        getCautionForfeitedIncomeChartAccountId(schoolId, tx),
-      ]);
+      const cautionId = await getCautionDepositChartAccountId(schoolId, tx);
+      const forfeitIncId = await getCautionForfeitedIncomeChartAccountId(schoolId, tx);
       const amtStr = fromPaise(forfeitP);
       const res = await postSystemVoucher({
         schoolId,
@@ -925,10 +896,8 @@ export async function postTcExitSettlementVoucher(
     }
 
     if (cappedP > 0n && settings.feeAccountingMode === "ACCRUAL_ON_INVOICE") {
-      const [feeRevId, receivableId] = await Promise.all([
-        getFeeRevenueClearingChartAccountId(schoolId, tx),
-        getStudentReceivableChartAccountId(schoolId, tx),
-      ]);
+      const feeRevId = await getFeeRevenueClearingChartAccountId(schoolId, tx);
+      const receivableId = await getStudentReceivableChartAccountId(schoolId, tx);
       const amtStr = fromPaise(cappedP);
       const res = await postSystemVoucher({
         schoolId,

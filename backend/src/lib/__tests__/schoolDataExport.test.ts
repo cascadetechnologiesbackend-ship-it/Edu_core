@@ -1,8 +1,7 @@
-import { describe, it, expect, beforeAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { withTenant } from "../tenant";
-import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 import {
   StreamingZip64Writer,
   computeCrc32,
@@ -30,23 +29,83 @@ import {
   purgeExpiredDataExports,
   runDataExportJob,
 } from "../../workers/dataExportWorker";
+import { db } from "@/db";
 import {
+  academicYears,
   dataExportJobs,
   domainEvents,
   rolloverRuns,
+  schools,
+  users,
 } from "@/db/schema";
 import { executeRolloverRun } from "../rolloverEngine";
 
 describe("Full-School Data Export, DPDP Governance, ZIP64 Streaming & Rollover Gate", () => {
-  const schoolA = ISOLATION_IDS.schoolA.id;
-  const adminUser = ISOLATION_IDS.schoolA.adminUserId;
+  const runTag = randomUUID().slice(0, 6);
+  const schoolA = randomUUID();
+  const yearA = randomUUID();
+  const adminUser = randomUUID();
 
   beforeAll(async () => {
-    await seedIsolationSchools();
     vi.stubEnv("AWS_ACCESS_KEY_ID", "");
     vi.stubEnv("S3_ACCESS_KEY_ID", "");
     vi.stubEnv("AWS_SECRET_ACCESS_KEY", "");
     vi.stubEnv("S3_SECRET_ACCESS_KEY", "");
+
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.current_role', 'PLATFORM_ADMIN', true)`);
+      await tx.insert(schools).values({
+        id: schoolA,
+        name: `Data Export Test School ${runTag}`,
+        slug: `export-test-${runTag}`,
+        board: "CBSE",
+        udiseCode: `99${Math.floor(100000000 + Math.random() * 899999999)}`,
+        state: "Delhi",
+        city: "New Delhi",
+        address: "1 Export Way",
+        pincode: "110001",
+        email: `export-${runTag}@schoolmitra.test`,
+        phone: "9876543210",
+        principalName: "Export Principal",
+        establishedYear: 2015,
+        isActive: true,
+      });
+    });
+
+    await withTenant(schoolA, async (tx) => {
+      await tx.insert(users).values({
+        id: adminUser,
+        email: `export-admin-${runTag}@schoolmitra.test`,
+        passwordHash: "not-used-in-test",
+        schoolId: schoolA,
+        isActive: true,
+      });
+      await tx.insert(academicYears).values({
+        id: yearA,
+        schoolId: schoolA,
+        label: "2026-27",
+        startDate: new Date("2026-04-01T00:00:00Z"),
+        endDate: new Date("2027-03-31T23:59:59Z"),
+        isActive: true,
+      });
+    });
+  });
+
+  afterAll(async () => {
+    await db.execute(sql`SELECT set_config('app.current_role', 'PLATFORM_ADMIN', true)`);
+    await withTenant(schoolA, async (tx) => {
+      await tx.delete(rolloverRuns).where(eq(rolloverRuns.schoolId, schoolA));
+      await tx.delete(dataExportJobs).where(eq(dataExportJobs.schoolId, schoolA));
+      await tx.delete(domainEvents).where(eq(domainEvents.schoolId, schoolA));
+      await tx.delete(academicYears).where(eq(academicYears.schoolId, schoolA));
+    }).catch(() => {});
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.current_role', 'PLATFORM_ADMIN', true)`);
+      await tx
+        .update(schools)
+        .set({ isActive: false, status: "ARCHIVED", deletedAt: new Date() })
+        .where(eq(schools.id, schoolA));
+    }).catch(() => {});
   });
 
   it("1. Local CRC32 + StreamingZip64Writer emits valid ZIP64 STORE parts in chunked increments", async () => {
@@ -287,13 +346,13 @@ describe("Full-School Data Export, DPDP Governance, ZIP64 Streaming & Rollover G
         .where(
           and(
             eq(rolloverRuns.schoolId, schoolA),
-            eq(rolloverRuns.fromYearId, ISOLATION_IDS.schoolA.academicYearId),
+            eq(rolloverRuns.fromYearId, yearA),
           ),
         );
       await tx.insert(rolloverRuns).values({
         id: fakeRunId,
         schoolId: schoolA,
-        fromYearId: ISOLATION_IDS.schoolA.academicYearId,
+        fromYearId: yearA,
         status: "DRY_RUN_DONE",
         config: {
           toYearLabel: "2099-00",

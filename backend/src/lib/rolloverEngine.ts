@@ -3,6 +3,7 @@ import { withTenant } from "@/db";
 import {
   academicTerms,
   academicYears,
+  accountLedgerTransactions,
   alumni,
   auditLogs,
   boardProfiles,
@@ -28,6 +29,7 @@ import {
   studentBusPasses,
   studentClassHistory,
   students,
+  voucherLines,
   vouchers,
 } from "@/db/schema";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -120,68 +122,59 @@ export async function runRolloverReadyCheck(
   fromYearId: string,
 ) {
   return withTenant(schoolId, async (tx) => {
-    const [
-      unpaidInvoices,
-      openTerms,
-      unlockedExams,
-      activeBooks,
-      activeBus,
-      activeStudents,
-    ] = await Promise.all([
-      tx.query.feeInvoices.findMany({
-        where: and(
-          eq(feeInvoices.schoolId, schoolId),
-          eq(feeInvoices.academicYearId, fromYearId),
-          isNull(feeInvoices.deletedAt),
-          inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
-        ),
-        columns: { balanceAmount: true },
-      }),
-      tx.query.academicTerms.findMany({
-        where: and(
-          eq(academicTerms.schoolId, schoolId),
-          eq(academicTerms.academicYearId, fromYearId),
-        ),
-        columns: { id: true, endDate: true },
-      }),
-      tx.query.exams.findMany({
-        where: and(
-          eq(exams.schoolId, schoolId),
-          eq(exams.academicYearId, fromYearId),
-          eq(exams.isLocked, false),
-        ),
-        columns: { id: true, approvalStatus: true },
-      }),
-      tx.query.bookIssues.findMany({
-        where: and(
-          eq(bookIssues.schoolId, schoolId),
-          eq(bookIssues.status, "ISSUED"),
-        ),
-        columns: { id: true },
-      }),
-      tx.query.studentBusPasses.findMany({
-        where: and(
-          eq(studentBusPasses.schoolId, schoolId),
-          eq(studentBusPasses.isActive, true),
-        ),
-        columns: { id: true },
-      }),
-      tx.query.students.findMany({
-        where: and(
-          eq(students.schoolId, schoolId),
-          eq(students.academicYearId, fromYearId),
-          eq(students.isActive, true),
-          isNull(students.deletedAt),
-        ),
-        columns: {
-          id: true,
-          penNumber: true,
-          aadhaarNameMatch: true,
-          dateOfBirth: true,
-          apaarConsentStatus: true,
-        },
-      }),
-    ]);
+    const unpaidInvoices = await tx.query.feeInvoices.findMany({
+      where: and(
+        eq(feeInvoices.schoolId, schoolId),
+        eq(feeInvoices.academicYearId, fromYearId),
+        isNull(feeInvoices.deletedAt),
+        inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
+      ),
+      columns: { balanceAmount: true },
+    });
+    const openTerms = await tx.query.academicTerms.findMany({
+      where: and(
+        eq(academicTerms.schoolId, schoolId),
+        eq(academicTerms.academicYearId, fromYearId),
+      ),
+      columns: { id: true, endDate: true },
+    });
+    const unlockedExams = await tx.query.exams.findMany({
+      where: and(
+        eq(exams.schoolId, schoolId),
+        eq(exams.academicYearId, fromYearId),
+        eq(exams.isLocked, false),
+      ),
+      columns: { id: true, approvalStatus: true },
+    });
+    const activeBooks = await tx.query.bookIssues.findMany({
+      where: and(
+        eq(bookIssues.schoolId, schoolId),
+        eq(bookIssues.status, "ISSUED"),
+      ),
+      columns: { id: true },
+    });
+    const activeBus = await tx.query.studentBusPasses.findMany({
+      where: and(
+        eq(studentBusPasses.schoolId, schoolId),
+        eq(studentBusPasses.isActive, true),
+      ),
+      columns: { id: true },
+    });
+    const activeStudents = await tx.query.students.findMany({
+      where: and(
+        eq(students.schoolId, schoolId),
+        eq(students.academicYearId, fromYearId),
+        eq(students.isActive, true),
+        isNull(students.deletedAt),
+      ),
+      columns: {
+        id: true,
+        penNumber: true,
+        aadhaarNameMatch: true,
+        dateOfBirth: true,
+        apaarConsentStatus: true,
+      },
+    });
 
     let openDuesPaise = 0n;
     for (const inv of unpaidInvoices) {
@@ -320,30 +313,27 @@ async function cloneYearConfigStep(
   let clonedBoardsCount = 0;
 
   if (sourceClassIds.length > 0) {
-    const [sourceSections, sourceClassSubjects, sourceClassBoards] =
-      await Promise.all([
-        tx.query.sections.findMany({
-          where: and(
-            eq(sections.schoolId, schoolId),
-            inArray(sections.classId, sourceClassIds),
-            eq(sections.isActive, true),
-            isNull(sections.deletedAt),
-          ),
-        }),
-        tx.query.classSubjects.findMany({
-          where: and(
-            eq(classSubjects.schoolId, schoolId),
-            inArray(classSubjects.classId, sourceClassIds),
-          ),
-        }),
-        tx.query.classBoards.findMany({
-          where: and(
-            eq(classBoards.schoolId, schoolId),
-            inArray(classBoards.classId, sourceClassIds),
-            eq(classBoards.isActive, true),
-          ),
-        }),
-      ]);
+    const sourceSections = await tx.query.sections.findMany({
+      where: and(
+        eq(sections.schoolId, schoolId),
+        inArray(sections.classId, sourceClassIds),
+        eq(sections.isActive, true),
+        isNull(sections.deletedAt),
+      ),
+    });
+    const sourceClassSubjects = await tx.query.classSubjects.findMany({
+      where: and(
+        eq(classSubjects.schoolId, schoolId),
+        inArray(classSubjects.classId, sourceClassIds),
+      ),
+    });
+    const sourceClassBoards = await tx.query.classBoards.findMany({
+      where: and(
+        eq(classBoards.schoolId, schoolId),
+        inArray(classBoards.classId, sourceClassIds),
+        eq(classBoards.isActive, true),
+      ),
+    });
 
     for (const sec of sourceSections) {
       if (idMap.sections[sec.id]) continue;
@@ -766,33 +756,30 @@ export async function executeRolloverRun(
       .where(eq(rolloverRuns.id, run.id));
 
     // Step 2: PROMOTE + ALUMNI + Rollback Snapshot
-    const [activeStudents, existingDecisions, classRows, schoolRow] =
-      await Promise.all([
-        tx.query.students.findMany({
-          where: and(
-            eq(students.schoolId, schoolId),
-            eq(students.academicYearId, run.fromYearId),
-            eq(students.isActive, true),
-            isNull(students.deletedAt),
-          ),
-        }),
-        tx.query.rolloverStudentDecisions.findMany({
-          where: and(
-            eq(rolloverStudentDecisions.runId, run.id),
-            eq(rolloverStudentDecisions.schoolId, schoolId),
-          ),
-        }),
-        tx.query.classes.findMany({
-          where: and(
-            eq(classes.schoolId, schoolId),
-            eq(classes.academicYearId, run.fromYearId),
-          ),
-          orderBy: [asc(classes.sortOrder)],
-        }),
-        tx.query.schools.findFirst({
-          where: eq(schools.id, schoolId),
-        }),
-      ]);
+    const activeStudents = await tx.query.students.findMany({
+      where: and(
+        eq(students.schoolId, schoolId),
+        eq(students.academicYearId, run.fromYearId),
+        eq(students.isActive, true),
+        isNull(students.deletedAt),
+      ),
+    });
+    const existingDecisions = await tx.query.rolloverStudentDecisions.findMany({
+      where: and(
+        eq(rolloverStudentDecisions.runId, run.id),
+        eq(rolloverStudentDecisions.schoolId, schoolId),
+      ),
+    });
+    const classRows = await tx.query.classes.findMany({
+      where: and(
+        eq(classes.schoolId, schoolId),
+        eq(classes.academicYearId, run.fromYearId),
+      ),
+      orderBy: [asc(classes.sortOrder)],
+    });
+    const schoolRow = await tx.query.schools.findFirst({
+      where: eq(schools.id, schoolId),
+    });
 
     const decisionByStudent = new Map(
       existingDecisions.map((d) => [d.studentId, d]),
@@ -1175,43 +1162,114 @@ export async function rollbackRolloverRun(
     }
 
     // Fail-closed guard if live operations occurred in toYear
-    const [existingVouchers, existingPaymentsRows, existingAttendance] =
-      await Promise.all([
-        tx.query.vouchers.findFirst({
-          where: and(
-            eq(vouchers.schoolId, schoolId),
-            eq(vouchers.academicYearId, toYear.id),
-          ),
-          columns: { id: true },
-        }),
-        tx
-          .select({ id: feePayments.id })
-          .from(feePayments)
-          .innerJoin(feeInvoices, eq(feePayments.feeInvoiceId, feeInvoices.id))
-          .where(
-            and(
-              eq(feePayments.schoolId, schoolId),
-              eq(feeInvoices.academicYearId, toYear.id),
-            ),
-          )
-          .limit(1),
-        tx.query.studentAttendance.findFirst({
-          where: and(
-            eq(studentAttendance.schoolId, schoolId),
-            eq(studentAttendance.academicYearId, toYear.id),
-          ),
-          columns: { id: true },
-        }),
-      ]);
+    const existingPaymentsRows = await tx
+      .select({ id: feePayments.id })
+      .from(feePayments)
+      .innerJoin(feeInvoices, eq(feePayments.feeInvoiceId, feeInvoices.id))
+      .where(
+        and(
+          eq(feePayments.schoolId, schoolId),
+          eq(feeInvoices.academicYearId, toYear.id),
+        ),
+      )
+      .limit(1);
 
-    if (
-      existingVouchers ||
-      existingAttendance ||
-      existingPaymentsRows.length > 0
-    ) {
+    const existingAttendance = await tx.query.studentAttendance.findFirst({
+      where: and(
+        eq(studentAttendance.schoolId, schoolId),
+        eq(studentAttendance.academicYearId, toYear.id),
+      ),
+      columns: { id: true },
+    });
+
+    if (existingAttendance || existingPaymentsRows.length > 0) {
       throw new Error(
         "ROLLBACK_BLOCKED: Target academic year already has live financial vouchers, fee payments, or attendance records.",
       );
+    }
+
+    const toYearVouchers = await tx.query.vouchers.findMany({
+      where: and(
+        eq(vouchers.schoolId, schoolId),
+        eq(vouchers.academicYearId, toYear.id),
+      ),
+      columns: {
+        id: true,
+        voucherType: true,
+        sourceType: true,
+        sourceId: true,
+        status: true,
+        reversedVoucherId: true,
+      },
+    });
+
+    const rollbackVoucherIds: string[] = [];
+    if (toYearVouchers.length > 0) {
+      const toYearClaimRows = await tx
+        .select({ id: rteReimbursementClaims.id })
+        .from(rteReimbursementClaims)
+        .where(
+          and(
+            eq(rteReimbursementClaims.schoolId, schoolId),
+            eq(rteReimbursementClaims.academicYearId, toYear.id),
+          ),
+        );
+      const toYearClaimIds = new Set(toYearClaimRows.map((c) => c.id));
+
+      const toYearUnpaidInvoiceRows = await tx
+        .select({ id: feeInvoices.id, paidAmount: feeInvoices.paidAmount })
+        .from(feeInvoices)
+        .where(
+          and(
+            eq(feeInvoices.schoolId, schoolId),
+            eq(feeInvoices.academicYearId, toYear.id),
+          ),
+        );
+      const toYearUnpaidInvoiceIds = new Set(
+        toYearUnpaidInvoiceRows
+          .filter((inv) => toPaise(inv.paidAmount || "0") === 0n)
+          .map((inv) => inv.id),
+      );
+
+      const candidateIds = toYearVouchers.map((v) => v.id);
+      const reversingRefs = await tx
+        .select({ reversedVoucherId: vouchers.reversedVoucherId })
+        .from(vouchers)
+        .where(
+          and(
+            eq(vouchers.schoolId, schoolId),
+            inArray(vouchers.reversedVoucherId, candidateIds),
+          ),
+        );
+      const reversedTargetIds = new Set(
+        reversingRefs
+          .map((r) => r.reversedVoucherId)
+          .filter((id): id is string => Boolean(id)),
+      );
+
+      for (const v of toYearVouchers) {
+        const isRollbackEligibleRteAccrual =
+          v.sourceType === "RTE_REIMBURSEMENT" &&
+          v.voucherType === "JOURNAL" &&
+          Boolean(v.sourceId && toYearClaimIds.has(v.sourceId));
+        const isRollbackEligibleFeeAccrual =
+          (v.sourceType === "FEE_PAYMENT" || v.sourceType === "LATE_FEE_ACCRUAL") &&
+          (v.voucherType === "SALES" || v.voucherType === "DEBIT_NOTE") &&
+          Boolean(v.sourceId && toYearUnpaidInvoiceIds.has(v.sourceId));
+
+        const isCleanAutoAccrual =
+          v.status === "POSTED" &&
+          v.reversedVoucherId === null &&
+          !reversedTargetIds.has(v.id) &&
+          (isRollbackEligibleRteAccrual || isRollbackEligibleFeeAccrual);
+
+        if (!isCleanAutoAccrual) {
+          throw new Error(
+            "ROLLBACK_BLOCKED: Target academic year already has live financial vouchers, fee payments, or attendance records.",
+          );
+        }
+        rollbackVoucherIds.push(v.id);
+      }
     }
 
     const snapshots = await tx.query.rolloverStudentDecisions.findMany({
@@ -1289,6 +1347,35 @@ export async function rollbackRolloverRun(
           eq(feeCarryForwards.toAcademicYearId, toYear.id),
         ),
       );
+
+    if (rollbackVoucherIds.length > 0) {
+      await tx
+        .delete(accountLedgerTransactions)
+        .where(
+          and(
+            eq(accountLedgerTransactions.schoolId, schoolId),
+            inArray(accountLedgerTransactions.voucherId, rollbackVoucherIds),
+          ),
+        );
+
+      await tx
+        .delete(voucherLines)
+        .where(
+          and(
+            eq(voucherLines.schoolId, schoolId),
+            inArray(voucherLines.voucherId, rollbackVoucherIds),
+          ),
+        );
+
+      await tx
+        .delete(vouchers)
+        .where(
+          and(
+            eq(vouchers.schoolId, schoolId),
+            inArray(vouchers.id, rollbackVoucherIds),
+          ),
+        );
+    }
 
     await tx
       .delete(rteReimbursementClaims)

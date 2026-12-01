@@ -70,101 +70,86 @@ export default async function HRPage() {
   }
 
   const data = await withDataPhaseTiming("/hr", async () => {
-    // All queries inside withTenant so PostgreSQL RLS is satisfied
+    // All queries inside withTenant execute sequentially per pg.Client to satisfy PostgreSQL RLS & pg@9
     return withTenant(schoolId, async (tx) => {
-      const [
-        activeYear,
-        school,
-        allStaff,
-        allDepartments,
-        allDesignations,
-        allLeaveTypes,
-        allLeaveRequests,
-        allSalaryTemplates,
-        allPayrollRuns,
-        classTeacherRows,
-        subjectTeacherRows,
-        allSections,
-      ] = await Promise.all([
-        tx.query.academicYears.findFirst({
-          where: and(
-            eq(academicYears.isActive, true),
-            eq(academicYears.schoolId, schoolId),
-          ),
-        }),
-        tx.query.schools.findFirst({
-          where: eq(schools.id, schoolId),
-        }),
-        tx.query.staff.findMany({
-          where: eq(staff.schoolId, schoolId),
-          with: {
-            user: true,
-            department: true,
-            designation: true,
-          },
-          orderBy: (t, { desc }) => [desc(t.createdAt)],
-        }),
-        tx.query.departments.findMany({
-          where: eq(departments.schoolId, schoolId),
-          with: {
-            hod: true,
-            staff: true,
-            designations: true,
-          },
-          orderBy: (t, { asc }) => [asc(t.name)],
-        }),
-        tx.query.designations.findMany({
-          where: eq(designations.schoolId, schoolId),
-          with: {
-            department: true,
-            staff: true,
-          },
-          orderBy: (t, { asc }) => [asc(t.name)],
-        }),
-        tx.query.leaveTypes.findMany({
-          where: eq(leaveTypes.schoolId, schoolId),
-        }),
-        tx.query.leaveRequests.findMany({
-          where: eq(leaveRequests.schoolId, schoolId),
-          with: {
-            staff: true,
-            leaveType: true,
-          },
-          orderBy: (t, { desc }) => [desc(t.createdAt)],
-        }),
-        tx.query.salaryTemplates.findMany({
-          where: eq(salaryTemplates.schoolId, schoolId),
-          orderBy: (t, { desc }) => [desc(t.createdAt)],
-        }),
-        tx.query.payrollRuns.findMany({
-          where: eq(payrollRuns.schoolId, schoolId),
-          orderBy: (t, { desc }) => [desc(t.month)],
-        }),
-        // S16 canonical class teacher assignments
-        tx.query.classTeacherAssignments.findMany({
-          where: and(
-            eq(classTeacherAssignments.schoolId, schoolId),
-            eq(classTeacherAssignments.isActive, true),
-          ),
-          with: {
-            section: { with: { class: true } },
-          },
-        }),
-        // S16 section-subject allocations
-        tx.query.sectionSubjectTeachers.findMany({
-          where: and(
-            eq(sectionSubjectTeachers.schoolId, schoolId),
-            eq(sectionSubjectTeachers.isActive, true),
-          ),
-        }),
-        // All sections for allocation coverage calc
-        tx.query.sections.findMany({
-          where: and(
-            eq(sections.schoolId, schoolId),
-            eq(sections.isActive, true),
-          ),
-        }),
-      ]);
+      const activeYear = await tx.query.academicYears.findFirst({
+        where: and(
+          eq(academicYears.isActive, true),
+          eq(academicYears.schoolId, schoolId),
+        ),
+      });
+      const school = await tx.query.schools.findFirst({
+        where: eq(schools.id, schoolId),
+      });
+      const allStaff = await tx.query.staff.findMany({
+        where: eq(staff.schoolId, schoolId),
+        with: {
+          user: true,
+          department: true,
+          designation: true,
+        },
+        orderBy: (t, { desc }) => [desc(t.createdAt)],
+      });
+      const allDepartments = await tx.query.departments.findMany({
+        where: eq(departments.schoolId, schoolId),
+        with: {
+          hod: true,
+          staff: true,
+          designations: true,
+        },
+        orderBy: (t, { asc }) => [asc(t.name)],
+      });
+      const allDesignations = await tx.query.designations.findMany({
+        where: eq(designations.schoolId, schoolId),
+        with: {
+          department: true,
+          staff: true,
+        },
+        orderBy: (t, { asc }) => [asc(t.name)],
+      });
+      const allLeaveTypes = await tx.query.leaveTypes.findMany({
+        where: eq(leaveTypes.schoolId, schoolId),
+      });
+      const allLeaveRequests = await tx.query.leaveRequests.findMany({
+        where: eq(leaveRequests.schoolId, schoolId),
+        with: {
+          staff: true,
+          leaveType: true,
+        },
+        orderBy: (t, { desc }) => [desc(t.createdAt)],
+      });
+      const allSalaryTemplates = await tx.query.salaryTemplates.findMany({
+        where: eq(salaryTemplates.schoolId, schoolId),
+        orderBy: (t, { desc }) => [desc(t.createdAt)],
+      });
+      const allPayrollRuns = await tx.query.payrollRuns.findMany({
+        where: eq(payrollRuns.schoolId, schoolId),
+        orderBy: (t, { desc }) => [desc(t.month)],
+      });
+      // S16 canonical class teacher assignments
+      const classTeacherRows = await tx.query.classTeacherAssignments.findMany({
+        where: and(
+          eq(classTeacherAssignments.schoolId, schoolId),
+          eq(classTeacherAssignments.isActive, true),
+        ),
+        with: {
+          section: { with: { class: true } },
+        },
+      });
+      // S16 section-subject allocations
+      const subjectTeacherRows = await tx.query.sectionSubjectTeachers.findMany({
+        where: and(
+          eq(sectionSubjectTeachers.schoolId, schoolId),
+          eq(sectionSubjectTeachers.isActive, true),
+        ),
+      });
+      // All sections for allocation coverage calc
+      const allSections = await tx.query.sections.findMany({
+        where: and(
+          eq(sections.schoolId, schoolId),
+          eq(sections.isActive, true),
+        ),
+      });
 
       return {
         activeYear,

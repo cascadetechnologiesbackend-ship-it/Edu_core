@@ -55,33 +55,22 @@ export default async function SuperAdminDpdpPage() {
 
   try {
     await withPlatformContext(async (tx: any) => {
-      const [
-        schoolsRes,
-        [pCount],
-        [cCount],
-        [rCount],
-        [gCount],
-        [bCount],
-        pList,
-        aAudits,
-      ] = await Promise.all([
-        tx.query.schools.findMany({
-          orderBy: [desc(schools.createdAt)],
-        }),
-        tx.select({ count: count() }).from(consentPurposes),
-        tx.select({ count: count() }).from(consentRecords).where(and(eq(consentRecords.granted, true), isNull(consentRecords.withdrawnAt))),
-        tx.select({ count: count() }).from(rightsRequests).where(eq(rightsRequests.status, "SUBMITTED")),
-        tx.select({ count: count() }).from(dpdpGrievances).where(eq(dpdpGrievances.status, "SUBMITTED")),
-        tx.select({ count: count() }).from(dataBreachLog),
-        tx.query.consentPurposes.findMany({
-          limit: 20,
-        }),
-        tx.query.auditLogs.findMany({
-          where: inArray(auditLogs.action, ["CONSENT_GRANT", "CONSENT_WITHDRAW", "EXPORT", "DELETE"]),
-          orderBy: [desc(auditLogs.createdAt)],
-          limit: 15,
-        }),
-      ]);
+      const schoolsRes = await tx.query.schools.findMany({
+        orderBy: [desc(schools.createdAt)],
+      });
+      const [pCount] = await tx.select({ count: count() }).from(consentPurposes);
+      const [cCount] = await tx.select({ count: count() }).from(consentRecords).where(and(eq(consentRecords.granted, true), isNull(consentRecords.withdrawnAt)));
+      const [rCount] = await tx.select({ count: count() }).from(rightsRequests).where(eq(rightsRequests.status, "SUBMITTED"));
+      const [gCount] = await tx.select({ count: count() }).from(dpdpGrievances).where(eq(dpdpGrievances.status, "SUBMITTED"));
+      const [bCount] = await tx.select({ count: count() }).from(dataBreachLog);
+      const pList = await tx.query.consentPurposes.findMany({
+        limit: 20,
+      });
+      const aAudits = await tx.query.auditLogs.findMany({
+        where: inArray(auditLogs.action, ["CONSENT_GRANT", "CONSENT_WITHDRAW", "EXPORT", "DELETE"]),
+        orderBy: [desc(auditLogs.createdAt)],
+        limit: 15,
+      });
 
       allSchools = schoolsRes ?? [];
       if (pCount) purposesCount = pCount;

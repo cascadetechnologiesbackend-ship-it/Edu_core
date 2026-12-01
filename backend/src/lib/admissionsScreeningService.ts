@@ -75,34 +75,32 @@ export async function getIntakeGradeSectionsWithSeatCounts(
     }
 
     const classIds = gradeClasses.map((c) => c.id);
-    const [activeSections, activeStudents] = await Promise.all([
-      tx.query.sections.findMany({
-        where: and(
-          eq(sections.schoolId, schoolId),
-          inArray(sections.classId, classIds),
-          eq(sections.isActive, true),
-          isNull(sections.deletedAt),
-        ),
-        orderBy: [asc(sections.name)],
-        columns: {
-          id: true,
-          classId: true,
-          name: true,
-          capacity: true,
-          rteReservedSeats: true,
-        },
-      }),
-      tx.query.students.findMany({
-        where: and(
-          eq(students.schoolId, schoolId),
-          eq(students.academicYearId, resolvedYearId),
-          inArray(students.currentClassId, classIds),
-          eq(students.isActive, true),
-          isNull(students.deletedAt),
-        ),
-        columns: { id: true, currentSectionId: true, rteApplicant: true },
-      }),
-    ]);
+    const activeSections = await tx.query.sections.findMany({
+      where: and(
+        eq(sections.schoolId, schoolId),
+        inArray(sections.classId, classIds),
+        eq(sections.isActive, true),
+        isNull(sections.deletedAt),
+      ),
+      orderBy: [asc(sections.name)],
+      columns: {
+        id: true,
+        classId: true,
+        name: true,
+        capacity: true,
+        rteReservedSeats: true,
+      },
+    });
+    const activeStudents = await tx.query.students.findMany({
+      where: and(
+        eq(students.schoolId, schoolId),
+        eq(students.academicYearId, resolvedYearId),
+        inArray(students.currentClassId, classIds),
+        eq(students.isActive, true),
+        isNull(students.deletedAt),
+      ),
+      columns: { id: true, currentSectionId: true, rteApplicant: true },
+    });
 
     const countBySection = new Map<string, number>();
     const rteCountBySection = new Map<string, number>();

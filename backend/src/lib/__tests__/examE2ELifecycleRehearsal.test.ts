@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { eq, and } from "drizzle-orm";
+import { eq, and, ne } from "drizzle-orm";
 import {
   db,
   exams,
@@ -149,6 +149,28 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
           completedAt: new Date(),
         }).onConflictDoNothing();
       }
+
+      // Always restore deterministic current result snapshot state across repeated runs
+      await tx
+        .update(resultSnapshots)
+        .set({ isCurrent: false })
+        .where(
+          and(
+            eq(resultSnapshots.setupId, TEST_SETUP_ID),
+            eq(resultSnapshots.studentId, schoolA.studentId),
+            ne(resultSnapshots.version, 1),
+          ),
+        );
+      await tx
+        .update(resultSnapshots)
+        .set({ isCurrent: true, publishedAt: new Date() })
+        .where(
+          and(
+            eq(resultSnapshots.setupId, TEST_SETUP_ID),
+            eq(resultSnapshots.studentId, schoolA.studentId),
+            eq(resultSnapshots.version, 1),
+          ),
+        );
     });
   });
 
