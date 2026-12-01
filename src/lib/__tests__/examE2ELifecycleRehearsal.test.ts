@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { eq, and, ne } from "drizzle-orm";
 import {
   db,
+  examTypes,
   exams,
   examComponents,
   examSchedules,
@@ -20,6 +21,7 @@ import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 import { seedExamBoardDefaults } from "../examSeeding";
 
 const TEST_EXAM_ID = "eeeeeee1-1111-4eee-8eee-111111111111";
+const TEST_PRAC_EXAM_TYPE_ID = "eeeeeee0-0000-4eee-8eee-000000000000";
 const TEST_SETUP_ID = "eeeeeee4-4444-4eee-8eee-444444444444";
 
 describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite", () => {
@@ -50,9 +52,21 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
           isLocked: false,
         }).onConflictDoNothing();
 
+        await tx
+          .insert(examTypes)
+          .values({
+            id: TEST_PRAC_EXAM_TYPE_ID,
+            schoolId: schoolA.id,
+            name: "Practical / Internal (Rehearsal)",
+            code: "REHEARSAL_PRAC",
+            examType: "PRACTICAL",
+            isActive: true,
+          })
+          .onConflictDoNothing();
+
         await tx.insert(examComponents).values([
           { id: "eeeeeee2-2222-4eee-8eee-222222222222", schoolId: schoolA.id, examId: TEST_EXAM_ID, examTypeId: schoolA.examTypeId, displayName: "Theory", sortOrder: 1, weightPercent: "80.00", showOnReportCard: true },
-          { id: "eeeeeee3-3333-4eee-8eee-333333333333", schoolId: schoolA.id, examId: TEST_EXAM_ID, examTypeId: schoolA.examTypeId, displayName: "Practical / Internal", sortOrder: 2, weightPercent: "20.00", showOnReportCard: true },
+          { id: "eeeeeee3-3333-4eee-8eee-333333333333", schoolId: schoolA.id, examId: TEST_EXAM_ID, examTypeId: TEST_PRAC_EXAM_TYPE_ID, displayName: "Practical / Internal", sortOrder: 2, weightPercent: "20.00", showOnReportCard: true },
         ]).onConflictDoNothing();
 
         await tx.insert(examSchedules).values([
