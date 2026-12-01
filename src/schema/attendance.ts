@@ -90,6 +90,16 @@ export const studentAttendance = pgTable(
       t.schoolId,
       t.attendanceDate,
     ),
+    schoolSectionDateIdx: index("student_attendance_school_section_date_idx").on(
+      t.schoolId,
+      t.sectionId,
+      t.attendanceDate,
+    ),
+    schoolStudentDateIdx: index("student_attendance_school_student_date_idx").on(
+      t.schoolId,
+      t.studentId,
+      t.attendanceDate,
+    ),
     studentIdx: index("student_attendance_student_idx").on(t.studentId),
     examScheduleUniqueIdx: uniqueIndex(
       "student_attendance_exam_schedule_unique",

@@ -261,6 +261,10 @@ export const students = pgTable(
       t.schoolId,
       t.apaarId,
     ),
+    schoolCreatedIdx: index("students_school_created_idx").on(
+      t.schoolId,
+      t.createdAt,
+    ),
   }),
 );
 

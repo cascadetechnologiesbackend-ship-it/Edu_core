@@ -149,6 +149,44 @@ export function isNeonDatabaseUrl(connectionString: string): boolean {
   }
 }
 
+export function getDatabaseUsername(connectionString: string): string | null {
+  try {
+    const parsed = new URL(connectionString);
+    return parsed.username ? decodeURIComponent(parsed.username) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Detects whether the runtime database URL routes through PgBouncer
+ * transaction-mode pooling (Neon `-pooler` endpoints, `pgbouncer=true`,
+ * standard PgBouncer ports 6432/6543, or explicit `DATABASE_PGBOUNCER=true`).
+ */
+export function isTransactionPooledUrl(connectionString: string): boolean {
+  if (process.env["DATABASE_PGBOUNCER"] === "true") {
+    return true;
+  }
+  try {
+    const parsed = new URL(connectionString);
+    const host = parsed.hostname.toLowerCase();
+    const pgbouncerParam = parsed.searchParams.get("pgbouncer");
+    if (pgbouncerParam === "true" || pgbouncerParam === "1") {
+      return true;
+    }
+    if (host.includes("-pooler.") || host.startsWith("pooler.")) {
+      return true;
+    }
+    if (parsed.port === "6432" || parsed.port === "6543") {
+      return true;
+    }
+    return false;
+  } catch {
+    const lower = connectionString.toLowerCase();
+    return lower.includes("-pooler.") || lower.includes("pgbouncer=true");
+  }
+}
+
 /**
  * Builds `pg.PoolConfig` tailored cleanly for both local Postgres and Neon
  * serverless Lakebase Postgres (preserving `node-postgres` / Drizzle ORM).

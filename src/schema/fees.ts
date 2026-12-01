@@ -439,6 +439,9 @@ export const feePayments = pgTable(
       t.isCancelled,
       t.paymentDate,
     ),
+    schoolActiveDateIdx: index("fee_payments_school_active_date_idx")
+      .on(t.schoolId, t.paymentDate, t.id)
+      .where(sql`"is_cancelled" = false AND "status" <> 'REVERSED'`),
   }),
 );
 
