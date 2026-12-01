@@ -4,7 +4,11 @@ import { eq, sql } from "drizzle-orm";
 import type { TRPCContext } from "@/server/trpc";
 import { withAuthContext, withTenant } from "./tenant";
 
-const { db } = dbModule;
+// Resolve `db` lazily so test suites mocking `@/db` without a `db` export
+// do not throw on module import when `auditLogger` functions are unused.
+function getDb() {
+  return dbModule.db;
+}
 
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 const UUID_REGEX =
@@ -46,7 +50,7 @@ async function insertPlatformAuditRow(params: {
   ipAddress: string;
 }) {
   try {
-    await db.insert(platformAuditLogs).values({
+    await getDb().insert(platformAuditLogs).values({
       superAdminId: params.superAdminId,
       superAdminEmail: params.superAdminEmail,
       action: params.action,
@@ -69,7 +73,7 @@ async function insertPlatformAuditRow(params: {
         ...(params.beforeSnapshot != null ? { beforeSnapshot: params.beforeSnapshot } : {}),
         ...(params.afterSnapshot != null ? { afterSnapshot: params.afterSnapshot } : {}),
       };
-      await db.execute(sql`
+      await getDb().execute(sql`
         INSERT INTO platform_audit_logs (super_admin_id, action, target_school_id, metadata, ip_address)
         VALUES (
           ${params.superAdminId}::uuid,
@@ -235,10 +239,10 @@ export async function insertTenantAuditLogSafely(params: {
         );
       } else if (
         allowSyntheticTestTenant &&
-        typeof (db as any)?.transaction !== "function" &&
-        typeof (db as any)?.insert === "function"
+        typeof (getDb() as any)?.transaction !== "function" &&
+        typeof (getDb() as any)?.insert === "function"
       ) {
-        await db.insert(auditLogs).values(values);
+        await getDb().insert(auditLogs).values(values);
       } else {
         await withTenant(
           tenantSchoolId,
@@ -343,7 +347,7 @@ export async function logAuditEvent(
     (ctx?.req?.headers ? ctx.req.headers["user-agent"] : null) ||
     "system/server-action";
 
-  const activeTx = ctx?.tx || (ctx?.db && ctx.db !== db ? ctx.db : null);
+  const activeTx = ctx?.tx || (ctx?.db && ctx.db !== getDb() ? ctx.db : null);
 
   await insertTenantAuditLogSafely({
     tx: activeTx,
@@ -376,7 +380,7 @@ export async function logFeeAuditEvent(
   },
 ) {
   try {
-    const client = txOrDb || db;
+    const client = txOrDb || getDb();
     await client.insert(feeAuditLogs).values({
       schoolId: params.schoolId,
       action: params.action,
