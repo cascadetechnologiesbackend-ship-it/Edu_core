@@ -6,14 +6,38 @@ import {
   withAuthContext,
   withPlatformContext,
 } from "../../../../database/src/tenant";
+import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 
 const DEMO_CBSE_SCHOOL_ID = "24c12901-7efb-4fe8-bbf7-40ef5fbc0d89";
 const DEMO_ICSE_SCHOOL_ID = "99c06c71-528f-4faa-a288-311c40c5621d";
+
+let tenantOneId = DEMO_CBSE_SCHOOL_ID;
+let tenantTwoId = DEMO_ICSE_SCHOOL_ID;
 
 describe("PgBouncer Transaction-Mode Role & Tenant RLS Verification", () => {
   beforeAll(async () => {
     // Warm pool and confirm DB is reachable
     await db.execute(sql`SELECT 1`);
+
+    const countForTenant = async (schoolId: string) =>
+      withTenant(schoolId, async (tx) => {
+        const res = await tx.execute(
+          sql`SELECT count(*)::int AS cnt FROM students WHERE school_id = ${schoolId}::uuid`,
+        );
+        return Number((res.rows[0] as any)?.cnt ?? 0);
+      }).catch(() => 0);
+
+    const [cbseCount, icseCount] = await Promise.all([
+      countForTenant(DEMO_CBSE_SCHOOL_ID),
+      countForTenant(DEMO_ICSE_SCHOOL_ID),
+    ]);
+
+    if (cbseCount === 0 || icseCount === 0) {
+      // Fresh CI databases run backend tests before db:seed-demo; reuse deterministic isolation tenants.
+      await seedIsolationSchools();
+      tenantOneId = ISOLATION_IDS.schoolA.id;
+      tenantTwoId = ISOLATION_IDS.schoolB.id;
+    }
   });
 
   afterAll(async () => {
@@ -24,7 +48,7 @@ describe("PgBouncer Transaction-Mode Role & Tenant RLS Verification", () => {
     // Simulate a PgBouncer transaction pool backend reset between transactions
     await db.execute(sql`RESET ROLE`).catch(() => {});
 
-    const innerState = await withTenant(DEMO_CBSE_SCHOOL_ID, async (tx) => {
+    const innerState = await withTenant(tenantOneId, async (tx) => {
       const roleRes = await tx.execute(sql`
         SELECT
           current_user AS active_user,
@@ -36,10 +60,10 @@ describe("PgBouncer Transaction-Mode Role & Tenant RLS Verification", () => {
         WHERE r.rolname = current_user
       `);
       const visibleOwn = await tx.execute(
-        sql`SELECT count(*)::int AS cnt FROM students WHERE school_id = ${DEMO_CBSE_SCHOOL_ID}::uuid`,
+        sql`SELECT count(*)::int AS cnt FROM students WHERE school_id = ${tenantOneId}::uuid`,
       );
       const visibleForeign = await tx.execute(
-        sql`SELECT count(*)::int AS cnt FROM students WHERE school_id = ${DEMO_ICSE_SCHOOL_ID}::uuid`,
+        sql`SELECT count(*)::int AS cnt FROM students WHERE school_id = ${tenantTwoId}::uuid`,
       );
       return {
         meta: roleRes.rows[0] as Record<string, unknown>,
@@ -50,7 +74,7 @@ describe("PgBouncer Transaction-Mode Role & Tenant RLS Verification", () => {
 
     expect(innerState.meta.active_user).toBe("schoolmitra_app");
     expect(innerState.meta.local_role).toBe("schoolmitra_app");
-    expect(innerState.meta.school_ctx).toBe(DEMO_CBSE_SCHOOL_ID);
+    expect(innerState.meta.school_ctx).toBe(tenantOneId);
     expect(innerState.meta.is_super).toBe(false);
     expect(innerState.meta.bypass_rls).toBe(false);
     expect(innerState.ownCount).toBeGreaterThan(0);
@@ -58,11 +82,11 @@ describe("PgBouncer Transaction-Mode Role & Tenant RLS Verification", () => {
   });
 
   it("does not leak tenant school_id or role across sequential pooled transactions", async () => {
-    await withTenant(DEMO_CBSE_SCHOOL_ID, async (tx) => {
+    await withTenant(tenantOneId, async (tx) => {
       const res = await tx.execute(
         sql`SELECT current_setting('app.current_school_id', true) AS ctx`,
       );
-      expect((res.rows[0] as any)?.ctx).toBe(DEMO_CBSE_SCHOOL_ID);
+      expect((res.rows[0] as any)?.ctx).toBe(tenantOneId);
     });
 
     const postTx = await db.execute(
@@ -70,21 +94,21 @@ describe("PgBouncer Transaction-Mode Role & Tenant RLS Verification", () => {
     );
     expect((postTx.rows[0] as any)?.ctx || "").toBe("");
 
-    const secondTenant = await withTenant(DEMO_ICSE_SCHOOL_ID, async (tx) => {
-      const cbseSeen = await tx.execute(
-        sql`SELECT count(*)::int AS cnt FROM students WHERE school_id = ${DEMO_CBSE_SCHOOL_ID}::uuid`,
+    const secondTenant = await withTenant(tenantTwoId, async (tx) => {
+      const firstSeen = await tx.execute(
+        sql`SELECT count(*)::int AS cnt FROM students WHERE school_id = ${tenantOneId}::uuid`,
       );
-      const icseSeen = await tx.execute(
-        sql`SELECT count(*)::int AS cnt FROM students WHERE school_id = ${DEMO_ICSE_SCHOOL_ID}::uuid`,
+      const secondSeen = await tx.execute(
+        sql`SELECT count(*)::int AS cnt FROM students WHERE school_id = ${tenantTwoId}::uuid`,
       );
       return {
-        cbse: Number((cbseSeen.rows[0] as any)?.cnt ?? 0),
-        icse: Number((icseSeen.rows[0] as any)?.cnt ?? 0),
+        first: Number((firstSeen.rows[0] as any)?.cnt ?? 0),
+        second: Number((secondSeen.rows[0] as any)?.cnt ?? 0),
       };
     });
 
-    expect(secondTenant.cbse).toBe(0);
-    expect(secondTenant.icse).toBeGreaterThan(0);
+    expect(secondTenant.first).toBe(0);
+    expect(secondTenant.second).toBeGreaterThan(0);
   });
 
   it("assumes schoolmitra_app inside withAuthContext and withPlatformContext while preserving fail-closed RLS", async () => {

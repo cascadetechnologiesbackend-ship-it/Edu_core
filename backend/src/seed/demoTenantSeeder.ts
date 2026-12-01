@@ -208,6 +208,7 @@ export async function cleanDemoTenant(schoolId?: string): Promise<void> {
       designations,
       departments,
       userRoles,
+      roles,
       persons,
       users,
       academicYears,
@@ -349,6 +350,7 @@ export async function seedDemoTenant(): Promise<DemoSeederResult> {
         const [newRole] = await tenantDb
           .insert(roles)
           .values({
+            schoolId,
             name: r.name as any,
             displayName: r.displayName,
             isSystemRole: true,
