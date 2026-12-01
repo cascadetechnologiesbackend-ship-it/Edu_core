@@ -144,7 +144,10 @@ describe("Phase T4: Attendance Workbench & AC-T3..AC-T5 Verification", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByTestId("save-attendance-btn")).toBeDefined();
+        expect(screen.getByTestId("student-row-student-1")).toBeDefined();
+        expect(
+          (screen.getByTestId("save-attendance-btn") as HTMLButtonElement).disabled
+        ).toBe(false);
       });
 
       // Tap Save
