@@ -110,4 +110,22 @@ describe("S2 Finance Cache Engine & Isolation Tests (PF-R41, PF-R45, PF-R47, PF-
     const s0BalanceRead = await getCachedFinanceData(schoolId, "pos_invoice_pad_balance", "inv-live-1");
     expect(s0BalanceRead).toBeNull();
   });
+
+  it("caps finance L1 memory TTL at 60s even when Redis L2 TTL is 3600s (R3)", async () => {
+    vi.useFakeTimers();
+    try {
+      const schoolId = "tenant-l1-ttl-cap";
+      await setCachedFinanceData(schoolId, "hub_master_config", { years: [] }, {
+        ttlSeconds: 3600,
+      });
+
+      vi.advanceTimersByTime(59_000);
+      expect(await getCachedFinanceData(schoolId, "hub_master_config")).toEqual({ years: [] });
+
+      vi.advanceTimersByTime(2_000);
+      expect(await getCachedFinanceData(schoolId, "hub_master_config")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -260,4 +260,42 @@ describe("Phase P4: Unified Pub/Sub L1 Invalidation, Single-Flight Coalescing & 
     await invalidateCache(safeKey);
     expect(await getCached(safeKey)).toBeNull();
   });
+
+  it("flushes all L1 caches across dashboard, finance, and tenant keys when Redis disconnects and reconnects (R3)", async () => {
+    await setCachedDashboardSummary("school-a", { totalStudents: 111 });
+    await setCachedFinanceData("school-a", "hub_kpis", { collected: 99000 }, {
+      tags: ["shared-tag", "school:school-a"],
+    });
+    const tenantKey = buildTenantCacheKey("school-a", "settings", "reconnect-test");
+    await setCached(tenantKey, { ready: true }, 120);
+
+    // Clear Redis backing so values only exist in process-local L1
+    mockRedis.store.clear();
+    expect(await getCachedDashboardSummary("school-a")).toEqual({ totalStudents: 111 });
+    expect(await getCachedFinanceData("school-a", "hub_kpis")).toEqual({ collected: 99000 });
+    expect(await getCached(tenantKey)).toEqual({ ready: true });
+
+    // Simulate Redis Pub/Sub connection drop followed by automatic reconnect & re-subscribe
+    mockRedis.sub.emit("error", new Error("ECONNRESET"));
+    mockRedis.sub.emit("ready");
+
+    expect(await getCachedDashboardSummary("school-a")).toBeNull();
+    expect(await getCachedFinanceData("school-a", "hub_kpis")).toBeNull();
+    expect(await getCached(tenantKey)).toBeNull();
+  });
+
+  it("prevents cross-tenant finance tag eviction even if two tenants share an identical bare tag name (R3)", async () => {
+    await setCachedFinanceData("school-a", "hub_kpis", { val: "A" }, {
+      tags: ["bare-shared-tag"],
+    });
+    await setCachedFinanceData("school-b", "hub_kpis", { val: "B" }, {
+      tags: ["bare-shared-tag"],
+    });
+    mockRedis.store.clear();
+
+    await invalidateFinanceTags("school-a", ["bare-shared-tag"]);
+
+    expect(await getCachedFinanceData("school-a", "hub_kpis")).toBeNull();
+    expect(await getCachedFinanceData("school-b", "hub_kpis")).toEqual({ val: "B" });
+  });
 });

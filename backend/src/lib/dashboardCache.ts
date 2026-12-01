@@ -30,6 +30,10 @@ registerCacheInvalidationListener("dashboard", (event) => {
   }
 });
 
+registerCacheInvalidationListener("all_flush", () => {
+  memoryL1Cache.clear();
+});
+
 function trimDashboardMemoryCache(): void {
   if (memoryL1Cache.size < MAX_MEMORY_ENTRIES) return;
   const now = Date.now();

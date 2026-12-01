@@ -14,6 +14,10 @@ registerCacheInvalidationListener("tenant_key", (event) => {
   }
 });
 
+registerCacheInvalidationListener("all_flush", () => {
+  memoryCache.clear();
+});
+
 function assertTenantScopedKey(key: string): string {
   if (!key || !/^t:[^:\s]+:/.test(key)) {
     throw new Error(

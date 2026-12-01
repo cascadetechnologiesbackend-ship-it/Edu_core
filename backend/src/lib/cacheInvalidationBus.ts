@@ -6,7 +6,8 @@ export type CacheInvalidationEvent =
   | { kind: "dashboard"; schoolId: string }
   | { kind: "finance"; schoolId: string; tags: string[] }
   | { kind: "school"; schoolId: string | "*" }
-  | { kind: "tenant_key"; key: string };
+  | { kind: "tenant_key"; key: string }
+  | { kind: "all_flush"; reason: "redis_reconnect" | "manual" };
 
 type InvalidationListener = (event: CacheInvalidationEvent) => void;
 
@@ -14,6 +15,7 @@ const listeners = new Map<CacheInvalidationEvent["kind"], Set<InvalidationListen
 let sharedSubscriber: ReturnType<typeof redis.duplicate> | null = null;
 let subscriberConnecting = false;
 let subscriberSubscribed = false;
+let wasSubscriberDisconnected = false;
 
 export function registerCacheInvalidationListener(
   kind: CacheInvalidationEvent["kind"],
@@ -55,15 +57,35 @@ export function ensureCacheInvalidationSubscriber(): void {
 
     sub.on("error", (err) => {
       recordRedisFailure(err);
+      wasSubscriberDisconnected = true;
+      subscriberConnecting = false;
+      subscriberSubscribed = false;
+    });
+
+    sub.on("close", () => {
+      wasSubscriberDisconnected = true;
       subscriberConnecting = false;
       subscriberSubscribed = false;
     });
 
     sub.on("end", () => {
+      wasSubscriberDisconnected = true;
       subscriberConnecting = false;
       subscriberSubscribed = false;
       if (sharedSubscriber === sub) {
         sharedSubscriber = null;
+      }
+    });
+
+    sub.on("ready", () => {
+      if (wasSubscriberDisconnected && !subscriberSubscribed) {
+        sub.subscribe(CACHE_INVALIDATE_CHANNEL, (err) => {
+          if (!err) {
+            subscriberSubscribed = true;
+            wasSubscriberDisconnected = false;
+            dispatchInvalidationEvent({ kind: "all_flush", reason: "redis_reconnect" });
+          }
+        });
       }
     });
 
@@ -83,6 +105,7 @@ export function ensureCacheInvalidationSubscriber(): void {
       subscriberConnecting = false;
       if (err) {
         recordRedisFailure(err);
+        wasSubscriberDisconnected = true;
         subscriberSubscribed = false;
         try {
           sub.disconnect();
@@ -91,10 +114,15 @@ export function ensureCacheInvalidationSubscriber(): void {
         return;
       }
       subscriberSubscribed = true;
+      if (wasSubscriberDisconnected) {
+        wasSubscriberDisconnected = false;
+        dispatchInvalidationEvent({ kind: "all_flush", reason: "redis_reconnect" });
+      }
     });
   } catch (err) {
     subscriberConnecting = false;
     subscriberSubscribed = false;
+    wasSubscriberDisconnected = true;
     recordRedisFailure(err);
   }
 }
@@ -130,4 +158,5 @@ export function _resetCacheInvalidationBusForTests(): void {
   sharedSubscriber = null;
   subscriberConnecting = false;
   subscriberSubscribed = false;
+  wasSubscriberDisconnected = false;
 }
