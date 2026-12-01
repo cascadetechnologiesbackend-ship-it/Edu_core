@@ -96,6 +96,20 @@ describe("Offline Examination: End-to-End Lifecycle Rehearsal Integration Suite"
           { schoolId: schoolA.id, examId: TEST_EXAM_ID, classId: schoolA.classId, subjectId: R_SUBJ_ENG_ID, status: "LOCKED", lockedById: schoolA.adminUserId, lockedAt: new Date() },
         ]).onConflictDoNothing();
 
+        await tx
+          .insert(reportCardSetups)
+          .values({
+            id: TEST_SETUP_ID,
+            schoolId: schoolA.id,
+            academicYearId: schoolA.academicYearId,
+            name: "Term 1 Report Card Setup",
+            examWeightages: [{ examId: TEST_EXAM_ID, weightPercent: 100 }],
+            layout: {},
+            isActive: true,
+            createdById: schoolA.adminUserId,
+          })
+          .onConflictDoNothing();
+
         const snapshotPayload = {
           student: { id: schoolA.studentId, name: "Aarav Sharma", admissionNumber: "ADM-A1", rollNumber: 1, class: "Class 10", section: "A" },
           scholastic: [
