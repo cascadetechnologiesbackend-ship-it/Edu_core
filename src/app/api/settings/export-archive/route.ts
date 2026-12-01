@@ -11,6 +11,7 @@ export async function GET() {
     const access = assertRouteAccess(ctx.role, "/settings/data-export", {
       id: ctx.userId,
       email: ctx.email,
+      schoolId: ctx.schoolId ?? undefined,
     });
     if (!access.allowed) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });

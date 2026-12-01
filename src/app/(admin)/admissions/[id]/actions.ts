@@ -224,7 +224,8 @@ export async function verifyAdmissionDocument(documentId: string) {
         ),
       );
 
-    await db.insert(auditLogs).values({
+    const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+    await insertTenantAuditLogSafely({
       schoolId: school.id,
       userId: ctx.userId,
       userEmail: ctx.email,
@@ -294,7 +295,8 @@ export async function rejectAdmissionDocument(
         ),
       );
 
-    await db.insert(auditLogs).values({
+    const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+    await insertTenantAuditLogSafely({
       schoolId: school.id,
       userId: ctx.userId,
       userEmail: ctx.email,

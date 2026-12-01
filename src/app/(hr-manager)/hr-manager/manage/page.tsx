@@ -4,6 +4,13 @@ import { assertRouteAccess } from "@/lib/routeGuards";
 
 export default async function HrManagerManagePage() {
   const session = await auth();
-  assertRouteAccess("/hr-manager/manage", (session?.user as any)?.role);
+  const access = assertRouteAccess((session?.user as any)?.role, "/hr-manager/manage", {
+    id: session?.user?.id,
+    email: session?.user?.email ?? undefined,
+    schoolId: (session?.user as any)?.schoolId ?? undefined,
+  });
+  if (!access.allowed) {
+    redirect(access.redirectUrl || "/login");
+  }
   redirect("/hr");
 }

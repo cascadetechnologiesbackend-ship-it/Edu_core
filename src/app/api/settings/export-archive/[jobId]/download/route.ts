@@ -28,6 +28,7 @@ async function authorizeDownloadRequest(jobId: string) {
   const access = assertRouteAccess(ctx.role, "/settings/data-export", {
     id: ctx.userId,
     email: ctx.email,
+    schoolId: ctx.schoolId ?? undefined,
   });
   if (!access.allowed) {
     throw new Error("Forbidden: Access denied to archive download.");

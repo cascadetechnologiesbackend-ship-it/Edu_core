@@ -130,10 +130,11 @@ export default async function ParentReportCardsPage({
     >;
   }> = [];
 
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
   for (const st of myStudents) {
     const reqCtx = getClientRequestContext();
-    // DPDP AUDIT LOGGING
-    await db.insert(auditLogs).values({
+    // DPDP AUDIT LOGGING (RLS-safe via withTenant)
+    await insertTenantAuditLogSafely({
       schoolId: st.schoolId,
       userId,
       userEmail: session.user.email || "unknown@portal",

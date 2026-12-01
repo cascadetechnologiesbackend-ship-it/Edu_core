@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { exams, markEntries, students, subjects, auditLogs } from "@/db/schema";
+import { exams, markEntries, students, subjects } from "@/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { assertTeacherTeaches } from "@/lib/examPermissions";
@@ -25,6 +25,21 @@ export async function GET(
 
     const role = session.user.role;
     if (!STAFF_ROLES.includes(role as any)) {
+      const { persistSecurityAuditEvent } = await import("@/lib/auditLogger");
+      await persistSecurityAuditEvent({
+        event: "UNAUTHORIZED_API_ACCESS",
+        action: "READ",
+        tableName: "api",
+        recordId: `/api/staff/exam-results/${params.examId}`,
+        purposeId: "rbac_security_enforcement",
+        userId: session.user.id,
+        userEmail: session.user.email,
+        userRole: role,
+        schoolId: (session.user as any).schoolId,
+        ipAddress: clientIp,
+        userAgent: clientUa,
+        metadata: { reason: "ROLE_DENIED", examId: params.examId },
+      });
       return NextResponse.json(
         { error: "Forbidden: role lacks staff examination access" },
         { status: 403 },
@@ -65,23 +80,23 @@ export async function GET(
             where: eq(exams.id, params.examId),
           });
           if (foreignExam && foreignExam.schoolId !== userSchoolId) {
-            await db.insert(auditLogs).values({
-              userId: session.user.id,
-              userEmail: session.user.email || "staff@schoolmitra.internal",
-              userRole: role,
-              schoolId: userSchoolId,
+            const { persistSecurityAuditEvent } = await import("@/lib/auditLogger");
+            await persistSecurityAuditEvent({
+              event: "CROSS_TENANT_EXAM_RESULTS_ACCESS_ATTEMPT",
               action: "READ",
               tableName: "exams",
               recordId: params.examId,
               purposeId: "cross_tenant_violation",
+              userId: session.user.id,
+              userEmail: session.user.email || "staff@schoolmitra.internal",
+              userRole: role,
+              schoolId: userSchoolId,
               ipAddress: clientIp,
               userAgent: clientUa,
               metadata: {
-                event: "CROSS_TENANT_EXAM_RESULTS_ACCESS_ATTEMPT",
                 attemptedExamId: params.examId,
                 attemptedSchoolId: foreignExam.schoolId,
                 actorSchoolId: userSchoolId,
-                timestamp: new Date().toISOString(),
               },
             });
           }
@@ -107,28 +122,26 @@ export async function GET(
       });
 
       if (!isAssigned) {
-        // Persist audit record of out-of-scope access attempt
-        try {
-          await db.insert(auditLogs).values({
-            userId: session.user.id,
-            userEmail: session.user.email || "teacher@schoolmitra.internal",
-            userRole: "TEACHER",
-            schoolId: effectiveSchoolId,
-            action: "READ",
-            tableName: "mark_entries",
-            recordId: params.examId,
-            purposeId: "rbac_security_enforcement",
-            ipAddress: clientIp,
-            userAgent: clientUa,
-            metadata: {
-              event: "TEACHER_UNASSIGNED_EXAM_QUERY",
-              examId: params.examId,
-              classId: classId ?? null,
-              subjectId: subjectId ?? null,
-              timestamp: new Date().toISOString(),
-            },
-          });
-        } catch {}
+        // Persist audit record of out-of-scope access attempt inside withTenant
+        const { persistSecurityAuditEvent } = await import("@/lib/auditLogger");
+        await persistSecurityAuditEvent({
+          event: "TEACHER_UNASSIGNED_EXAM_QUERY",
+          action: "READ",
+          tableName: "mark_entries",
+          recordId: params.examId,
+          purposeId: "rbac_security_enforcement",
+          userId: session.user.id,
+          userEmail: session.user.email || "teacher@schoolmitra.internal",
+          userRole: "TEACHER",
+          schoolId: effectiveSchoolId,
+          ipAddress: clientIp,
+          userAgent: clientUa,
+          metadata: {
+            examId: params.examId,
+            classId: classId ?? null,
+            subjectId: subjectId ?? null,
+          },
+        });
 
         return NextResponse.json(
           { error: "Forbidden: teacher is not assigned to this class/subject in this school" },

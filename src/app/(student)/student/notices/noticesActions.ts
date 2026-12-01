@@ -245,9 +245,10 @@ export async function acknowledgeStudentNoticeAction(
         })
         .returning();
 
-      // Audit log write with real request context
+      // Audit log write with real request context (RLS-safe via withTenant)
       const reqCtx = getClientRequestContext();
-      await db.insert(auditLogs).values({
+      const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+      await insertTenantAuditLogSafely({
         schoolId: scope.schoolId,
         userId: studentUserId,
         userEmail: session.user.email || `student-${scope.studentId}@schoolmitra.internal`,
