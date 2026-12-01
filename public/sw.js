@@ -1,7 +1,11 @@
 // SchoolMitra Production Service Worker (PWA Spec 3.2 - Privacy Hardened)
-const CACHE_VERSION = "schoolmitra-v3";
+const CACHE_VERSION = "schoolmitra-v4";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const EXAMS_CACHE = `${CACHE_VERSION}-exams`;
+
+// Session-scoped isolation state (guards EXAMS_CACHE against account switches & late in-flight responses)
+let activeSessionScope = null;
+let sessionEpoch = 0;
 
 const isDevHost =
   self.location.hostname === "localhost" ||
@@ -26,12 +30,35 @@ const SW_BASE_PATH = self.location.pathname
   .replace(/\/sw\.js$/, "")
   .replace(/\/+$/, "");
 
+const SCOPE_META_URL = `${self.location.origin}${SW_BASE_PATH}/__sw_session_scope__`;
+
 function stripBasePath(pathname) {
   if (!SW_BASE_PATH) return pathname;
   if (pathname === SW_BASE_PATH) return "/";
   return pathname.startsWith(`${SW_BASE_PATH}/`)
     ? pathname.slice(SW_BASE_PATH.length)
     : pathname;
+}
+
+async function purgeExamsCacheIfScopeMismatch(nextScope) {
+  try {
+    const cacheNames = await caches.keys();
+    if (!cacheNames.includes(EXAMS_CACHE)) return;
+    if (!nextScope) {
+      await caches.delete(EXAMS_CACHE);
+      return;
+    }
+    const cache = await caches.open(EXAMS_CACHE);
+    const meta = await cache.match(SCOPE_META_URL);
+    const cachedScope = meta
+      ? await (typeof meta.clone === "function" ? meta.clone() : meta).text()
+      : null;
+    if (cachedScope !== nextScope) {
+      await caches.delete(EXAMS_CACHE);
+    }
+  } catch {
+    await caches.delete(EXAMS_CACHE).catch(() => {});
+  }
 }
 
 // Strictly restricted precache assets: NO authenticated pages or student data
@@ -78,14 +105,28 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Clear all runtime and authenticated caches on sign-out or handle skip-waiting
+// Clear all runtime and authenticated caches on sign-out, track session transitions, or handle skip-waiting
 self.addEventListener("message", (event) => {
   if (event.data?.type === "CLEAR_AUTH_CACHE") {
+    sessionEpoch += 1;
+    activeSessionScope = null;
     event.waitUntil(
       caches
         .keys()
         .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
     );
+  } else if (event.data?.type === "SET_SESSION_SCOPE") {
+    const nextScope =
+      typeof event.data.scopeKey === "string" && event.data.scopeKey.trim().length > 0
+        ? event.data.scopeKey.trim()
+        : null;
+    if (nextScope !== activeSessionScope) {
+      sessionEpoch += 1;
+      activeSessionScope = nextScope;
+      event.waitUntil(purgeExamsCacheIfScopeMismatch(nextScope));
+    } else if (!nextScope) {
+      event.waitUntil(purgeExamsCacheIfScopeMismatch(null));
+    }
   } else if (event.data?.type === "SKIP_WAITING") {
     self.skipWaiting();
   }
@@ -116,30 +157,73 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2a. Offline examination datesheets and released admit card PDFs (UX-P03): Network-first with cache fallback
+  // 2a. Offline examination datesheets and released admit card PDFs (UX-P03): Network-first with session-scoped cache fallback
   if (
     appPath.startsWith("/api/admit-cards/") ||
     appPath.startsWith("/api/exams/datesheet") ||
     appPath.startsWith("/api/report-cards/") ||
     url.pathname.startsWith("/api/report-cards/")
   ) {
+    const requestEpoch = sessionEpoch;
+    const requestScope = activeSessionScope;
+
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          const contentType = response.headers.get("content-type") || "";
+          const contentType = response.headers?.get?.("content-type") || "";
+          const noSwCache = response.headers?.get?.("x-no-sw-cache") === "1";
+          const isSameActiveSession =
+            requestScope !== null &&
+            activeSessionScope === requestScope &&
+            sessionEpoch === requestEpoch;
+
           if (
+            isSameActiveSession &&
             response.ok &&
             response.status === 200 &&
             !response.redirected &&
+            !noSwCache &&
             !contentType.includes("text/html")
           ) {
             const clone = response.clone();
-            caches.open(EXAMS_CACHE).then((cache) => cache.put(event.request, clone));
+            const writePromise = caches.open(EXAMS_CACHE).then(async (cache) => {
+              // Re-validate session epoch/scope asynchronously right before committing to CacheStorage
+              if (activeSessionScope !== requestScope || sessionEpoch !== requestEpoch) {
+                return;
+              }
+              await cache.put(SCOPE_META_URL, new Response(requestScope));
+              await cache.put(event.request, clone);
+            });
+            if (typeof event.waitUntil === "function") {
+              event.waitUntil(writePromise);
+            }
           }
           return response;
         })
         .catch(() => {
-          return caches.match(event.request).then((cached) => {
+          if (
+            !requestScope ||
+            activeSessionScope !== requestScope ||
+            sessionEpoch !== requestEpoch
+          ) {
+            return new Response(
+              JSON.stringify({ error: "Offline: Examination resource requires an active session." }),
+              { status: 503, headers: { "Content-Type": "application/json" } }
+            );
+          }
+
+          return caches.open(EXAMS_CACHE).then(async (cache) => {
+            const meta = await cache.match(SCOPE_META_URL);
+            const cachedScope = meta
+              ? await (typeof meta.clone === "function" ? meta.clone() : meta).text()
+              : null;
+            if (cachedScope !== requestScope || activeSessionScope !== requestScope) {
+              return new Response(
+                JSON.stringify({ error: "Offline: Examination cache invalidated by session switch." }),
+                { status: 503, headers: { "Content-Type": "application/json" } }
+              );
+            }
+            const cached = await cache.match(event.request);
             return (
               cached ||
               new Response(
@@ -169,7 +253,10 @@ self.addEventListener("fetch", (event) => {
               const contentType = response.headers.get("content-type") || "";
               if (!contentType.includes("text/html")) {
                 const clone = response.clone();
-                caches.open(STATIC_CACHE).then((cache) => cache.put(event.request, clone));
+                const staticWritePromise = caches.open(STATIC_CACHE).then((cache) => cache.put(event.request, clone));
+                if (typeof event.waitUntil === "function") {
+                  event.waitUntil(staticWritePromise);
+                }
               }
             }
             return response;

@@ -82,6 +82,7 @@ function createSwHarness(scriptUrl: string) {
     mode?: string;
   }): Promise<{ intercepted: boolean; response?: Response }> {
     let waitPromise: Promise<Response> | null = null;
+    const backgroundWaiters: Promise<unknown>[] = [];
     const ev = {
       request: {
         url: request.url,
@@ -91,12 +92,19 @@ function createSwHarness(scriptUrl: string) {
       respondWith(p: Promise<Response>) {
         waitPromise = p;
       },
+      waitUntil(p: Promise<unknown>) {
+        backgroundWaiters.push(p);
+      },
     };
     for (const handler of listeners.fetch ?? []) {
       handler(ev);
     }
     if (!waitPromise) return { intercepted: false };
-    return { intercepted: true, response: await waitPromise };
+    const response = await waitPromise;
+    if (backgroundWaiters.length > 0) {
+      await Promise.all(backgroundWaiters);
+    }
+    return { intercepted: true, response };
   }
 
   async function dispatchActivate() {
@@ -137,19 +145,19 @@ function createSwHarness(scriptUrl: string) {
 describe("Phase P5: Service Worker & Static Cache Hygiene", () => {
   it("strips SW_BASE_PATH (/educore), deletes outdated caches on activate, and wipes all on CLEAR_AUTH_CACHE", async () => {
     const sw = createSwHarness("https://school.example.com/educore/sw.js");
-    await sw.cacheMap.set("schoolmitra-v2-static", new Map([["old", new Response("stale")]]));
-    await sw.cacheMap.set("schoolmitra-v3-static", new Map());
+    await sw.cacheMap.set("schoolmitra-v3-static", new Map([["old", new Response("stale")]]));
+    await sw.cacheMap.set("schoolmitra-v4-static", new Map());
 
     await sw.dispatchActivate();
-    expect(sw.cacheMap.has("schoolmitra-v2-static")).toBe(false);
-    expect(sw.cacheMap.has("schoolmitra-v3-static")).toBe(true);
+    expect(sw.cacheMap.has("schoolmitra-v3-static")).toBe(false);
+    expect(sw.cacheMap.has("schoolmitra-v4-static")).toBe(true);
 
     // Sub-path immutable static chunk hits STATIC_CACHE
     const staticRes = await sw.dispatchFetch({
       url: "https://school.example.com/educore/_next/static/chunks/app.js",
     });
     expect(staticRes.intercepted).toBe(true);
-    expect(sw.cacheMap.get("schoolmitra-v3-static")?.has("https://school.example.com/educore/_next/static/chunks/app.js")).toBe(true);
+    expect(sw.cacheMap.get("schoolmitra-v4-static")?.has("https://school.example.com/educore/_next/static/chunks/app.js")).toBe(true);
 
     // Logout CLEAR_AUTH_CACHE purges everything
     await sw.dispatchMessage({ type: "CLEAR_AUTH_CACHE" });
@@ -195,7 +203,7 @@ describe("Phase P5: Service Worker & Static Cache Hygiene", () => {
     // Offline fallback resolves stripped `/educore/offline` asset when network rejects
     const staticBucket = await (async () => {
       const m = new Map<string, Response>();
-      sw.cacheMap.set("schoolmitra-v3-static", m);
+      sw.cacheMap.set("schoolmitra-v4-static", m);
       m.set("/educore/offline", new Response("<html>Offline Fallback</html>", { status: 200 }));
       return m;
     })();
@@ -208,8 +216,23 @@ describe("Phase P5: Service Worker & Static Cache Hygiene", () => {
     expect(await offlineNav.response?.text()).toContain("Offline Fallback");
   });
 
-  it("refuses to poison EXAMS_CACHE with HTML login redirects while caching valid admit/report cards", async () => {
+  it("requires valid active session scope, blocks redirected HTML, and supports offline admit/report cards", async () => {
     const sw = createSwHarness("https://school.example.com/sw.js");
+
+    // 1. Without active session scope, refuse writing to EXAMS_CACHE
+    sw.fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "rc-anon" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    await sw.dispatchFetch({
+      url: "https://school.example.com/api/report-cards/rc-anon",
+    });
+    expect(sw.cacheMap.get("schoolmitra-v4-exams")?.size ?? 0).toBe(0);
+
+    // 2. Establish authenticated scope
+    await sw.dispatchMessage({ type: "SET_SESSION_SCOPE", scopeKey: "stu-1:school-a:STUDENT" });
 
     // Simulate 307 redirect to /login returning HTML with response.ok = true
     const redirectedHtml = new Response("<html>Login</html>", {
@@ -222,9 +245,9 @@ describe("Phase P5: Service Worker & Static Cache Hygiene", () => {
     await sw.dispatchFetch({
       url: "https://school.example.com/api/report-cards/rc-1",
     });
-    expect(sw.cacheMap.get("schoolmitra-v3-exams")?.size ?? 0).toBe(0);
+    expect(sw.cacheMap.get("schoolmitra-v4-exams")?.size ?? 0).toBe(0);
 
-    // Valid non-redirected JSON/PDF report card response gets cached in EXAMS_CACHE
+    // 3. Valid non-redirected admit/report card response gets cached in EXAMS_CACHE and serves offline for same user
     sw.fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ id: "rc-1", score: "A+" }), {
         status: 200,
@@ -236,9 +259,78 @@ describe("Phase P5: Service Worker & Static Cache Hygiene", () => {
     });
     expect(
       sw.cacheMap
-        .get("schoolmitra-v3-exams")
+        .get("schoolmitra-v4-exams")
         ?.has("https://school.example.com/api/report-cards/rc-1"),
     ).toBe(true);
+
+    sw.fetchMock.mockRejectedValueOnce(new Error("offline"));
+    const offlineReport = await sw.dispatchFetch({
+      url: "https://school.example.com/api/report-cards/rc-1",
+    });
+    expect(offlineReport.response?.status).toBe(200);
+    expect(await offlineReport.response?.json()).toEqual({ id: "rc-1", score: "A+" });
+  });
+
+  it("blocks late in-flight responses after session switch and purges EXAMS_CACHE across accounts (R4)", async () => {
+    const sw = createSwHarness("https://school.example.com/sw.js");
+    await sw.dispatchMessage({ type: "SET_SESSION_SCOPE", scopeKey: "stu-a:school-a:STUDENT" });
+
+    // Start slow in-flight admit-card request for Student A
+    let resolveLateResponse!: (res: Response) => void;
+    sw.fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveLateResponse = resolve;
+        }),
+    );
+
+    const pendingFetchPromise = sw.dispatchFetch({
+      url: "https://school.example.com/api/admit-cards/stu-a/exam-1/pdf",
+    });
+
+    // Account switches directly from Student A -> Student B while A's request is still in flight
+    await sw.dispatchMessage({ type: "SET_SESSION_SCOPE", scopeKey: "stu-b:school-a:STUDENT" });
+
+    // Late response for Student A finally completes
+    resolveLateResponse(
+      new Response("PDF-STUDENT-A-SECRET", {
+        status: 200,
+        headers: { "content-type": "application/pdf" },
+      }),
+    );
+    await pendingFetchPromise;
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Must NOT have repopulated EXAMS_CACHE for Student B
+    expect(
+      sw.cacheMap
+        .get("schoolmitra-v4-exams")
+        ?.has("https://school.example.com/api/admit-cards/stu-a/exam-1/pdf") ?? false,
+    ).toBe(false);
+
+    // Offline access as Student B must fail closed (503) rather than exposing Student A's admit card
+    sw.fetchMock.mockRejectedValueOnce(new Error("offline"));
+    const probeB = await sw.dispatchFetch({
+      url: "https://school.example.com/api/admit-cards/stu-a/exam-1/pdf",
+    });
+    expect(probeB.response?.status).toBe(503);
+
+    // Seed an exam doc under Student B, then logout (CLEAR_AUTH_CACHE) -> offline probe rejects 503
+    sw.fetchMock.mockResolvedValueOnce(
+      new Response("PDF-STUDENT-B", { status: 200, headers: { "content-type": "application/pdf" } }),
+    );
+    await sw.dispatchFetch({
+      url: "https://school.example.com/api/admit-cards/stu-b/exam-1/pdf",
+    });
+    expect(sw.cacheMap.get("schoolmitra-v4-exams")?.size).toBeGreaterThan(0);
+
+    await sw.dispatchMessage({ type: "CLEAR_AUTH_CACHE" });
+    expect(sw.cacheMap.get("schoolmitra-v4-exams")).toBeUndefined();
+    sw.fetchMock.mockRejectedValueOnce(new Error("offline"));
+    const probeAnon = await sw.dispatchFetch({
+      url: "https://school.example.com/api/admit-cards/stu-b/exam-1/pdf",
+    });
+    expect(probeAnon.response?.status).toBe(503);
   });
 
   it("configures immutable static headers and no-store API/SW headers in next.config.mjs", async () => {

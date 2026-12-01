@@ -5,6 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 import {
   clearClientRuntimeCaches,
   registerQueryClient,
+  syncServiceWorkerSessionScope,
 } from "@/lib/clientCacheLifecycle";
 import { getScopeIdentityKey, queryKeys } from "@/lib/queryKeys";
 import { modulePrepCoordinator, resetModulePrepCache } from "@/lib/modulePrepEngine";
@@ -194,5 +195,28 @@ describe("Phase P3: Tenant-Scoped Query Keys & Logout/Impersonation Cache Isolat
     );
     expect(bannerSrc).toContain("/api/super-admin/impersonation/exit");
     expect(bannerSrc).toContain("clearClientRuntimeCaches");
+  });
+
+  it("purges SW caches on any authenticated identity transition, impersonation start, and syncs session scope (R4)", async () => {
+    await syncServiceWorkerSessionScope("user-a:school-1:STUDENT");
+    expect(postMessageMock).toHaveBeenCalledWith({
+      type: "SET_SESSION_SCOPE",
+      scopeKey: "user-a:school-1:STUDENT",
+    });
+
+    const providersSrc = readFileSync(
+      path.resolve(__dirname, "../../components/providers/Providers.tsx"),
+      "utf8",
+    );
+    expect(providersSrc).toContain("purgeServiceWorker: true");
+    expect(providersSrc).toContain("clearOfflineQueues: true");
+    expect(providersSrc).toContain("syncServiceWorkerSessionScope");
+
+    const schoolMgmtSrc = readFileSync(
+      path.resolve(__dirname, "../../app/(super-admin)/super-admin/schools/SchoolManagementClient.tsx"),
+      "utf8",
+    );
+    expect(schoolMgmtSrc).toContain("startImpersonationAction");
+    expect(schoolMgmtSrc).toContain("purgeServiceWorker: true");
   });
 });
