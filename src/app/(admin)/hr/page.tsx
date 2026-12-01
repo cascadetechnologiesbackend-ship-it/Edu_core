@@ -41,7 +41,7 @@ function maskEmail(raw: string | null | undefined): string {
 export default async function HRPage() {
   let ctx;
   try {
-    ctx = await requireAuth(["SCHOOL_ADMIN", "PRINCIPAL", "HR_MANAGER", "SUPER_ADMIN"]);
+    ctx = await requireAuth();
   } catch {
     redirect("/login");
   }
