@@ -21,12 +21,11 @@ All P0–P6 Global Performance Engine work, Post-P6 R0–R5 remediations, and Fi
 - **Rollover financial history preserved non-destructively (`AG-04`)** using explicit run ownership (`idMapJson.rolloverVouchers`), unposted in-place `CANCELLED` voiding, and `POSTED` `ADJUSTMENT` reversal vouchers via `cancelPostedVoucherInTx` alongside fail-closed `ROLLBACK_BLOCKED` guards.
 - **Full automated Vitest suites, TypeScript check (`7/7`), Next.js ESLint (`0` errors), isolated production bundle build & `PF-R02` budgets, live PostgreSQL `indisvalid = true` index checks, and multi-viewport Playwright CWV checks pass on `555c96b`.**
 
-Production promotion is **conditional** upon closing five environment/CI items documented in [RELEASE_BLOCKERS.md](file:///v:/Cascade/2026/Edu_core/docs/engineering/RELEASE_BLOCKERS.md):
-1. Dependency audit failure on `devDependency` `cross-spawn@7.0.6` (`GHSA-ghv9-86vm-4v8m`, exit `1`).
-2. Live authenticated cluster Redis/Valkey multi-worker verification (local Redis `6379` returned `NOAUTH`).
-3. Live external PgBouncer (`:6432` / `-pooler`) transaction-mode soak test and horizontal worker scaling beyond single-node `pg-pool` `300`-VU ceiling.
-4. Production HTTPS S3/R2 storage configuration (`MINIO_ENDPOINT=http://localhost:9000` intentionally fail-closed `/super-admin/profile` in local `NODE_ENV=production`).
-5. CI seeded Chromium Playwright E2E gate execution against CI fixtures.
+Production promotion is **conditional** upon closing four staging/CI environment items documented in [RELEASE_BLOCKERS.md](file:///v:/Cascade/2026/Edu_core/docs/engineering/RELEASE_BLOCKERS.md) (`RB-01` `cross-spawn` advisory has been resolved via `pnpm.overrides` `^7.1.0` -> `7.1.2`):
+1. Live authenticated cluster Redis/Valkey multi-worker verification (local Redis `6379` returned `NOAUTH`).
+2. Live external PgBouncer (`:6432` / `-pooler`) transaction-mode soak test and horizontal worker scaling beyond single-node `pg-pool` `300`-VU ceiling.
+3. Production HTTPS S3/R2 storage configuration (`MINIO_ENDPOINT=http://localhost:9000` intentionally fail-closed `/super-admin/profile` in local `NODE_ENV=production`).
+4. CI seeded Chromium Playwright E2E gate execution against CI fixtures.
 
 ---
 
@@ -82,7 +81,7 @@ Production promotion is **conditional** upon closing five environment/CI items d
 | `pnpm run audit:d1-honesty` | Phase D1 telemetry & scorecard honesty (8 checks) | **PASS** | `0` |
 | `pnpm run audit:tx-concurrency` | AST scan of 1,443 TS/TSX files vs frozen baseline | **PASS** (`156` legacy sites / `0` regressions) | `0` |
 | `node scripts/audit-rls-coverage.mjs` | 224 DB tables / 202 tenant tables | **PASS** (`202/202` RLS + FORCE RLS, `0` gaps) | `0` |
-| `node scripts/audit-dependencies.mjs` | `pnpm audit --json` + `.audit-exceptions.json` | **FAIL** (`1` unapproved critical `cross-spawn` `GHSA-ghv9-86vm-4v8m` in `devDependencies`) | `1` |
+| `node scripts/audit-dependencies.mjs` | `pnpm audit --json` + `.audit-exceptions.json` (`cross-spawn@7.1.2` override) | **PASS** (`71` high/critical matched valid exceptions, `0` unapproved) | `0` |
 | `pnpm --filter @schoolmitra/frontend test` | Full Frontend Vitest suite | **PASS** (`156/156` files, `1,362/1,362` tests) | `0` |
 | `pnpm --filter @schoolmitra/backend test` | Full Backend Vitest suite (parallel) | **PASS** (`148/148` files, `950/950` tests) | `0` |
 | `pnpm --filter @schoolmitra/backend exec vitest run --no-file-parallelism` | Full Backend Vitest suite (serial) | **PASS** (`148/148` files, `950/950` tests) | `0` |

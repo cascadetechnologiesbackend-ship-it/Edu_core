@@ -84,8 +84,7 @@
 
 ## 5. Dependency Vulnerability Audit (`REL-AUDIT-007`)
 
-- `node scripts/audit-dependencies.mjs` on `555c96b`:
-  - Total advisories: `178` | High/Critical: `72`
-  - **Exit Code: `1`** — **1 unapproved critical advisory**: `cross-spawn` (`GHSA-ghv9-86vm-4v8m`, Windows batch-file command injection, upgrade `>= 7.1.0`).
-  - `pnpm why -r cross-spawn` confirms `cross-spawn@7.0.6` is present strictly inside tooling `devDependencies` (`vitest` -> `execa`, `eslint@8.57.1`, `eslint-config-next`, `eslint-plugin-schoolmitra`) and is NOT shipped inside Next.js runtime server/client dependencies.
-  - Tracked as Release Blocker `RB-01` in [RELEASE_BLOCKERS.md](file:///v:/Cascade/2026/Edu_core/docs/engineering/RELEASE_BLOCKERS.md) rather than adding an unauthorized exception or unapproved package upgrade.
+- Resolved `cross-spawn@7.0.6` (`GHSA-ghv9-86vm-4v8m`) by adding `"pnpm": { "overrides": { "cross-spawn": "^7.1.0" } }` in root `package.json` (`cross-spawn@7.1.2`, Node 20 compatible, `pnpm install --frozen-lockfile` verified).
+- `node scripts/audit-dependencies.mjs` post-override:
+  - Total advisories: `177` | High/Critical: `71`
+  - **Exit Code: `0` (`PASSED`)** — all `71` high/critical advisories match valid, unexpired, non-wildcard exceptions in `.audit-exceptions.json` (`0` unapproved).
