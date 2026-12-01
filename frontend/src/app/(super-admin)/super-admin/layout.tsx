@@ -1,14 +1,12 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import { auth } from "@/lib/auth";
+import { getCachedSession, validateImpersonationTokenForUser } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { PlatformSidebar } from "@/components/platform/PlatformSidebar";
 import { PlatformHeader } from "@/components/platform/PlatformHeader";
 import { ImpersonationBanner } from "@/components/platform/ImpersonationBanner";
 import { cookies } from "next/headers";
-
-import { verifyImpersonationToken } from "@/lib/impersonation";
 
 export const metadata: Metadata = {
   title: {
@@ -25,7 +23,7 @@ export default async function SuperAdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await auth();
+  const session = await getCachedSession();
 
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -45,10 +43,14 @@ export default async function SuperAdminLayout({
     redirect(targetDash);
   }
 
-  // Check if impersonation session cookie exists (cryptographically verified)
+  // Check if a valid impersonation session cookie exists belonging to this Super Admin
   const cookieStore = cookies();
   const impersonationCookie = cookieStore.get("sm_impersonation");
-  const impersonationData = verifyImpersonationToken(impersonationCookie?.value);
+  const impCheck = await validateImpersonationTokenForUser(impersonationCookie?.value, {
+    id: session.user.id,
+    role: session.user.role,
+  });
+  const impersonationData = impCheck.status === "active" ? impCheck.state : null;
 
   const userEmail = session.user.email ?? "operator@schoolmitra.in";
   const userName = session.user.name ?? "Platform Super Admin";

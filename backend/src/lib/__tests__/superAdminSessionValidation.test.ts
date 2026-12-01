@@ -1,13 +1,73 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// Mock next-auth
+const cookieMap = new Map<string, string>();
+
+vi.mock("next/headers", () => ({
+  cookies: () => ({
+    get: (name: string) => {
+      const value = cookieMap.get(name);
+      return value !== undefined ? { name, value } : undefined;
+    },
+  }),
+}));
+
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
 
-// Mock tenant contexts to provide controlled tx clients
+let dbState: {
+  superAdminRows: Array<{ isActive: boolean }>;
+  userRows: Array<{ isActive: boolean }>;
+  userRoleRows: Array<{ id: string }>;
+  schoolRows: Array<{
+    id: string;
+    name: string;
+    isActive: boolean;
+    status: string;
+    deletedAt: Date | null;
+  }>;
+  throwOnSelect?: boolean;
+};
+
+const queriedTables: string[] = [];
+
+function getTableName(tbl: any): string {
+  const sym = Object.getOwnPropertySymbols(tbl || {}).find((s) => String(s).includes("OriginalName") || String(s).includes("Name"));
+  if (sym && typeof tbl[sym] === "string") return tbl[sym];
+  return tbl?.[Symbol.for("drizzle:Name")] || tbl?._.name || "unknown";
+}
+
 const mockTx = {
-  select: vi.fn(),
+  select: vi.fn(() => {
+    if (dbState.throwOnSelect) {
+      throw new Error("DB Connection Pool Timeout");
+    }
+    return {
+      from: (table: any) => {
+        const tableName = getTableName(table);
+        queriedTables.push(tableName);
+
+        const resolveRows = () => {
+          if (tableName === "super_admin_users") return dbState.superAdminRows;
+          if (tableName === "users") return dbState.userRows;
+          if (tableName === "user_roles") return dbState.userRoleRows;
+          if (tableName === "schools") return dbState.schoolRows;
+          return [];
+        };
+
+        return {
+          where: () => ({
+            limit: async () => resolveRows(),
+          }),
+          innerJoin: () => ({
+            where: () => ({
+              limit: async () => resolveRows(),
+            }),
+          }),
+        };
+      },
+    };
+  }),
 };
 
 vi.mock("../tenant", () => ({
@@ -17,16 +77,37 @@ vi.mock("../tenant", () => ({
 }));
 
 import { auth } from "@/lib/auth";
+import { signImpersonationToken } from "../impersonation";
 import { getCachedSession, requireAuth } from "../serverAuth";
 
-describe("Super Admin Session Validation & Revocation (EDU-P2-002)", () => {
+describe("Super Admin Session Validation, Revocation & Impersonation Boundary (R0)", () => {
   const validAdminId = "a1111111-1111-4111-8111-111111111111";
+  const otherAdminId = "b2222222-2222-4222-8222-222222222222";
+  const schoolAId = "c1111111-1111-4111-8111-111111111111";
+  const teacherId = "d3333333-3333-4333-8333-333333333333";
 
   beforeEach(() => {
     vi.clearAllMocks();
+    cookieMap.clear();
+    queriedTables.length = 0;
+    dbState = {
+      superAdminRows: [],
+      userRows: [],
+      userRoleRows: [],
+      schoolRows: [
+        {
+          id: schoolAId,
+          name: "School A",
+          isActive: true,
+          status: "ACTIVE",
+          deletedAt: null,
+        },
+      ],
+      throwOnSelect: false,
+    };
   });
 
-  it("authenticates active SUPER_ADMIN user with valid platform role", async () => {
+  it("authenticates active SUPER_ADMIN strictly through super_admin_users", async () => {
     (auth as any).mockResolvedValue({
       user: {
         id: validAdminId,
@@ -34,26 +115,39 @@ describe("Super Admin Session Validation & Revocation (EDU-P2-002)", () => {
         email: "superadmin@schoolmitra.com",
       },
     });
-
-    mockTx.select.mockImplementation(() => ({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([{ isActive: true }]),
-        }),
-        innerJoin: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ id: "role-1" }]),
-          }),
-        }),
-      }),
-    }));
+    dbState.superAdminRows = [{ isActive: true }];
 
     const session = await getCachedSession();
     expect(session).not.toBeNull();
     expect(session?.user?.role).toBe("SUPER_ADMIN");
+    expect(queriedTables).toEqual(["super_admin_users"]);
+
+    const ctx = await requireAuth(["SUPER_ADMIN"]);
+    expect(ctx.userId).toBe(validAdminId);
+    expect(ctx.role).toBe("SUPER_ADMIN");
+    expect(ctx.schoolId).toBeNull();
   });
 
-  it("fails closed when SUPER_ADMIN account is deactivated (isActive = false)", async () => {
+  it("never falls back to users when super_admin_users record is missing", async () => {
+    (auth as any).mockResolvedValue({
+      user: {
+        id: validAdminId,
+        role: "SUPER_ADMIN",
+        email: "superadmin@schoolmitra.com",
+      },
+    });
+    // Missing from super_admin_users even though users/user_roles contain active data
+    dbState.superAdminRows = [];
+    dbState.userRows = [{ isActive: true }];
+    dbState.userRoleRows = [{ id: "role-1" }];
+
+    const session = await getCachedSession();
+    expect(session).toBeNull();
+    expect(queriedTables).toEqual(["super_admin_users"]);
+    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow("UNAUTHORIZED");
+  });
+
+  it("fails closed immediately when super_admin_users.isActive is false", async () => {
     (auth as any).mockResolvedValue({
       user: {
         id: validAdminId,
@@ -61,45 +155,36 @@ describe("Super Admin Session Validation & Revocation (EDU-P2-002)", () => {
         email: "deactivated@schoolmitra.com",
       },
     });
-
-    mockTx.select.mockImplementation(() => ({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([{ isActive: false }]),
-        }),
-      }),
-    }));
+    dbState.superAdminRows = [{ isActive: false }];
 
     const session = await getCachedSession();
-    // Must return null, invalidating the session immediately
     expect(session).toBeNull();
+    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow("UNAUTHORIZED");
   });
 
-  it("fails closed when SUPER_ADMIN role has been revoked in database", async () => {
+  it("preserves school-user authentication path through users and user_roles", async () => {
     (auth as any).mockResolvedValue({
       user: {
-        id: validAdminId,
-        role: "SUPER_ADMIN",
-        email: "revoked@schoolmitra.com",
+        id: teacherId,
+        schoolId: schoolAId,
+        role: "TEACHER",
+        email: "teacher@school.edu",
       },
     });
-
-    mockTx.select.mockImplementation(() => ({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([{ isActive: true }]),
-        }),
-        innerJoin: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([]), // No matching role
-          }),
-        }),
-      }),
-    }));
+    dbState.userRows = [{ isActive: true }];
+    dbState.userRoleRows = [{ id: "ur-1" }];
 
     const session = await getCachedSession();
-    // Must return null because role was revoked
-    expect(session).toBeNull();
+    expect(session).not.toBeNull();
+    expect(queriedTables).toEqual(["users", "user_roles"]);
+
+    const ctx = await requireAuth(["TEACHER"]);
+    expect(ctx.role).toBe("TEACHER");
+    expect(ctx.schoolId).toBe(schoolAId);
+
+    // Revoked school user fails closed
+    dbState.userRows = [{ isActive: false }];
+    await expect(getCachedSession()).resolves.toBeNull();
   });
 
   it("fails closed when database connection or query throws", async () => {
@@ -110,33 +195,124 @@ describe("Super Admin Session Validation & Revocation (EDU-P2-002)", () => {
         email: "err@schoolmitra.com",
       },
     });
-
-    mockTx.select.mockImplementation(() => {
-      throw new Error("DB Connection Pool Timeout");
-    });
+    dbState.throwOnSelect = true;
 
     const session = await getCachedSession();
     expect(session).toBeNull();
   });
 
-  it("requireAuth throws UNAUTHORIZED when session validation returns null", async () => {
+  it("scopes active impersonation to SCHOOL_ADMIN on target school and blocks platform SUPER_ADMIN mutations", async () => {
     (auth as any).mockResolvedValue({
       user: {
         id: validAdminId,
         role: "SUPER_ADMIN",
-        email: "deactivated@schoolmitra.com",
+        email: "superadmin@schoolmitra.com",
       },
     });
+    dbState.superAdminRows = [{ isActive: true }];
 
-    // Account is deactivated in DB
-    mockTx.select.mockImplementation(() => ({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([{ isActive: false }]),
-        }),
-      }),
-    }));
+    const token = signImpersonationToken({
+      superAdminId: validAdminId,
+      superAdminEmail: "superadmin@schoolmitra.com",
+      schoolId: schoolAId,
+      schoolName: "School A",
+      role: "SCHOOL_ADMIN",
+    });
+    cookieMap.set("sm_impersonation", token);
 
-    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow("UNAUTHORIZED");
+    const tenantCtx = await requireAuth(["SCHOOL_ADMIN"]);
+    expect(tenantCtx.role).toBe("SCHOOL_ADMIN");
+    expect(tenantCtx.schoolId).toBe(schoolAId);
+    expect(tenantCtx.isImpersonating).toBe(true);
+    expect(tenantCtx.impersonatedBySuperAdminId).toBe(validAdminId);
+
+    // Dual-allowed route grants effective SCHOOL_ADMIN context
+    const dualCtx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"]);
+    expect(dualCtx.role).toBe("SCHOOL_ADMIN");
+    expect(dualCtx.schoolId).toBe(schoolAId);
+
+    // Platform-only mutation must be FORBIDDEN during active impersonation
+    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow(/FORBIDDEN/);
+  });
+
+  it("rejects forged, expired, mismatched, and suspended-school impersonation cookies", async () => {
+    (auth as any).mockResolvedValue({
+      user: {
+        id: validAdminId,
+        role: "SUPER_ADMIN",
+        email: "superadmin@schoolmitra.com",
+      },
+    });
+    dbState.superAdminRows = [{ isActive: true }];
+
+    // 1. Forged cookie
+    cookieMap.set("sm_impersonation", "forgedPayload.forgedSig");
+    await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+
+    // 2. Expired cookie
+    const expiredToken = signImpersonationToken(
+      {
+        superAdminId: validAdminId,
+        superAdminEmail: "superadmin@schoolmitra.com",
+        schoolId: schoolAId,
+        schoolName: "School A",
+        role: "SCHOOL_ADMIN",
+      },
+      -5,
+    );
+    cookieMap.set("sm_impersonation", expiredToken);
+    await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+
+    // 3. Mismatched superAdminId cookie
+    const foreignToken = signImpersonationToken({
+      superAdminId: otherAdminId,
+      superAdminEmail: "other@schoolmitra.com",
+      schoolId: schoolAId,
+      schoolName: "School A",
+      role: "SCHOOL_ADMIN",
+    });
+    cookieMap.set("sm_impersonation", foreignToken);
+    await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+
+    // 4. Suspended target school rejects impersonation
+    const validToken = signImpersonationToken({
+      superAdminId: validAdminId,
+      superAdminEmail: "superadmin@schoolmitra.com",
+      schoolId: schoolAId,
+      schoolName: "School A",
+      role: "SCHOOL_ADMIN",
+    });
+    cookieMap.set("sm_impersonation", validToken);
+    dbState.schoolRows = [
+      { id: schoolAId, name: "School A", isActive: true, status: "SUSPENDED", deletedAt: null },
+    ];
+    await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+  });
+
+  it("rejects non-SUPER_ADMIN users carrying an sm_impersonation cookie", async () => {
+    (auth as any).mockResolvedValue({
+      user: {
+        id: teacherId,
+        schoolId: schoolAId,
+        role: "TEACHER",
+        email: "teacher@school.edu",
+      },
+    });
+    dbState.userRows = [{ isActive: true }];
+    dbState.userRoleRows = [{ id: "ur-1" }];
+
+    const token = signImpersonationToken({
+      superAdminId: teacherId,
+      superAdminEmail: "teacher@school.edu",
+      schoolId: schoolAId,
+      schoolName: "School A",
+      role: "SCHOOL_ADMIN",
+    });
+    cookieMap.set("sm_impersonation", token);
+
+    await expect(requireAuth(["TEACHER"])).rejects.toThrow(/UNAUTHORIZED/);
+    await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
   });
 });

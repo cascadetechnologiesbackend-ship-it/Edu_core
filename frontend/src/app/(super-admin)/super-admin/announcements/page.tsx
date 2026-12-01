@@ -1,9 +1,9 @@
 import { db } from "@/db";
-import { platformAnnouncements, schools, platformAnnouncementReads, superAdminUsers } from "@/db/schema";
+import { platformAnnouncements, schools, platformAnnouncementReads } from "@/db/schema";
 import { count, eq, desc } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { Bell, Send, ShieldAlert, CheckCircle2, Clock, Trash2, Megaphone } from "lucide-react";
-import { auth } from "@/lib/auth";
+import { requireAuth } from "@/lib/serverAuth";
 
 export const metadata = {
   title: "Broadcast Center | Super Admin",
@@ -12,10 +12,7 @@ export const metadata = {
 
 async function broadcastAnnouncementAction(formData: FormData) {
   "use server";
-  const session = await auth();
-  if (session?.user?.role !== "SUPER_ADMIN") {
-    throw new Error("Unauthorized: Super Admin access required.");
-  }
+  const authCtx = await requireAuth(["SUPER_ADMIN"]);
 
   const title = formData.get("title") as string;
   const body = formData.get("body") as string;
@@ -24,18 +21,12 @@ async function broadcastAnnouncementAction(formData: FormData) {
 
   if (!title || !body) return;
 
-  const [superAdmin] = await db
-    .select({ id: superAdminUsers.id })
-    .from(superAdminUsers)
-    .limit(1);
-  if (!superAdmin) return;
-
   const target_school_ids = targetType === "SPECIFIC" && targetSchoolId ? [targetSchoolId] : null;
 
   await db.insert(platformAnnouncements).values({
     title,
     body,
-    sentBy: superAdmin.id,
+    sentBy: authCtx.userId,
     targetSchoolIds: target_school_ids,
   });
 

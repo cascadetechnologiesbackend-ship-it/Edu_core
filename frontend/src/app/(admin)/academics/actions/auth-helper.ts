@@ -16,16 +16,7 @@ import { cache } from "react";
 // resolving active user, tenant schoolId (including sm_impersonation token), and role.
 export const checkAuth = cache(async function checkAuthImpl(allowedRoles?: string[]) {
   const ctx = await requireAuth(allowedRoles as readonly Role[] | undefined);
-  let schoolId = ctx.schoolId;
-
-  // Fallback for SUPER_ADMIN inspecting without an active impersonation cookie in dev/admin context
-  if (!schoolId && ctx.role === "SUPER_ADMIN") {
-    const activeSchool = await db.query.schools.findFirst({
-      where: eq(schools.isActive, true),
-      columns: { id: true },
-    });
-    schoolId = activeSchool?.id || null;
-  }
+  const schoolId = ctx.schoolId;
 
   if (!schoolId) {
     throw new Error("No school context. Please select or impersonate a school instance.");

@@ -2,13 +2,12 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/layout/AdminShell";
-import { getCachedSession } from "@/lib/serverAuth";
+import { getCachedSession, validateImpersonationTokenForUser } from "@/lib/serverAuth";
 import { getCachedSchool } from "@/lib/schoolCache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { ImpersonationBanner } from "@/components/platform/ImpersonationBanner";
 import { SessionProvider } from "next-auth/react";
-import { verifyImpersonationToken } from "@/lib/impersonation";
 import { FpsOverlay } from "@/components/dev/FpsOverlay";
 import { DeferredAdminPalettes } from "@/components/ui/DeferredAdminPalettes";
 
@@ -35,12 +34,24 @@ export default async function AdminLayout({
     redirect("/login?error=AccountDeactivated");
   }
 
-  // Check if superadmin is impersonating a school (cryptographically verified)
+  // Check impersonation state (strictly verified signature, expiry, superAdminId match, and active school)
   const cookieStore = cookies();
   const impCookie = cookieStore.get("sm_impersonation");
-  const verifiedImpersonation = session.user.role === "SUPER_ADMIN"
-    ? verifyImpersonationToken(impCookie?.value)
-    : null;
+  const impCheck = impCookie?.value
+    ? await validateImpersonationTokenForUser(impCookie.value, {
+        id: session.user.id,
+        role: session.user.role,
+      })
+    : { status: "none" as const };
+
+  if (impCheck.status === "invalid") {
+    if (session.user.role === "SUPER_ADMIN") {
+      redirect("/super-admin/dashboard");
+    }
+    redirect("/login?error=SessionExpired");
+  }
+
+  const verifiedImpersonation = impCheck.status === "active" ? impCheck.state : null;
 
   const impersonationData = verifiedImpersonation
     ? {

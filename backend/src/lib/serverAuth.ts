@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
-import { schools, users, userRoles, roles } from "@/db/schema";
+import { schools, users, userRoles, roles, superAdminUsers } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import type { Role } from "@schoolmitra/validators";
 import { cache as reactCache } from "react";
@@ -16,9 +16,22 @@ export interface AuthContext {
   schoolId: string | null; // null only for SUPER_ADMIN platform actions
   role: Role;
   email: string;
+  isImpersonating?: boolean;
+  impersonatedBySuperAdminId?: string;
+}
+
+export interface VerifiedImpersonationState {
+  isImpersonating: true;
+  schoolId: string;
+  schoolName: string;
+  role: "SCHOOL_ADMIN";
+  superAdminId: string;
+  superAdminEmail: string;
+  exp: number;
 }
 
 import { withTenant, withAuthContext, withPlatformContext } from "./tenant";
+import { verifyImpersonationToken } from "./impersonation";
 
 // Zero-arg cached session fetcher ensures 100% deduplication per RSC request
 // and enforces live account active status and role verification for ALL users including SUPER_ADMIN (S6-T2, Phase 02)
@@ -42,6 +55,19 @@ export const getCachedSession = safeCache(async () => {
   try {
     const { userActive, hasRole } = await runInContext(async (tx) => {
       const client = tx || db;
+
+      // Authoritative source for SUPER_ADMIN is super_admin_users (strictly no fallback to users)
+      if (isSuperAdmin) {
+        const [superAdmin] = await client
+          .select({ isActive: superAdminUsers.isActive })
+          .from(superAdminUsers)
+          .where(eq(superAdminUsers.id, session.user.id))
+          .limit(1);
+
+        const active = Boolean(superAdmin && superAdmin.isActive);
+        return { userActive: active, hasRole: active };
+      }
+
       const [u] = await client
         .select({ isActive: users.isActive })
         .from(users)
@@ -79,6 +105,102 @@ export const getCachedSession = safeCache(async () => {
   return session;
 });
 
+/**
+ * Validates an sm_impersonation token against the authenticated session user
+ * and verifies that the target school exists and is active.
+ */
+export async function validateImpersonationTokenForUser(
+  rawToken: string | undefined | null,
+  sessionUser: { id: string; role: string },
+): Promise<
+  | { status: "none" }
+  | { status: "active"; state: VerifiedImpersonationState }
+  | { status: "invalid"; reason: string }
+> {
+  if (!rawToken) {
+    return { status: "none" };
+  }
+
+  if (sessionUser.role !== "SUPER_ADMIN") {
+    return {
+      status: "invalid",
+      reason: "Impersonation tokens are restricted to Super Admin sessions.",
+    };
+  }
+
+  const impData = verifyImpersonationToken(rawToken);
+  if (!impData) {
+    return {
+      status: "invalid",
+      reason: "Invalid or expired impersonation session.",
+    };
+  }
+
+  if (impData.superAdminId !== sessionUser.id) {
+    return {
+      status: "invalid",
+      reason: "Impersonation token does not match authenticated Super Admin.",
+    };
+  }
+
+  try {
+    const targetSchools = await withPlatformContext(async (tx) => {
+      const client = tx || db;
+      return await client
+        .select({
+          id: schools.id,
+          name: schools.name,
+          isActive: schools.isActive,
+          status: schools.status,
+          deletedAt: schools.deletedAt,
+        })
+        .from(schools)
+        .where(eq(schools.id, impData.schoolId))
+        .limit(1);
+    });
+
+    const targetSchool = Array.isArray(targetSchools) ? targetSchools[0] : null;
+    if (
+      !targetSchool ||
+      !targetSchool.isActive ||
+      targetSchool.deletedAt != null ||
+      (targetSchool.status && targetSchool.status !== "ACTIVE")
+    ) {
+      return {
+        status: "invalid",
+        reason: "Target school is missing, suspended, or archived.",
+      };
+    }
+
+    return {
+      status: "active",
+      state: {
+        isImpersonating: true,
+        schoolId: targetSchool.id,
+        schoolName: targetSchool.name || impData.schoolName,
+        role: "SCHOOL_ADMIN",
+        superAdminId: impData.superAdminId,
+        superAdminEmail: impData.superAdminEmail,
+        exp: impData.exp,
+      },
+    };
+  } catch {
+    return {
+      status: "invalid",
+      reason: "Failed to validate target school for impersonation.",
+    };
+  }
+}
+
+async function readImpersonationCookie(): Promise<string | undefined> {
+  try {
+    const { cookies } = await import("next/headers");
+    return cookies().get("sm_impersonation")?.value;
+  } catch {
+    return undefined;
+  }
+}
+
 import { getCachedSchool, invalidateSchoolCache } from "./schoolCache";
 
 export { invalidateSchoolCache };
@@ -88,8 +210,8 @@ export { invalidateSchoolCache };
  * Wrapped in React cache() and uses getCachedSession() — auth() is called
  * at most ONCE per request regardless of caller count.
  *
- * @throws "UNAUTHORIZED" if not logged in
- * @throws "FORBIDDEN: requires roles [...]" if role not in allowedRoles
+ * @throws "UNAUTHORIZED" if not logged in or impersonation token is invalid/expired
+ * @throws "FORBIDDEN: ..." if role not in allowedRoles or platform mutation attempted while impersonating
  */
 export async function requireAuth(
   allowedRoles?: readonly Role[],
@@ -103,25 +225,23 @@ export async function requireAuth(
   const role = session.user.role as Role;
   let schoolId = (session.user as { schoolId?: string | null }).schoolId ?? null;
   let effectiveRole = role;
+  let isImpersonating = false;
 
-  // If SUPER_ADMIN is impersonating a school tenant, resolve schoolId from cryptographically signed cookie
-  if (role === "SUPER_ADMIN" && !schoolId) {
-    try {
-      const { cookies } = await import("next/headers");
-      const cookieStore = cookies();
-      const impCookie = cookieStore.get("sm_impersonation");
-      if (impCookie?.value) {
-        const { verifyImpersonationToken } = await import("./impersonation");
-        const impData = verifyImpersonationToken(impCookie.value);
-        if (impData?.schoolId && impData.superAdminId === session.user.id) {
-          schoolId = impData.schoolId;
-          effectiveRole = "SCHOOL_ADMIN" as Role;
-        }
-      }
-    } catch {}
+  const rawImpCookie = await readImpersonationCookie();
+  if (rawImpCookie) {
+    const impCheck = await validateImpersonationTokenForUser(rawImpCookie, {
+      id: session.user.id,
+      role,
+    });
+    if (impCheck.status === "invalid") {
+      throw new Error(`UNAUTHORIZED: ${impCheck.reason}`);
+    }
+    if (impCheck.status === "active") {
+      schoolId = impCheck.state.schoolId;
+      effectiveRole = "SCHOOL_ADMIN" as Role;
+      isImpersonating = true;
+    }
   }
-
-  const isImpersonating = role === "SUPER_ADMIN" && Boolean(schoolId);
 
   // If role enforcement is active:
   if (allowedRoles && allowedRoles.length > 0) {
@@ -132,12 +252,21 @@ export async function requireAuth(
         schoolId,
         role: effectiveRole,
         email: session.user.email ?? "",
+        ...(isImpersonating
+          ? { isImpersonating: true, impersonatedBySuperAdminId: session.user.id }
+          : {}),
       };
     }
 
-    // 2. If real session user is SUPER_ADMIN and the action explicitly permits SUPER_ADMIN,
-    // grant platform-level SUPER_ADMIN authority (preserving tenant school context if present)
-    if (role === "SUPER_ADMIN" && allowedRoles.includes("SUPER_ADMIN")) {
+    // 2. Platform SUPER_ADMIN authority is strictly denied while actively impersonating a tenant school
+    if (isImpersonating && allowedRoles.includes("SUPER_ADMIN")) {
+      throw new Error(
+        "FORBIDDEN: Platform SUPER_ADMIN actions are blocked while impersonating a school. Exit impersonation first.",
+      );
+    }
+
+    // 3. Non-impersonated SUPER_ADMIN platform access
+    if (!isImpersonating && role === "SUPER_ADMIN" && allowedRoles.includes("SUPER_ADMIN")) {
       return {
         userId: session.user.id,
         schoolId: schoolId ?? null,
@@ -146,7 +275,7 @@ export async function requireAuth(
       };
     }
 
-    // 3. Otherwise forbid
+    // 4. Otherwise forbid
     throw new Error(
       `FORBIDDEN: requires roles [${allowedRoles.join(", ")}], got ${effectiveRole}`,
     );
@@ -157,6 +286,9 @@ export async function requireAuth(
     schoolId,
     role: effectiveRole,
     email: session.user.email ?? "",
+    ...(isImpersonating
+      ? { isImpersonating: true, impersonatedBySuperAdminId: session.user.id }
+      : {}),
   };
 }
 
@@ -172,19 +304,20 @@ export const requireSchool = safeCache(async function requireSchoolImpl(
   let schoolId = ctx.schoolId;
 
   if (!schoolId && ctx.role === "SUPER_ADMIN") {
-    // If SUPER_ADMIN without tenant context, check sm_impersonation cookie (never fallback to an arbitrary school)
-    try {
-      const { cookies } = await import("next/headers");
-      const cookieStore = cookies();
-      const impCookie = cookieStore.get("sm_impersonation");
-      if (impCookie?.value) {
-        const { verifyImpersonationToken } = await import("./impersonation");
-        const impData = verifyImpersonationToken(impCookie.value);
-        if (impData?.schoolId) {
-          schoolId = impData.schoolId;
-        }
+    // Check sm_impersonation cookie ONLY with matching superAdminId & active school (never fallback to arbitrary school)
+    const rawImpCookie = await readImpersonationCookie();
+    if (rawImpCookie) {
+      const impCheck = await validateImpersonationTokenForUser(rawImpCookie, {
+        id: ctx.userId,
+        role: ctx.role,
+      });
+      if (impCheck.status === "invalid") {
+        throw new Error(`UNAUTHORIZED: ${impCheck.reason}`);
       }
-    } catch {}
+      if (impCheck.status === "active") {
+        schoolId = impCheck.state.schoolId;
+      }
+    }
   }
 
   if (!schoolId) {
@@ -196,11 +329,11 @@ export const requireSchool = safeCache(async function requireSchoolImpl(
   const now = Date.now();
   const school = await getCachedSchool(schoolId);
 
-  if (!school) {
+  if (!school || school.deletedAt != null) {
     throw new Error(`School not found for id: ${schoolId}`);
   }
 
-  if (!school.isActive) {
+  if (!school.isActive || (school.status && school.status !== "ACTIVE")) {
     throw new Error("School account is suspended. Contact your platform administrator.");
   }
 

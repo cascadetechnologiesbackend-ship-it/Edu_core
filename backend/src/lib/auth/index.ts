@@ -3,9 +3,9 @@ import { authConfig } from "./auth.config";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { db } from "@/db";
-import { users, userRoles, roles } from "@/db/schema/core";
+import { users, userRoles, roles, superAdminUsers } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
-import { withAuthContext, withTenant } from "@/lib/tenant";
+import { withAuthContext, withPlatformContext, withTenant } from "@/lib/tenant";
 import { isDemoEmail } from "@/lib/demoGuardrails";
 
 // Per-invocation marker (GC'd immediately when auth() completes) preventing duplicate users.isActive
@@ -14,6 +14,19 @@ const liveVerifiedTokenRefs = new WeakSet<object>();
 
 export const { auth, signIn, signOut, handlers } = NextAuth({
   ...authConfig,
+  events: {
+    async signOut() {
+      try {
+        const { cookies } = await import("next/headers");
+        cookies().set("sm_impersonation", "", {
+          path: "/",
+          maxAge: 0,
+          httpOnly: true,
+          sameSite: "lax",
+        });
+      } catch {}
+    },
+  },
   callbacks: {
     ...authConfig.callbacks,
     async jwt(params) {
@@ -21,7 +34,34 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
       if (params.user && token) {
         token.isDemo = (params.user as any).isDemo || false;
       }
-      if (token?.id && token.role !== "SUPER_ADMIN") {
+      if (token?.id && token.role === "SUPER_ADMIN") {
+        try {
+          const [dbSuperAdmin] = await withPlatformContext(async (tx) => {
+            return await tx
+              .select({ isActive: superAdminUsers.isActive })
+              .from(superAdminUsers)
+              .where(eq(superAdminUsers.id, token.id as string))
+              .limit(1);
+          });
+
+          if (!dbSuperAdmin || !dbSuperAdmin.isActive) {
+            token.isDeactivated = true;
+            delete token.id;
+            delete token.email;
+            delete token.role;
+            delete token.schoolId;
+            return token;
+          }
+          liveVerifiedTokenRefs.add(token);
+        } catch {
+          token.isDeactivated = true;
+          delete token.id;
+          delete token.email;
+          delete token.role;
+          delete token.schoolId;
+          return token;
+        }
+      } else if (token?.id && token.role !== "SUPER_ADMIN") {
         try {
           const schoolId = (token.schoolId as string) || (params.user as any)?.schoolId;
           const queryUser = async (tx: any) => {
@@ -62,6 +102,26 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
       let session = await (authConfig.callbacks?.session ? authConfig.callbacks.session(params) : params.session);
       const currentUser = session?.user;
       if (
+        currentUser?.id &&
+        currentUser.role === "SUPER_ADMIN" &&
+        !(params.token && liveVerifiedTokenRefs.has(params.token))
+      ) {
+        try {
+          const [dbSuperAdmin] = await withPlatformContext(async (tx) => {
+            return await tx
+              .select({ isActive: superAdminUsers.isActive })
+              .from(superAdminUsers)
+              .where(eq(superAdminUsers.id, currentUser.id))
+              .limit(1);
+          });
+
+          if (!dbSuperAdmin || !dbSuperAdmin.isActive) {
+            return null as any;
+          }
+        } catch {
+          return null as any;
+        }
+      } else if (
         currentUser?.id &&
         currentUser.role !== "SUPER_ADMIN" &&
         !(params.token && liveVerifiedTokenRefs.has(params.token))
@@ -225,10 +285,16 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
               }
 
               await clearLockout(email);
-              // Mint refresh session cookie
+              // Mint refresh session cookie and clear any stale impersonation cookie
               try {
                 const { cookies, headers } = await import("next/headers");
                 const cookieStore = cookies();
+                cookieStore.set("sm_impersonation", "", {
+                  path: "/",
+                  maxAge: 0,
+                  httpOnly: true,
+                  sameSite: "lax",
+                });
                 const headerStore = headers();
                 const ip = headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "127.0.0.1";
                 const ua = headerStore.get("user-agent") ?? "unknown";
@@ -362,10 +428,16 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           } catch { }
         }
 
-        // Mint refresh session cookie
+        // Mint refresh session cookie and clear any stale impersonation cookie
         try {
           const { cookies, headers } = await import("next/headers");
           const cookieStore = cookies();
+          cookieStore.set("sm_impersonation", "", {
+            path: "/",
+            maxAge: 0,
+            httpOnly: true,
+            sameSite: "lax",
+          });
           const headerStore = headers();
           const ip = headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "127.0.0.1";
           const ua = headerStore.get("user-agent") ?? "unknown";
