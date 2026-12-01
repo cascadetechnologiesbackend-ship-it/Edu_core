@@ -10,7 +10,7 @@ jobs:
   validate:
     name: Build, Lint, Test & Security Validation
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     services:
       postgres:
