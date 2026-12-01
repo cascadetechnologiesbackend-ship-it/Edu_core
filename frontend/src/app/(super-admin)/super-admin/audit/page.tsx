@@ -83,12 +83,11 @@ export default async function AuditLogPage({
         </div>
       </div>
 
-      {/* Audit Log Table Container (UX-R47 dual-morphology) */}
+      {/* Single CSS-responsive Audit Log Table (no dual mobile/desktop DOM duplication) */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-xl">
-        {/* Desktop Table View */}
-        <div className="hidden md:block overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950/80 text-slate-400 uppercase font-semibold tracking-wider border-b border-slate-800">
+            <thead className="hidden md:table-header-group bg-slate-950/80 text-slate-400 uppercase font-semibold tracking-wider border-b border-slate-800">
               <tr>
                 <th className="py-3.5 px-4">Timestamp</th>
                 <th className="py-3.5 px-4">Actor</th>
@@ -100,97 +99,71 @@ export default async function AuditLogPage({
             </thead>
             <tbody className="divide-y divide-slate-800/80 font-mono text-[11px]">
               {logs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500 font-sans text-xs">
+                <tr className="block md:table-row">
+                  <td
+                    colSpan={6}
+                    className="block md:table-cell py-12 px-4 text-center text-slate-500 font-sans text-xs"
+                  >
                     No platform audit events recorded yet. Platform mutations and authentication attempts are automatically captured here.
                   </td>
                 </tr>
               ) : (
                 logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-800/30 transition-colors">
-                    <td className="py-3 px-4 text-slate-400">
-                      {new Date(log.createdAt).toLocaleString()}
+                  <tr
+                    key={log.id}
+                    className="block md:table-row p-3.5 md:p-0 space-y-2 md:space-y-0 hover:bg-slate-800/30 transition-colors"
+                  >
+                    <td className="flex items-center justify-between gap-2 md:table-cell md:py-3 md:px-4 text-slate-400">
+                      <span className="md:hidden text-[10px] uppercase font-sans font-semibold text-slate-500">
+                        Timestamp
+                      </span>
+                      <span>{new Date(log.createdAt).toLocaleString()}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-200">
-                      <div>{log.userEmail}</div>
-                      <div className="text-[10px] text-indigo-400">{log.userRole}</div>
+                    <td className="flex items-center justify-between gap-2 md:table-cell md:py-3 md:px-4 text-slate-200">
+                      <span className="md:hidden text-[10px] uppercase font-sans font-semibold text-slate-500">
+                        Actor
+                      </span>
+                      <div className="text-right md:text-left">
+                        <div>{log.userEmail}</div>
+                        <div className="text-[10px] text-indigo-400">{log.userRole}</div>
+                      </div>
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="flex items-center justify-between gap-2 md:table-cell md:py-3 md:px-4">
+                      <span className="md:hidden text-[10px] uppercase font-sans font-semibold text-slate-500">
+                        Action
+                      </span>
                       <span className="px-2 py-0.5 rounded font-semibold text-[10px] bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
                         {log.action}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-slate-300">
-                      <span className="text-slate-400">{log.tableName}</span>
-                      {log.recordId && <span className="text-slate-600"> #{log.recordId.slice(0, 6)}</span>}
+                    <td className="flex items-center justify-between gap-2 md:table-cell md:py-3 md:px-4 text-slate-300">
+                      <span className="md:hidden text-[10px] uppercase font-sans font-semibold text-slate-500">
+                        Entity / Table
+                      </span>
+                      <span>
+                        <span className="text-slate-400">{log.tableName}</span>
+                        {log.recordId && (
+                          <span className="text-slate-600"> #{log.recordId.slice(0, 6)}</span>
+                        )}
+                      </span>
                     </td>
-                    <td className="py-3 px-4 text-slate-400">{log.ipAddress}</td>
-                    <td className="py-3 px-4 text-slate-500 max-w-xs truncate">
-                      {log.metadata ? JSON.stringify(log.metadata) : "—"}
+                    <td className="flex items-center justify-between gap-2 md:table-cell md:py-3 md:px-4 text-slate-400">
+                      <span className="md:hidden text-[10px] uppercase font-sans font-semibold text-slate-500">
+                        Client IP
+                      </span>
+                      <span>{log.ipAddress || "—"}</span>
+                    </td>
+                    <td className="block md:table-cell md:py-3 md:px-4 text-slate-500 md:max-w-xs md:truncate break-all md:break-normal">
+                      <span className="md:hidden block text-[10px] uppercase font-sans font-semibold text-slate-500 mb-1">
+                        Context Metadata
+                      </span>
+                      <span>{log.metadata ? JSON.stringify(log.metadata) : "—"}</span>
                     </td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
-        </div>
-
-        {/* Mobile Forensic Cards (UX-R47) */}
-        <div className="block md:hidden p-3.5 space-y-3">
-          {logs.length === 0 ? (
-            <div className="py-10 text-center text-slate-500 text-xs">
-              No platform audit events recorded yet.
-            </div>
-          ) : (
-            logs.map((log) => (
-              <div
-                key={log.id}
-                className="p-3.5 bg-slate-950/70 rounded-xl border border-slate-800/80 space-y-2.5 text-xs font-mono"
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-slate-800/60 pb-2">
-                  <span className="text-[10px] text-slate-400 font-sans">
-                    {new Date(log.createdAt).toLocaleString()}
-                  </span>
-                  <span className="px-2 py-0.5 rounded font-semibold text-[10px] bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 shrink-0">
-                    {log.action}
-                  </span>
-                </div>
-
-                <div className="space-y-1 font-sans">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-slate-400">Actor:</span>
-                    <span className="text-slate-200 font-medium text-xs">{log.userEmail}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-slate-400">Role:</span>
-                    <span className="text-indigo-400 font-semibold text-[11px]">{log.userRole}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-slate-400">Entity / Table:</span>
-                    <span className="text-slate-300 font-mono text-[11px]">
-                      {log.tableName}
-                      {log.recordId && <span className="text-slate-500"> #{log.recordId.slice(0, 6)}</span>}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-slate-400">Client IP:</span>
-                    <span className="text-slate-400 font-mono text-[11px]">{log.ipAddress || "—"}</span>
-                  </div>
-                </div>
-
-                {Boolean(log.metadata && typeof log.metadata === "object" && Object.keys(log.metadata as object).length > 0) && (
-                  <div className="pt-2 border-t border-slate-800/60">
-                    <div className="text-[10px] uppercase font-semibold text-slate-500 font-sans mb-1">
-                      Context Metadata
-                    </div>
-                    <div className="p-2 rounded bg-slate-900/90 border border-slate-800 text-[10px] text-slate-400 overflow-x-auto break-all font-mono">
-                      {JSON.stringify(log.metadata, null, 2)}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))
-          )}
         </div>
       </div>
     </div>

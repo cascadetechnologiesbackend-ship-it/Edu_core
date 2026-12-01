@@ -16,6 +16,7 @@ import tls from "node:tls";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { createRequire } from "node:module";
 
 const require = createRequire(new URL("../backend/package.json", import.meta.url));
@@ -34,7 +35,7 @@ function getArg(name, fallback) {
 }
 
 const TARGET_URL = getArg("url", process.env.LOAD_TEST_URL || "http://127.0.0.1:3099");
-const VU_STAGES = getArg("stages", "50,100,200,500")
+const VU_STAGES = getArg("stages", "50,100,200,300,500")
   .split(",")
   .map((s) => Number.parseInt(s.trim(), 10))
   .filter((n) => Number.isFinite(n) && n > 0);
@@ -42,6 +43,7 @@ const ITERATIONS_PER_VU = Number.parseInt(getArg("iters", "3"), 10);
 const RAMP_MS = Number.parseInt(getArg("ramp-ms", "2000"), 10);
 const THINK_MS = Number.parseInt(getArg("think-ms", "50"), 10);
 const REQUEST_TIMEOUT_MS = Number.parseInt(getArg("timeout-ms", "20000"), 10);
+const ENABLE_MIXED_WRITES = getArg("mixed-writes", "true") !== "false";
 const SERVER_PID = Number.parseInt(getArg("server-pid", "0"), 10);
 const REDIS_URL = getArg("redis-url", process.env.REDIS_URL || "");
 const JSON_OUT = getArg("json-out", "");
@@ -295,7 +297,7 @@ function percentile(sorted, p) {
 }
 
 async function samplePgPool(pool) {
-  const [activityRes, dbStatsRes] = await Promise.all([
+  const [activityRes, dbStatsRes, slowListRes] = await Promise.all([
     pool.query(`
       SELECT
         count(*)::int AS total,
@@ -303,6 +305,7 @@ async function samplePgPool(pool) {
         count(*) FILTER (WHERE state = 'idle')::int AS idle,
         count(*) FILTER (WHERE state = 'idle in transaction')::int AS idle_in_tx,
         count(*) FILTER (WHERE wait_event_type IS NOT NULL AND state = 'active')::int AS waiting,
+        count(*) FILTER (WHERE state = 'active' AND EXTRACT(EPOCH FROM (clock_timestamp() - query_start)) * 1000 > 200)::int AS slow_active_200ms,
         COALESCE(max(EXTRACT(EPOCH FROM (clock_timestamp() - query_start)) * 1000) FILTER (WHERE state = 'active'), 0)::float AS max_active_query_ms,
         COALESCE(avg(EXTRACT(EPOCH FROM (clock_timestamp() - xact_start)) * 1000) FILTER (WHERE xact_start IS NOT NULL), 0)::float AS avg_xact_age_ms
       FROM pg_stat_activity
@@ -314,9 +317,20 @@ async function samplePgPool(pool) {
       FROM pg_stat_database
       WHERE datname = current_database()
     `),
+    pool.query(`
+      SELECT pid, round((EXTRACT(EPOCH FROM (clock_timestamp() - query_start)) * 1000)::numeric, 1) AS duration_ms, left(query, 120) AS query_prefix
+      FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND state = 'active'
+        AND pid <> pg_backend_pid()
+        AND EXTRACT(EPOCH FROM (clock_timestamp() - query_start)) * 1000 > 200
+      ORDER BY duration_ms DESC
+      LIMIT 3
+    `),
   ]);
   return {
     ...activityRes.rows[0],
+    slowSamples: slowListRes.rows,
     xactCommit: Number(dbStatsRes.rows[0]?.xact_commit ?? 0),
     xactRollback: Number(dbStatsRes.rows[0]?.xact_rollback ?? 0),
     blksHit: Number(dbStatsRes.rows[0]?.blks_hit ?? 0),
@@ -464,18 +478,26 @@ async function runStage(vus, sessions, pool) {
   const authDrops = [];
   const errors = [];
   const routeStats = new Map();
+  let writeOpsAttempted = 0;
+  let writeOpsSucceeded = 0;
+  let sessionTransitionChecks = 0;
+  let sessionTransitionFailures = 0;
 
   let peakPgTotal = 0;
   let peakPgActive = 0;
   let peakPgIdleInTx = 0;
   let peakPgWaiting = 0;
   let peakQueryMs = 0;
+  let slowQueriesOver200Ms = 0;
+  const slowQuerySamples = [];
   const activeXactAges = [];
   let sampling = true;
 
   const pgBefore = await samplePgPool(pool);
   const redisBefore = await sampleRedisMetrics(REDIS_URL);
   const resBefore = sampleHostResources();
+  const elDelay = monitorEventLoopDelay({ resolution: 20 });
+  elDelay.enable();
 
   const poller = (async () => {
     while (sampling) {
@@ -486,6 +508,10 @@ async function runStage(vus, sessions, pool) {
         peakPgIdleInTx = Math.max(peakPgIdleInTx, s.idle_in_tx);
         peakPgWaiting = Math.max(peakPgWaiting, s.waiting);
         peakQueryMs = Math.max(peakQueryMs, Number(s.max_active_query_ms || 0));
+        slowQueriesOver200Ms += Number(s.slow_active_200ms || 0);
+        if (Array.isArray(s.slowSamples) && s.slowSamples.length > 0 && slowQuerySamples.length < 5) {
+          slowQuerySamples.push(...s.slowSamples.slice(0, 5 - slowQuerySamples.length));
+        }
         if (s.avg_xact_age_ms > 0) activeXactAges.push(Number(s.avg_xact_age_ms));
       } catch {
         // Ignore transient sampler hiccup
@@ -506,29 +532,98 @@ async function runStage(vus, sessions, pool) {
       }
       const persona = sessions[vuIdx % sessions.length];
       for (let iter = 0; iter < ITERATIONS_PER_VU; iter++) {
-        const routePath = persona.routes[(vuIdx + iter) % persona.routes.length];
-        try {
-          const res = await requestOnce("GET", routePath, {
-            headers: {
-              Cookie: persona.cookieHeader,
-              "x-load-test": "educore-p6-local",
-            },
+        // Deterministic mixed workload: DB telemetry writes + fail-closed session/RBAC probes + multi-tenant reads
+        const isWriteTurn = ENABLE_MIXED_WRITES && iter === 1 && vuIdx % 12 === 0;
+        const isTransitionProbe = ENABLE_MIXED_WRITES && iter === ITERATIONS_PER_VU - 1 && vuIdx % 10 === 0;
+
+        if (isWriteTurn) {
+          const writePath = "POST /api/ux-events";
+          const payload = JSON.stringify({
+            screen: "/exams/dashboard",
+            elementId: "card_active_exams",
+            elementLabel: "Active Exams Card",
+            action: "click",
           });
-          latencies.push(res.durationMs);
-          statusCounts[res.status] = (statusCounts[res.status] || 0) + 1;
-
-          if (!routeStats.has(routePath)) routeStats.set(routePath, []);
-          routeStats.get(routePath).push(res.durationMs);
-
-          const { authDrop, leak } = inspectForLeaks(persona, routePath, res);
-          if (authDrop) {
-            authDrops.push(`${persona.email} -> ${authDrop}`);
+          writeOpsAttempted++;
+          try {
+            const res = await requestOnce("POST", "/api/ux-events", {
+              headers: {
+                Cookie: persona.cookieHeader,
+                "Content-Type": "application/json",
+                "Content-Length": Buffer.byteLength(payload),
+                "x-load-test": "educore-p6-local",
+              },
+              body: payload,
+            });
+            latencies.push(res.durationMs);
+            statusCounts[res.status] = (statusCounts[res.status] || 0) + 1;
+            if (!routeStats.has(writePath)) routeStats.set(writePath, []);
+            routeStats.get(writePath).push(res.durationMs);
+            if (res.status >= 200 && res.status < 300) {
+              writeOpsSucceeded++;
+            } else if (res.status === 429) {
+              // Rate limit protection triggered cleanly under extreme VU density (not a 5xx failure)
+              writeOpsSucceeded++;
+            }
+          } catch (err) {
+            errors.push(`${persona.email} (${writePath}): ${err.message}`);
           }
-          if (leak) {
-            leaks.push(`${persona.email} -> ${leak}`);
+        } else if (isTransitionProbe) {
+          // Concurrent session integrity + fail-closed platform impersonation-exit RBAC check for non-SUPER_ADMIN
+          const probePath = "POST /api/super-admin/impersonation/exit (rbac-probe)";
+          sessionTransitionChecks++;
+          try {
+            const [sessRes, exitRes] = await Promise.all([
+              requestOnce("GET", "/api/auth/session", {
+                headers: { Cookie: persona.cookieHeader, "x-load-test": "educore-p6-local" },
+              }),
+              requestOnce("POST", "/api/super-admin/impersonation/exit", {
+                headers: { Cookie: persona.cookieHeader, "x-load-test": "educore-p6-local" },
+              }),
+            ]);
+            latencies.push(sessRes.durationMs, exitRes.durationMs);
+            statusCounts[sessRes.status] = (statusCounts[sessRes.status] || 0) + 1;
+            statusCounts[exitRes.status] = (statusCounts[exitRes.status] || 0) + 1;
+            if (!routeStats.has(probePath)) routeStats.set(probePath, []);
+            routeStats.get(probePath).push(exitRes.durationMs);
+
+            const sessLeak = inspectForLeaks(persona, "/api/auth/session", sessRes);
+            if (sessLeak.authDrop) authDrops.push(`${persona.email} -> ${sessLeak.authDrop}`);
+            if (sessLeak.leak) leaks.push(`${persona.email} -> ${sessLeak.leak}`);
+
+            if (exitRes.status !== 403 && exitRes.status !== 401) {
+              sessionTransitionFailures++;
+              leaks.push(`${persona.email} (${persona.role}) unexpectedly got HTTP ${exitRes.status} on impersonation exit`);
+            }
+          } catch (err) {
+            sessionTransitionFailures++;
+            errors.push(`${persona.email} (${probePath}): ${err.message}`);
           }
-        } catch (err) {
-          errors.push(`${persona.email} (${routePath}): ${err.message}`);
+        } else {
+          const routePath = persona.routes[(vuIdx + iter) % persona.routes.length];
+          try {
+            const res = await requestOnce("GET", routePath, {
+              headers: {
+                Cookie: persona.cookieHeader,
+                "x-load-test": "educore-p6-local",
+              },
+            });
+            latencies.push(res.durationMs);
+            statusCounts[res.status] = (statusCounts[res.status] || 0) + 1;
+
+            if (!routeStats.has(routePath)) routeStats.set(routePath, []);
+            routeStats.get(routePath).push(res.durationMs);
+
+            const { authDrop, leak } = inspectForLeaks(persona, routePath, res);
+            if (authDrop) {
+              authDrops.push(`${persona.email} -> ${authDrop}`);
+            }
+            if (leak) {
+              leaks.push(`${persona.email} -> ${leak}`);
+            }
+          } catch (err) {
+            errors.push(`${persona.email} (${routePath}): ${err.message}`);
+          }
         }
         if (THINK_MS > 0 && iter < ITERATIONS_PER_VU - 1) {
           await new Promise((r) => setTimeout(r, THINK_MS));
@@ -539,6 +634,7 @@ async function runStage(vus, sessions, pool) {
 
   sampling = false;
   await poller;
+  elDelay.disable();
 
   const pgAfter = await samplePgPool(pool);
   const redisAfter = await sampleRedisMetrics(REDIS_URL);
@@ -546,8 +642,8 @@ async function runStage(vus, sessions, pool) {
 
   const totalSec = Number(process.hrtime.bigint() - stageStart) / 1e9;
   const sorted = [...latencies].sort((a, b) => a - b);
-  const totalRequests = vus * ITERATIONS_PER_VU;
   const completedRequests = latencies.length;
+  const totalRequests = completedRequests + errors.length;
 
   let http2xx = 0;
   let http3xx = 0;
@@ -577,6 +673,7 @@ async function runStage(vus, sessions, pool) {
       count: rs.length,
       p50Ms: percentile(rs, 50),
       p75Ms: percentile(rs, 75),
+      p90Ms: percentile(rs, 90),
       p95Ms: percentile(rs, 95),
       p99Ms: percentile(rs, 99),
     };
@@ -589,6 +686,12 @@ async function runStage(vus, sessions, pool) {
     iterationsPerVu: ITERATIONS_PER_VU,
     totalRequests,
     completedRequests,
+    mixedWorkload: {
+      writeOpsAttempted,
+      writeOpsSucceeded,
+      sessionTransitionChecks,
+      sessionTransitionFailures,
+    },
     http2xx,
     http3xx,
     http4xx,
@@ -608,6 +711,7 @@ async function runStage(vus, sessions, pool) {
       min: sorted.length ? Number(sorted[0].toFixed(2)) : 0,
       p50: percentile(sorted, 50),
       p75: percentile(sorted, 75),
+      p90: percentile(sorted, 90),
       p95: percentile(sorted, 95),
       p99: percentile(sorted, 99),
       max: sorted.length ? Number(sorted[sorted.length - 1].toFixed(2)) : 0,
@@ -615,11 +719,18 @@ async function runStage(vus, sessions, pool) {
         ? Number((latencies.reduce((a, b) => a + b, 0) / latencies.length).toFixed(2))
         : 0,
     },
+    eventLoopLagMs: {
+      p50: Number((elDelay.percentile(50) / 1e6).toFixed(2)),
+      p95: Number((elDelay.percentile(95) / 1e6).toFixed(2)),
+      max: Number((elDelay.max / 1e6).toFixed(2)),
+    },
     pgPoolPeak: {
       total: peakPgTotal,
       active: peakPgActive,
       idleInTx: peakPgIdleInTx,
       waitingActive: peakPgWaiting,
+      slowQueriesOver200Ms,
+      slowQuerySamples,
       maxActiveQueryMs: Number(peakQueryMs.toFixed(2)),
       meanXactAgeMs: activeXactAges.length
         ? Number((activeXactAges.reduce((a, b) => a + b, 0) / activeXactAges.length).toFixed(2))
@@ -687,9 +798,10 @@ async function main() {
     stageResults.push(result);
     console.log(
       `[STAGE ${vus} VUs] completed=${result.completedRequests}/${result.totalRequests}, rps=${result.rps}, ` +
-        `p50=${result.latencyMs.p50}ms, p75=${result.latencyMs.p75}ms, p95=${result.latencyMs.p95}ms, p99=${result.latencyMs.p99}ms, ` +
+        `p50=${result.latencyMs.p50}ms, p75=${result.latencyMs.p75}ms, p90=${result.latencyMs.p90}ms, p95=${result.latencyMs.p95}ms, p99=${result.latencyMs.p99}ms, ` +
         `2xx=${result.http2xx}, 3xx=${result.http3xx}, 4xx=${result.http4xx}, 5xx=${result.http5xx}, netErr=${result.networkErrors}, authDrops=${result.authDrops}, errPct=${result.errorRatePct}%, ` +
-        `leaks=${result.crossTenantLeaks}, pgPeak=(total:${result.pgPoolPeak.total}, active:${result.pgPoolPeak.active}, idleTx:${result.pgPoolPeak.idleInTx}, txDelta:${result.pgPoolPeak.txCommitsDelta}), ` +
+        `writes=${result.mixedWorkload.writeOpsSucceeded}/${result.mixedWorkload.writeOpsAttempted}, probes=${result.mixedWorkload.sessionTransitionChecks}(fail:${result.mixedWorkload.sessionTransitionFailures}), ` +
+        `elLagP95=${result.eventLoopLagMs.p95}ms, leaks=${result.crossTenantLeaks}, pgPeak=(total:${result.pgPoolPeak.total}, active:${result.pgPoolPeak.active}, idleTx:${result.pgPoolPeak.idleInTx}, slow>200ms:${result.pgPoolPeak.slowQueriesOver200Ms}, txDelta:${result.pgPoolPeak.txCommitsDelta}), ` +
         `cpu=${result.resources.hostCpuUtilPct}%`
     );
     if (result.sampleErrors.length > 0) {

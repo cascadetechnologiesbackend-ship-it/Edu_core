@@ -8,9 +8,9 @@
 // 4. Zero student PII (UX-R62 compliant).
 
 import { NextResponse, type NextRequest } from "next/server";
-import { db } from "@/db";
+import { withTenant } from "@/db";
 import { users, usageEvents } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rateLimiter";
 import { validateUxEvent, type UxEventPayload } from "@/lib/telemetryRegistry";
@@ -18,22 +18,18 @@ import { validateUxEvent, type UxEventPayload } from "@/lib/telemetryRegistry";
 export async function POST(req: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const dbUser = await db.query.users.findFirst({
-      where: eq(users.id, session.user.id),
-    });
-    if (!dbUser || !dbUser.schoolId) {
+    if (!session?.user?.id || !session.user.schoolId) {
       return NextResponse.json(
         { error: "Valid school session required" },
         { status: 401 },
       );
     }
 
+    const schoolId = session.user.schoolId;
+    const userId = session.user.id;
+
     // Rate limiting: 100 events / minute per authenticated user
-    const rateLimitKey = `rate:ux-events:${dbUser.schoolId}:${dbUser.id}`;
+    const rateLimitKey = `rate:ux-events:${schoolId}:${userId}`;
     const allowed = await checkRateLimit(rateLimitKey, 100, 60000);
     if (!allowed) {
       return NextResponse.json(
@@ -79,20 +75,38 @@ export async function POST(req: NextRequest) {
       validated.push(result.data);
     }
 
-    const rowsToInsert = validated.map((event) => ({
-      schoolId: dbUser.schoolId!,
-      screen: event.screen,
-      elementId: event.elementId,
-      elementLabel: event.elementLabel,
-      action: event.action,
-      role: session.user.role || "UNKNOWN",
-      userId: dbUser.id,
-      createdAt: new Date(),
-    }));
+    const insertedCount = await withTenant(schoolId, async (tx) => {
+      const dbUser = await tx.query.users.findFirst({
+        where: and(eq(users.id, userId), eq(users.schoolId, schoolId)),
+        columns: { id: true, schoolId: true, isActive: true },
+      });
+      if (!dbUser || !dbUser.isActive || !dbUser.schoolId) {
+        return null;
+      }
 
-    await db.insert(usageEvents).values(rowsToInsert);
+      const rowsToInsert = validated.map((event) => ({
+        schoolId: dbUser.schoolId!,
+        screen: event.screen,
+        elementId: event.elementId,
+        elementLabel: event.elementLabel,
+        action: event.action,
+        role: session.user.role || "UNKNOWN",
+        userId: dbUser.id,
+        createdAt: new Date(),
+      }));
 
-    return NextResponse.json({ success: true, count: rowsToInsert.length });
+      await tx.insert(usageEvents).values(rowsToInsert);
+      return rowsToInsert.length;
+    });
+
+    if (insertedCount === null) {
+      return NextResponse.json(
+        { error: "Valid school session required" },
+        { status: 401 },
+      );
+    }
+
+    return NextResponse.json({ success: true, count: insertedCount });
   } catch (err: any) {
     console.error("[UxEventsAPI] Error processing interaction events:", err);
     return NextResponse.json(
