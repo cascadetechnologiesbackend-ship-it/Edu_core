@@ -1,18 +1,23 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionProvider, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "sonner";
-import { WebVitalsReporter } from "@/components/telemetry/WebVitalsReporter";
 import {
   clearClientRuntimeCaches,
   registerQueryClient,
   syncServiceWorkerSessionScope,
 } from "@/lib/clientCacheLifecycle";
 import { getScopeIdentityKey } from "@/lib/queryKeys";
+
+const WebVitalsReporter = dynamic(
+  () => import("@/components/telemetry/WebVitalsReporter").then((m) => m.WebVitalsReporter),
+  { ssr: false }
+);
 
 function SessionCacheIsolationGuard() {
   const { data: session, status } = useSession();

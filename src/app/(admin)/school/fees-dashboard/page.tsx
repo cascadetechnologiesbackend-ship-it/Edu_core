@@ -236,7 +236,7 @@ export default async function FeesDashboardPage({
                       AND fp.status != 'REVERSED'
                       ${ayFilter}
                     ORDER BY fp.payment_date DESC, fp.id DESC
-                    LIMIT 25
+                    LIMIT 10
                   ),
                   mode_breakdown AS (
                     SELECT
