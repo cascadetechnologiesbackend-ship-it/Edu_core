@@ -126,7 +126,8 @@ async function main() {
   await pool.query(`SELECT set_config('app.migration_tenant_hmac_key', $1, false)`, [tenantHmacKey]);
   console.log("[Migrate] Injected tenant HMAC configuration into migration session context.");
 
-  await migrate(db, { migrationsFolder });
+  const { executePendingMigrations } = await import("./migrationRunner");
+  await executePendingMigrations(pool, db, migrationsFolder);
   console.log("Migration completed");
 
   // Synchronize tenant HMAC secret into protected secret store

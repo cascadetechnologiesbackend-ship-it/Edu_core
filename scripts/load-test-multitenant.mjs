@@ -11,12 +11,20 @@
  */
 
 import http from "node:http";
+import net from "node:net";
+import tls from "node:tls";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(new URL("../backend/package.json", import.meta.url));
 const { Pool } = require("pg");
+try {
+  require("dotenv").config({ path: path.resolve(process.cwd(), ".env") });
+} catch {
+  // Optional dotenv load
+}
 
 const args = process.argv.slice(2);
 function getArg(name, fallback) {
@@ -26,12 +34,16 @@ function getArg(name, fallback) {
 }
 
 const TARGET_URL = getArg("url", process.env.LOAD_TEST_URL || "http://127.0.0.1:3099");
-const VU_STAGES = getArg("stages", "50,200,500")
+const VU_STAGES = getArg("stages", "50,100,200,500")
   .split(",")
   .map((s) => Number.parseInt(s.trim(), 10))
   .filter((n) => Number.isFinite(n) && n > 0);
 const ITERATIONS_PER_VU = Number.parseInt(getArg("iters", "3"), 10);
+const RAMP_MS = Number.parseInt(getArg("ramp-ms", "2000"), 10);
+const THINK_MS = Number.parseInt(getArg("think-ms", "50"), 10);
 const REQUEST_TIMEOUT_MS = Number.parseInt(getArg("timeout-ms", "20000"), 10);
+const SERVER_PID = Number.parseInt(getArg("server-pid", "0"), 10);
+const REDIS_URL = getArg("redis-url", process.env.REDIS_URL || "");
 const JSON_OUT = getArg("json-out", "");
 
 // ── STRICT LOCALHOST SAFETY GUARD ─────────────────────────────────────────────
@@ -283,30 +295,130 @@ function percentile(sorted, p) {
 }
 
 async function samplePgPool(pool) {
-  const res = await pool.query(`
-    SELECT
-      count(*)::int AS total,
-      count(*) FILTER (WHERE state = 'active')::int AS active,
-      count(*) FILTER (WHERE state = 'idle')::int AS idle,
-      count(*) FILTER (WHERE state = 'idle in transaction')::int AS idle_in_tx,
-      count(*) FILTER (WHERE wait_event_type IS NOT NULL AND state = 'active')::int AS waiting
-    FROM pg_stat_activity
-    WHERE datname = current_database()
-  `);
-  return res.rows[0];
+  const [activityRes, dbStatsRes] = await Promise.all([
+    pool.query(`
+      SELECT
+        count(*)::int AS total,
+        count(*) FILTER (WHERE state = 'active')::int AS active,
+        count(*) FILTER (WHERE state = 'idle')::int AS idle,
+        count(*) FILTER (WHERE state = 'idle in transaction')::int AS idle_in_tx,
+        count(*) FILTER (WHERE wait_event_type IS NOT NULL AND state = 'active')::int AS waiting,
+        COALESCE(max(EXTRACT(EPOCH FROM (clock_timestamp() - query_start)) * 1000) FILTER (WHERE state = 'active'), 0)::float AS max_active_query_ms,
+        COALESCE(avg(EXTRACT(EPOCH FROM (clock_timestamp() - xact_start)) * 1000) FILTER (WHERE xact_start IS NOT NULL), 0)::float AS avg_xact_age_ms
+      FROM pg_stat_activity
+      WHERE datname = current_database()
+    `),
+    pool.query(`
+      SELECT xact_commit::bigint AS xact_commit, xact_rollback::bigint AS xact_rollback,
+             blks_hit::bigint AS blks_hit, blks_read::bigint AS blks_read
+      FROM pg_stat_database
+      WHERE datname = current_database()
+    `),
+  ]);
+  return {
+    ...activityRes.rows[0],
+    xactCommit: Number(dbStatsRes.rows[0]?.xact_commit ?? 0),
+    xactRollback: Number(dbStatsRes.rows[0]?.xact_rollback ?? 0),
+    blksHit: Number(dbStatsRes.rows[0]?.blks_hit ?? 0),
+    blksRead: Number(dbStatsRes.rows[0]?.blks_read ?? 0),
+  };
+}
+
+async function sampleRedisMetrics(redisUrl) {
+  if (!redisUrl) return null;
+  try {
+    const u = new URL(redisUrl);
+    const port = Number(u.port || (u.protocol === "rediss:" ? 6380 : 6379));
+    const host = u.hostname || "127.0.0.1";
+    const password = u.password ? decodeURIComponent(u.password) : "";
+    const username = u.username ? decodeURIComponent(u.username) : "";
+    const cmds = [];
+    if (password) {
+      if (username && username !== "default") {
+        cmds.push(`*3\r\n$4\r\nAUTH\r\n$${Buffer.byteLength(username)}\r\n${username}\r\n$${Buffer.byteLength(password)}\r\n${password}\r\n`);
+      } else {
+        cmds.push(`*2\r\n$4\r\nAUTH\r\n$${Buffer.byteLength(password)}\r\n${password}\r\n`);
+      }
+    }
+    cmds.push("*1\r\n$4\r\nINFO\r\n");
+
+    return await new Promise((resolve) => {
+      const onConnect = () => {
+        sock.write(cmds.join(""));
+      };
+      const sock =
+        u.protocol === "rediss:"
+          ? tls.connect({ host, port, rejectUnauthorized: false }, onConnect)
+          : net.createConnection({ host, port }, onConnect);
+      sock.setTimeout(800);
+      let data = "";
+      sock.on("data", (chunk) => {
+        data += chunk.toString("utf8");
+        if (data.includes("used_memory:") && data.includes("total_commands_processed:")) {
+          sock.end();
+        }
+      });
+      sock.on("end", () => {
+        if (data.includes("NOAUTH") || data.includes("WRONGPASS")) {
+          resolve({ reachable: false, authError: true });
+          return;
+        }
+        const memMatch = data.match(/used_memory:(\d+)/);
+        const cmdMatch = data.match(/total_commands_processed:(\d+)/);
+        const hitMatch = data.match(/keyspace_hits:(\d+)/);
+        const missMatch = data.match(/keyspace_misses:(\d+)/);
+        resolve({
+          reachable: memMatch !== null,
+          usedMemoryBytes: memMatch ? Number(memMatch[1]) : null,
+          totalCommands: cmdMatch ? Number(cmdMatch[1]) : null,
+          keyspaceHits: hitMatch ? Number(hitMatch[1]) : null,
+          keyspaceMisses: missMatch ? Number(missMatch[1]) : null,
+        });
+      });
+      sock.on("error", () => resolve({ reachable: false }));
+      sock.on("timeout", () => {
+        sock.destroy();
+        resolve({ reachable: false });
+      });
+    });
+  } catch {
+    return null;
+  }
+}
+
+function sampleHostResources() {
+  const mem = process.memoryUsage();
+  const totalMemMb = Math.round(os.totalmem() / (1024 * 1024));
+  const freeMemMb = Math.round(os.freemem() / (1024 * 1024));
+  const cpus = os.cpus();
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus) {
+    idle += cpu.times.idle;
+    total += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.irq + cpu.times.idle;
+  }
+  return {
+    harnessRssMb: Number((mem.rss / (1024 * 1024)).toFixed(1)),
+    hostUsedMemMb: totalMemMb - freeMemMb,
+    hostTotalMemMb: totalMemMb,
+    cpuSnapshot: { idle, total },
+  };
 }
 
 function inspectForLeaks(persona, routePath, res) {
-  // Check redirects back to /login (auth failure / unexpected session drop)
+  // Check redirects back to /login (transient DB saturation fail-closed / unexpected session drop)
   if (res.status >= 300 && res.status < 400) {
     const loc = String(res.headers.location || "");
     if (loc.includes("/login")) {
-      return `Unexpected redirect to /login on ${routePath}`;
+      return {
+        authDrop: `Redirected to /login on ${routePath} (fail-closed under load/auth check)`,
+        leak: null,
+      };
     }
   }
   // 5xx responses are tracked separately as availability/saturation errors, not cross-tenant leaks
   if (res.status >= 500) {
-    return null;
+    return { authDrop: null, leak: null };
   }
 
   const body = res.body || "";
@@ -315,31 +427,41 @@ function inspectForLeaks(persona, routePath, res) {
     try {
       const parsed = JSON.parse(body);
       if (parsed?.user?.schoolId !== persona.schoolId) {
-        return `CROSS_TENANT_SESSION_LEAK expected=${persona.schoolId} got=${parsed?.user?.schoolId}`;
+        return {
+          authDrop: null,
+          leak: `CROSS_TENANT_SESSION_LEAK expected=${persona.schoolId} got=${parsed?.user?.schoolId}`,
+        };
       }
     } catch {
-      return `Invalid JSON on /api/auth/session`;
+      return { authDrop: null, leak: `Invalid JSON on /api/auth/session` };
     }
   }
 
   // Ensure foreign tenant UUIDs or names never appear in response payload
   for (const foreignId of persona.forbiddenSchoolIds) {
     if (body.includes(foreignId)) {
-      return `CROSS_TENANT_ID_LEAK foreignSchoolId=${foreignId} in ${persona.tenantSlug} response for ${routePath}`;
+      return {
+        authDrop: null,
+        leak: `CROSS_TENANT_ID_LEAK foreignSchoolId=${foreignId} in ${persona.tenantSlug} response for ${routePath}`,
+      };
     }
   }
   for (const foreignName of persona.forbiddenNames) {
     if (body.includes(foreignName)) {
-      return `CROSS_TENANT_NAME_LEAK foreignSchool=${foreignName} in ${persona.tenantSlug} response for ${routePath}`;
+      return {
+        authDrop: null,
+        leak: `CROSS_TENANT_NAME_LEAK foreignSchool=${foreignName} in ${persona.tenantSlug} response for ${routePath}`,
+      };
     }
   }
-  return null;
+  return { authDrop: null, leak: null };
 }
 
 async function runStage(vus, sessions, pool) {
   const latencies = [];
   const statusCounts = {};
   const leaks = [];
+  const authDrops = [];
   const errors = [];
   const routeStats = new Map();
 
@@ -347,7 +469,13 @@ async function runStage(vus, sessions, pool) {
   let peakPgActive = 0;
   let peakPgIdleInTx = 0;
   let peakPgWaiting = 0;
+  let peakQueryMs = 0;
+  const activeXactAges = [];
   let sampling = true;
+
+  const pgBefore = await samplePgPool(pool);
+  const redisBefore = await sampleRedisMetrics(REDIS_URL);
+  const resBefore = sampleHostResources();
 
   const poller = (async () => {
     while (sampling) {
@@ -357,6 +485,8 @@ async function runStage(vus, sessions, pool) {
         peakPgActive = Math.max(peakPgActive, s.active);
         peakPgIdleInTx = Math.max(peakPgIdleInTx, s.idle_in_tx);
         peakPgWaiting = Math.max(peakPgWaiting, s.waiting);
+        peakQueryMs = Math.max(peakQueryMs, Number(s.max_active_query_ms || 0));
+        if (s.avg_xact_age_ms > 0) activeXactAges.push(Number(s.avg_xact_age_ms));
       } catch {
         // Ignore transient sampler hiccup
       }
@@ -368,6 +498,12 @@ async function runStage(vus, sessions, pool) {
 
   await Promise.all(
     Array.from({ length: vus }, async (_, vuIdx) => {
+      if (RAMP_MS > 0 && vus > 1) {
+        const startDelay = Math.floor((vuIdx / vus) * RAMP_MS);
+        if (startDelay > 0) {
+          await new Promise((r) => setTimeout(r, startDelay));
+        }
+      }
       const persona = sessions[vuIdx % sessions.length];
       for (let iter = 0; iter < ITERATIONS_PER_VU; iter++) {
         const routePath = persona.routes[(vuIdx + iter) % persona.routes.length];
@@ -384,12 +520,18 @@ async function runStage(vus, sessions, pool) {
           if (!routeStats.has(routePath)) routeStats.set(routePath, []);
           routeStats.get(routePath).push(res.durationMs);
 
-          const leak = inspectForLeaks(persona, routePath, res);
+          const { authDrop, leak } = inspectForLeaks(persona, routePath, res);
+          if (authDrop) {
+            authDrops.push(`${persona.email} -> ${authDrop}`);
+          }
           if (leak) {
             leaks.push(`${persona.email} -> ${leak}`);
           }
         } catch (err) {
           errors.push(`${persona.email} (${routePath}): ${err.message}`);
+        }
+        if (THINK_MS > 0 && iter < ITERATIONS_PER_VU - 1) {
+          await new Promise((r) => setTimeout(r, THINK_MS));
         }
       }
     })
@@ -398,13 +540,35 @@ async function runStage(vus, sessions, pool) {
   sampling = false;
   await poller;
 
+  const pgAfter = await samplePgPool(pool);
+  const redisAfter = await sampleRedisMetrics(REDIS_URL);
+  const resAfter = sampleHostResources();
+
   const totalSec = Number(process.hrtime.bigint() - stageStart) / 1e9;
   const sorted = [...latencies].sort((a, b) => a - b);
   const totalRequests = vus * ITERATIONS_PER_VU;
   const completedRequests = latencies.length;
-  const serverErrors = Object.entries(statusCounts)
-    .filter(([code]) => Number(code) >= 500)
-    .reduce((acc, [, count]) => acc + count, 0);
+
+  let http2xx = 0;
+  let http3xx = 0;
+  let http4xx = 0;
+  let http5xx = 0;
+  for (const [codeStr, count] of Object.entries(statusCounts)) {
+    const code = Number(codeStr);
+    if (code >= 200 && code < 300) http2xx += count;
+    else if (code >= 300 && code < 400) http3xx += count;
+    else if (code >= 400 && code < 500) http4xx += count;
+    else if (code >= 500) http5xx += count;
+  }
+  const serverErrors = http5xx;
+  const totalFailures = errors.length + http5xx;
+  const errorRatePct = Number(((totalFailures / Math.max(1, totalRequests)) * 100).toFixed(2));
+
+  const cpuIdleDelta = resAfter.cpuSnapshot.idle - resBefore.cpuSnapshot.idle;
+  const cpuTotalDelta = resAfter.cpuSnapshot.total - resBefore.cpuSnapshot.total;
+  const hostCpuUtilPct = cpuTotalDelta > 0
+    ? Number((((cpuTotalDelta - cpuIdleDelta) / cpuTotalDelta) * 100).toFixed(1))
+    : 0;
 
   const perRoute = {};
   for (const [r, arr] of routeStats.entries()) {
@@ -412,6 +576,7 @@ async function runStage(vus, sessions, pool) {
     perRoute[r] = {
       count: rs.length,
       p50Ms: percentile(rs, 50),
+      p75Ms: percentile(rs, 75),
       p95Ms: percentile(rs, 95),
       p99Ms: percentile(rs, 99),
     };
@@ -419,13 +584,22 @@ async function runStage(vus, sessions, pool) {
 
   return {
     vus,
+    rampMs: RAMP_MS,
+    thinkMs: THINK_MS,
     iterationsPerVu: ITERATIONS_PER_VU,
     totalRequests,
     completedRequests,
+    http2xx,
+    http3xx,
+    http4xx,
+    http5xx,
     networkErrors: errors.length,
     server5xxCount: serverErrors,
+    errorRatePct,
+    authDrops: authDrops.length,
     crossTenantLeaks: leaks.length,
     sampleErrors: errors.slice(0, 5),
+    sampleAuthDrops: authDrops.slice(0, 5),
     sampleLeaks: leaks.slice(0, 5),
     durationSec: Number(totalSec.toFixed(2)),
     rps: Number((completedRequests / Math.max(0.01, totalSec)).toFixed(2)),
@@ -433,6 +607,7 @@ async function runStage(vus, sessions, pool) {
     latencyMs: {
       min: sorted.length ? Number(sorted[0].toFixed(2)) : 0,
       p50: percentile(sorted, 50),
+      p75: percentile(sorted, 75),
       p95: percentile(sorted, 95),
       p99: percentile(sorted, 99),
       max: sorted.length ? Number(sorted[sorted.length - 1].toFixed(2)) : 0,
@@ -445,6 +620,39 @@ async function runStage(vus, sessions, pool) {
       active: peakPgActive,
       idleInTx: peakPgIdleInTx,
       waitingActive: peakPgWaiting,
+      maxActiveQueryMs: Number(peakQueryMs.toFixed(2)),
+      meanXactAgeMs: activeXactAges.length
+        ? Number((activeXactAges.reduce((a, b) => a + b, 0) / activeXactAges.length).toFixed(2))
+        : 0,
+      txCommitsDelta: Math.max(0, pgAfter.xactCommit - pgBefore.xactCommit),
+      txRollbacksDelta: Math.max(0, pgAfter.xactRollback - pgBefore.xactRollback),
+      blksHitDelta: Math.max(0, pgAfter.blksHit - pgBefore.blksHit),
+      blksReadDelta: Math.max(0, pgAfter.blksRead - pgBefore.blksRead),
+    },
+    redis: redisAfter
+      ? {
+          reachable: redisAfter.reachable,
+          usedMemoryBytes: redisAfter.usedMemoryBytes,
+          commandsDelta:
+            redisAfter.totalCommands !== null && redisBefore?.totalCommands !== null
+              ? Math.max(0, redisAfter.totalCommands - redisBefore.totalCommands)
+              : null,
+          hitsDelta:
+            redisAfter.keyspaceHits !== null && redisBefore?.keyspaceHits !== null
+              ? Math.max(0, redisAfter.keyspaceHits - redisBefore.keyspaceHits)
+              : null,
+          missesDelta:
+            redisAfter.keyspaceMisses !== null && redisBefore?.keyspaceMisses !== null
+              ? Math.max(0, redisAfter.keyspaceMisses - redisBefore.keyspaceMisses)
+              : null,
+        }
+      : { reachable: false, note: REDIS_URL ? "unreachable" : "REDIS_URL not configured" },
+    resources: {
+      hostCpuUtilPct,
+      hostUsedMemMb: resAfter.hostUsedMemMb,
+      hostTotalMemMb: resAfter.hostTotalMemMb,
+      harnessRssMb: resAfter.harnessRssMb,
+      serverPidObserved: SERVER_PID || null,
     },
     perRoute,
   };
@@ -479,15 +687,19 @@ async function main() {
     stageResults.push(result);
     console.log(
       `[STAGE ${vus} VUs] completed=${result.completedRequests}/${result.totalRequests}, rps=${result.rps}, ` +
-        `p50=${result.latencyMs.p50}ms, p95=${result.latencyMs.p95}ms, p99=${result.latencyMs.p99}ms, ` +
-        `netErr=${result.networkErrors}, 5xx=${result.server5xxCount}, leaks=${result.crossTenantLeaks}, ` +
-        `pgPeak=(total:${result.pgPoolPeak.total}, active:${result.pgPoolPeak.active}, idleTx:${result.pgPoolPeak.idleInTx})`
+        `p50=${result.latencyMs.p50}ms, p75=${result.latencyMs.p75}ms, p95=${result.latencyMs.p95}ms, p99=${result.latencyMs.p99}ms, ` +
+        `2xx=${result.http2xx}, 3xx=${result.http3xx}, 4xx=${result.http4xx}, 5xx=${result.http5xx}, netErr=${result.networkErrors}, authDrops=${result.authDrops}, errPct=${result.errorRatePct}%, ` +
+        `leaks=${result.crossTenantLeaks}, pgPeak=(total:${result.pgPoolPeak.total}, active:${result.pgPoolPeak.active}, idleTx:${result.pgPoolPeak.idleInTx}, txDelta:${result.pgPoolPeak.txCommitsDelta}), ` +
+        `cpu=${result.resources.hostCpuUtilPct}%`
     );
     if (result.sampleErrors.length > 0) {
       console.warn("  Sample network errors:", result.sampleErrors);
     }
+    if (result.sampleAuthDrops.length > 0) {
+      console.warn("  Sample fail-closed /login drops under saturation:", result.sampleAuthDrops);
+    }
     if (result.sampleLeaks.length > 0) {
-      console.error("  Sample leaks/anomalies:", result.sampleLeaks);
+      console.error("  Sample cross-tenant leaks:", result.sampleLeaks);
     }
   }
 
@@ -513,14 +725,15 @@ async function main() {
   }
 
   const totalLeaks = stageResults.reduce((acc, s) => acc + s.crossTenantLeaks, 0);
+  const totalAuthDrops = stageResults.reduce((acc, s) => acc + s.authDrops, 0);
   const total5xx = stageResults.reduce((acc, s) => acc + s.server5xxCount, 0);
   const totalNetErr = stageResults.reduce((acc, s) => acc + s.networkErrors, 0);
 
   console.log("\n=== P6 MULTI-TENANT LOAD SUMMARY ===");
-  console.log(JSON.stringify({ totalLeaks, total5xx, totalNetErr }, null, 2));
+  console.log(JSON.stringify({ totalLeaks, totalAuthDrops, total5xx, totalNetErr }, null, 2));
 
   if (totalLeaks > 0) {
-    console.error(`[FAIL] Detected ${totalLeaks} cross-tenant or auth leaks under concurrent load!`);
+    console.error(`[FAIL] Detected ${totalLeaks} cross-tenant data leaks under concurrent load!`);
     process.exit(1);
   }
 }

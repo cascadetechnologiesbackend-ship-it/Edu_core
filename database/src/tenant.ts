@@ -71,14 +71,23 @@ export class TenantSecurityService {
 
 let isSecurityGateAvailable: boolean | null = null;
 
+function shouldSkipTransactionAppRole(): boolean {
+  return (
+    process.env["DB_SKIP_SET_ROLE"] === "true" ||
+    Boolean(process.env["npm_lifecycle_event"]?.includes("seed")) ||
+    Boolean(process.env["npm_lifecycle_event"]?.includes("migrate")) ||
+    Boolean(process.env["npm_lifecycle_event"]?.includes("reset"))
+  );
+}
+
 /**
  * Executes a callback within a transactional tenant context.
- * Sets the PostgreSQL session variable `app.current_school_id` locally for the transaction,
- * enforcing Row Level Security (RLS) policies at the database layer.
+ * Enforces transaction-local `role = 'schoolmitra_app'` (PgBouncer transaction-mode safe)
+ * alongside `app.current_school_id` in a single round-trip, enforcing RLS policies.
  * Also invokes `security.set_verified_tenant_context` with cryptographic HMAC token when available.
  *
- * SECURITY: Uses set_config(..., true) — the third argument `true` makes the
- * setting LOCAL to the current transaction, preventing leakage across pooled
+ * SECURITY: Uses set_config(..., true) — the third argument `true` makes all
+ * settings LOCAL to the current transaction, preventing leakage across pooled
  * connections. Never call SET app.current_school_id outside a transaction.
  */
 export async function withTenant<T>(
@@ -89,12 +98,19 @@ export async function withTenant<T>(
   const actorId = options?.actorId || "system-actor";
   const sessionId = options?.sessionId || "default-session";
   const capability = TenantSecurityService.generateTenantCapability(schoolId, actorId, sessionId);
+  const enforceAppRole = !shouldSkipTransactionAppRole();
 
   return await db.transaction(async (tx) => {
     if (typeof (tx as any)?.execute === "function") {
-      await (tx as any).execute(
-        sql`SELECT set_config('app.current_school_id', ${schoolId}, true)`,
-      );
+      if (enforceAppRole) {
+        await (tx as any).execute(
+          sql`SELECT set_config('role', 'schoolmitra_app', true), set_config('app.current_school_id', ${schoolId}, true)`,
+        );
+      } else {
+        await (tx as any).execute(
+          sql`SELECT set_config('app.current_school_id', ${schoolId}, true)`,
+        );
+      }
 
       if (isSecurityGateAvailable === null) {
         try {
@@ -141,11 +157,18 @@ export async function withTenant<T>(
 export async function withAuthContext<T>(
   txCallback: (tx: TenantTransaction) => Promise<T>,
 ): Promise<T> {
+  const enforceAppRole = !shouldSkipTransactionAppRole();
   return await db.transaction(async (tx) => {
     if (typeof (tx as any)?.execute === "function") {
-      await (tx as any).execute(
-        sql`SELECT set_config('app.current_role', 'SYSTEM_AUTH', true)`,
-      );
+      if (enforceAppRole) {
+        await (tx as any).execute(
+          sql`SELECT set_config('role', 'schoolmitra_app', true), set_config('app.current_role', 'SYSTEM_AUTH', true)`,
+        );
+      } else {
+        await (tx as any).execute(
+          sql`SELECT set_config('app.current_role', 'SYSTEM_AUTH', true)`,
+        );
+      }
     }
     return await txCallback(tx);
   });
@@ -162,11 +185,18 @@ export async function withAuthContext<T>(
 export async function withPlatformContext<T>(
   txCallback: (tx: TenantTransaction) => Promise<T>,
 ): Promise<T> {
+  const enforceAppRole = !shouldSkipTransactionAppRole();
   return await db.transaction(async (tx) => {
     if (typeof (tx as any)?.execute === "function") {
-      await (tx as any).execute(
-        sql`SELECT set_config('app.current_role', 'PLATFORM_ADMIN', true)`,
-      );
+      if (enforceAppRole) {
+        await (tx as any).execute(
+          sql`SELECT set_config('role', 'schoolmitra_app', true), set_config('app.current_role', 'PLATFORM_ADMIN', true)`,
+        );
+      } else {
+        await (tx as any).execute(
+          sql`SELECT set_config('app.current_role', 'PLATFORM_ADMIN', true)`,
+        );
+      }
     }
     return await txCallback(tx);
   });

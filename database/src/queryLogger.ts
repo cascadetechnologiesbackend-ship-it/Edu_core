@@ -75,6 +75,8 @@ export function isInfrastructureQuery(query: string): boolean {
   const q = query.trim().toLowerCase();
   return (
     q.startsWith("select set_config") ||
+    q.startsWith("select security.set_verified_tenant_context") ||
+    q.startsWith("select to_regprocedure") ||
     q.startsWith("set local") ||
     q.startsWith("set role") ||
     q.startsWith("begin") ||
