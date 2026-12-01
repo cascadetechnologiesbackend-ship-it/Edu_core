@@ -7,7 +7,10 @@ interface ListenerMap {
   [event: string]: Array<(event: any) => void>;
 }
 
-function createSwHarness(scriptUrl: string) {
+function createSwHarness(
+  scriptUrl: string,
+  options?: { onScopeMetaPut?: () => Promise<void> | void },
+) {
   const listeners: ListenerMap = {};
   const cacheMap = new Map<string, Map<string, Response>>();
 
@@ -22,6 +25,9 @@ function createSwHarness(scriptUrl: string) {
         async put(req: Request | string, res: Response) {
           const url = typeof req === "string" ? req : req.url;
           bucket.set(url, res);
+          if (url.endsWith("/__sw_session_scope__") && options?.onScopeMetaPut) {
+            await options.onScopeMetaPut();
+          }
         },
         async addAll(urls: string[]) {
           for (const u of urls) bucket.set(u, new Response("cached"));
@@ -353,5 +359,88 @@ describe("Phase P5: Service Worker & Static Cache Hygiene", () => {
       key: "Cache-Control",
       value: "private, no-store, no-cache, must-revalidate",
     });
+  });
+
+  it("enforces fail-closed isolation across a 10-step transition matrix (normal -> impersonation A -> B -> exit -> revocation)", async () => {
+    const sw = createSwHarness("https://school.example.com/sw.js");
+    const transitions = [
+      { scope: "sa-1:public:SUPER_ADMIN", url: "https://school.example.com/api/admit-cards/sa/e1/pdf", body: "SA" },
+      { scope: "sa-1:school-a:SCHOOL_ADMIN:imp", url: "https://school.example.com/api/admit-cards/a1/e1/pdf", body: "IMP-A" },
+      { scope: "sa-1:school-b:SCHOOL_ADMIN:imp", url: "https://school.example.com/api/admit-cards/b1/e1/pdf", body: "IMP-B" },
+      { scope: "sa-1:public:SUPER_ADMIN", url: "https://school.example.com/api/admit-cards/sa/e2/pdf", body: "SA-BACK" },
+      { scope: "teacher-a:school-a:TEACHER", url: "https://school.example.com/api/report-cards/t-a", body: "T-A" },
+      { scope: "parent-a:school-a:PARENT", url: "https://school.example.com/api/report-cards/p-a", body: "P-A" },
+      { scope: "parent-b:school-b:PARENT", url: "https://school.example.com/api/report-cards/p-b", body: "P-B" },
+      { scope: "stu-1:school-b:STUDENT", url: "https://school.example.com/api/admit-cards/stu1/e2/pdf", body: "STU-1" },
+      { scope: "stu-2:school-b:STUDENT", url: "https://school.example.com/api/admit-cards/stu2/e2/pdf", body: "STU-2" },
+    ];
+
+    let prevUrl: string | null = null;
+    for (const step of transitions) {
+      await sw.dispatchMessage({ type: "SET_SESSION_SCOPE", scopeKey: step.scope });
+
+      if (prevUrl) {
+        sw.fetchMock.mockRejectedValueOnce(new Error("offline"));
+        const leakedOffline = await sw.dispatchFetch({ url: prevUrl });
+        expect(leakedOffline.response?.status).toBe(503);
+      }
+
+      sw.fetchMock.mockResolvedValueOnce(
+        new Response(step.body, { status: 200, headers: { "content-type": "application/pdf" } }),
+      );
+      const liveRes = await sw.dispatchFetch({ url: step.url });
+      expect(liveRes.response?.status).toBe(200);
+      prevUrl = step.url;
+    }
+
+    // Step 10: revocation / CLEAR_AUTH_CACHE clears last tenant cache and rejects offline
+    await sw.dispatchMessage({ type: "CLEAR_AUTH_CACHE" });
+    sw.fetchMock.mockRejectedValueOnce(new Error("offline"));
+    const afterRevoke = await sw.dispatchFetch({ url: prevUrl! });
+    expect(afterRevoke.response?.status).toBe(503);
+  });
+
+  it("deletes EXAMS_CACHE if sessionEpoch advances between SCOPE_META_URL write and payload write (AG-02)", async () => {
+    let switchDuringMetaPut: (() => Promise<void>) | null = null;
+    const sw = createSwHarness("https://school.example.com/sw.js", {
+      async onScopeMetaPut() {
+        if (switchDuringMetaPut) {
+          const fn = switchDuringMetaPut;
+          switchDuringMetaPut = null;
+          await fn();
+        }
+      },
+    });
+    await sw.dispatchMessage({ type: "SET_SESSION_SCOPE", scopeKey: "sa-1:school-a:SCHOOL_ADMIN:imp" });
+
+    switchDuringMetaPut = async () => {
+      await sw.dispatchMessage({ type: "SET_SESSION_SCOPE", scopeKey: "sa-1:school-b:SCHOOL_ADMIN:imp" });
+    };
+
+    sw.fetchMock.mockResolvedValueOnce(
+      new Response("OLD-SCHOOL-A-SECRET", {
+        status: 200,
+        headers: { "content-type": "application/pdf" },
+      }),
+    );
+
+    const fetchRes = await sw.dispatchFetch({
+      url: "https://school.example.com/api/admit-cards/race/e1/pdf",
+    });
+    expect(fetchRes.response?.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Intervening scope change between SCOPE_META_URL put and payload put must wipe EXAMS_CACHE completely
+    expect(
+      sw.cacheMap
+        .get("schoolmitra-v4-exams")
+        ?.has("https://school.example.com/api/admit-cards/race/e1/pdf") ?? false,
+    ).toBe(false);
+
+    sw.fetchMock.mockRejectedValueOnce(new Error("offline"));
+    const probeB = await sw.dispatchFetch({
+      url: "https://school.example.com/api/admit-cards/race/e1/pdf",
+    });
+    expect(probeB.response?.status).toBe(503);
   });
 });

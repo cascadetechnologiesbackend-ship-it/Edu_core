@@ -20,10 +20,14 @@ const { mockRedis } = vi.hoisted(() => {
     };
   }
 
+  const subscribers: Array<ReturnType<typeof createMiniEmitter>> = [];
   const sub = Object.assign(createMiniEmitter(), {
     subscribe: vi.fn((_ch: string, cb?: (err?: Error | null) => void) => cb?.(null)),
     disconnect: vi.fn(),
   });
+  subscribers.push(sub);
+
+  let spawnIndependentSubscribers = false;
 
   return {
     mockRedis: {
@@ -32,6 +36,9 @@ const { mockRedis } = vi.hoisted(() => {
       setStore,
       published,
       sub,
+      enableIndependentSubscribers(enabled: boolean) {
+        spawnIndependentSubscribers = enabled;
+      },
       get: vi.fn(async (key: string) => store.get(key) ?? null),
       set: vi.fn(async (key: string, val: string) => {
         store.set(key, val);
@@ -58,8 +65,10 @@ const { mockRedis } = vi.hoisted(() => {
       smembers: vi.fn(async (key: string) => Array.from(setStore.get(key) ?? [])),
       publish: vi.fn(async (channel: string, message: string) => {
         published.push({ channel, message });
-        sub.emit("message", channel, message);
-        return 1;
+        for (const listenerSub of subscribers) {
+          listenerSub.emit("message", channel, message);
+        }
+        return subscribers.length;
       }),
       keys: vi.fn(async () => {
         throw new Error("Blocking redis.keys() must never be called");
@@ -74,7 +83,17 @@ const { mockRedis } = vi.hoisted(() => {
         });
         return emitter;
       }),
-      duplicate: vi.fn(() => sub),
+      duplicate: vi.fn(() => {
+        if (!spawnIndependentSubscribers) {
+          return sub;
+        }
+        const workerSub = Object.assign(createMiniEmitter(), {
+          subscribe: vi.fn((_ch: string, cb?: (err?: Error | null) => void) => cb?.(null)),
+          disconnect: vi.fn(),
+        });
+        subscribers.push(workerSub);
+        return workerSub;
+      }),
     },
   };
 });
@@ -297,5 +316,41 @@ describe("Phase P4: Unified Pub/Sub L1 Invalidation, Single-Flight Coalescing & 
 
     expect(await getCachedFinanceData("school-a", "hub_kpis")).toBeNull();
     expect(await getCachedFinanceData("school-b", "hub_kpis")).toEqual({ val: "B" });
+  });
+
+  it("evicts Worker B L1 caches via Redis Pub/Sub broadcast when Worker A invalidates a tenant (multi-worker simulation)", async () => {
+    mockRedis.enableIndependentSubscribers(true);
+
+    try {
+      // Load independent Worker A and Worker B module graphs sharing only mockRedis Pub/Sub
+      vi.resetModules();
+      const workerADash = await import("../dashboardCache");
+      const workerAFin = await import("../financeCache");
+
+      vi.resetModules();
+      const workerBDash = await import("../dashboardCache");
+      const workerBFin = await import("../financeCache");
+
+      await workerBDash.setCachedDashboardSummary("school-a", { totalStudents: 222 });
+      await workerBDash.setCachedDashboardSummary("school-b", { totalStudents: 333 });
+      await workerBFin.setCachedFinanceData("school-a", "hub_kpis", { collected: 77000 }, {
+        tags: ["fee:school-a"],
+      });
+
+      // Purge Redis backing so Worker B reads strictly from its isolated module-local L1 memory
+      mockRedis.store.clear();
+      expect(await workerBDash.getCachedDashboardSummary("school-a")).toEqual({ totalStudents: 222 });
+      expect(await workerBFin.getCachedFinanceData("school-a", "hub_kpis")).toEqual({ collected: 77000 });
+
+      // Worker A triggers invalidation -> broadcasts over Redis Pub/Sub -> evicts Worker B's L1 for school-a only
+      await workerADash.invalidateDashboardCache("school-a");
+      await workerAFin.invalidateFinanceTags("school-a", ["fee:school-a"]);
+
+      expect(await workerBDash.getCachedDashboardSummary("school-a")).toBeNull();
+      expect(await workerBFin.getCachedFinanceData("school-a", "hub_kpis")).toBeNull();
+      expect(await workerBDash.getCachedDashboardSummary("school-b")).toEqual({ totalStudents: 333 });
+    } finally {
+      mockRedis.enableIndependentSubscribers(false);
+    }
   });
 });

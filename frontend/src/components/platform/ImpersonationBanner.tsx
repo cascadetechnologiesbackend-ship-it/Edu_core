@@ -1,34 +1,56 @@
 "use client";
 
-import { useState } from "react";
-import { Eye, LogOut, ShieldAlert, Clock } from "lucide-react";
-import { clearClientRuntimeCaches } from "@/lib/clientCacheLifecycle";
+import { useEffect, useState } from "react";
+import { Eye, LogOut, Clock } from "lucide-react";
+import {
+  clearClientRuntimeCaches,
+  setEffectiveSessionScopeOverride,
+} from "@/lib/clientCacheLifecycle";
 
 interface ImpersonationBannerProps {
+  schoolId?: string;
+  userId?: string;
   schoolName?: string;
   impersonatingRole?: string;
   expiresInMinutes?: number;
 }
 
 export function ImpersonationBanner({
+  schoolId,
+  userId,
   schoolName = "School Instance",
   impersonatingRole = "School Administrator",
   expiresInMinutes = 58,
 }: ImpersonationBannerProps) {
   const [isExiting, setIsExiting] = useState(false);
 
+  useEffect(() => {
+    if (!schoolId) return;
+    setEffectiveSessionScopeOverride({
+      schoolId,
+      userId: userId ?? null,
+      role: "SCHOOL_ADMIN",
+      isImpersonating: true,
+    });
+    return () => {
+      setEffectiveSessionScopeOverride(null);
+    };
+  }, [schoolId, userId]);
+
   const handleExit = async () => {
     setIsExiting(true);
+    const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
     try {
-      await fetch("/api/super-admin/impersonation/exit", {
+      setEffectiveSessionScopeOverride(null);
+      await fetch(`${basePath}/api/super-admin/impersonation/exit`, {
         method: "POST",
         credentials: "same-origin",
       }).catch(() => {});
       await clearClientRuntimeCaches({
         purgeServiceWorker: true,
-        clearOfflineQueues: false,
+        clearOfflineQueues: true,
       });
-      window.location.href = "/super-admin/schools";
+      window.location.href = `${basePath}/super-admin/schools`;
     } finally {
       setIsExiting(false);
     }

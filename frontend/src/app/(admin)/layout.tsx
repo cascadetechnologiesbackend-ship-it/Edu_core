@@ -132,6 +132,8 @@ export default async function AdminLayout({
         {/* Impersonation Banner at top of School Admin Portal */}
         {impersonationData && (
           <ImpersonationBanner
+            schoolId={impersonationData.schoolId}
+            userId={session.user.id}
             schoolName={impersonationData.schoolName ?? "School Instance"}
             impersonatingRole={impersonationData.role ?? "School Administrator"}
             expiresInMinutes={impersonationData.expiresInMinutes ?? 60}

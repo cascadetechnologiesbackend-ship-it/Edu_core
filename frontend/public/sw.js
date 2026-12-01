@@ -192,7 +192,14 @@ self.addEventListener("fetch", (event) => {
                 return;
               }
               await cache.put(SCOPE_META_URL, new Response(requestScope));
+              if (activeSessionScope !== requestScope || sessionEpoch !== requestEpoch) {
+                await caches.delete(EXAMS_CACHE).catch(() => {});
+                return;
+              }
               await cache.put(event.request, clone);
+              if (activeSessionScope !== requestScope || sessionEpoch !== requestEpoch) {
+                await caches.delete(EXAMS_CACHE).catch(() => {});
+              }
             });
             if (typeof event.waitUntil === "function") {
               event.waitUntil(writePromise);

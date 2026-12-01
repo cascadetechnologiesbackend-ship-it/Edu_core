@@ -308,11 +308,19 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                           {!isArchived && (
                             <form
                               action={startImpersonationAction}
-                              onSubmit={() => {
-                                void clearClientRuntimeCaches({
+                              onSubmit={async (e) => {
+                                const form = e.currentTarget;
+                                if (form.dataset.cacheCleared === "1") {
+                                  delete form.dataset.cacheCleared;
+                                  return;
+                                }
+                                e.preventDefault();
+                                await clearClientRuntimeCaches({
                                   purgeServiceWorker: true,
                                   clearOfflineQueues: true,
                                 });
+                                form.dataset.cacheCleared = "1";
+                                form.requestSubmit();
                               }}
                             >
                               <input type="hidden" name="schoolId" value={s.id} />
