@@ -30,6 +30,10 @@ registerCacheInvalidationListener("school", (event) => {
   }
 });
 
+registerCacheInvalidationListener("all_flush", () => {
+  memoryCache.clear();
+});
+
 async function deletePrefixNonBlocking(pattern: string): Promise<void> {
   if (typeof (redis as { scanStream?: unknown }).scanStream !== "function") {
     return;

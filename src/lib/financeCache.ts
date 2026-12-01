@@ -19,6 +19,7 @@ import {
 // Freshness Class S2: Working 5-minute TTL jittered between 270s and 330s to prevent thundering herds.
 const S2_BASE_TTL_SECONDS = 300;
 const S2_JITTER_SECONDS = 60; // +/- 30s jitter
+const MAX_MEMORY_L1_TTL_SECONDS = 60;
 
 export interface MemoryCacheEntry<T> {
   data: T;
@@ -51,15 +52,21 @@ function evictFinanceMemoryKey(key: string): void {
 }
 
 registerCacheInvalidationListener("finance", (event) => {
-  if (event.kind !== "finance" || !event.tags?.length) return;
+  if (event.kind !== "finance" || !event.schoolId || !event.tags?.length) return;
+  const tenantPrefix = `t:${event.schoolId}:`;
   for (const tag of event.tags) {
     const keys = memoryTagIndex.get(tag);
     if (!keys) continue;
     for (const k of Array.from(keys)) {
+      if (!k.startsWith(tenantPrefix)) continue;
       evictFinanceMemoryKey(k);
     }
-    memoryTagIndex.delete(tag);
   }
+});
+
+registerCacheInvalidationListener("all_flush", () => {
+  financeMemoryL1.clear();
+  memoryTagIndex.clear();
 });
 
 /**
@@ -202,11 +209,12 @@ export async function setCachedFinanceData<T>(
   // Clean prior tag links if key is being overwritten before re-indexing
   evictFinanceMemoryKey(key);
 
-  // 1. Populate Memory L1 with full TTL for process-level fallback (PF-R80)
+  // 1. Populate Memory L1 with bounded 60s TTL (matching dashboard/school L1 staleness window)
   trimMemoryCacheIfNeeded();
+  const l1TtlSeconds = Math.min(MAX_MEMORY_L1_TTL_SECONDS, ttlSeconds);
   financeMemoryL1.set(key, {
     data,
-    expiresAt: Date.now() + ttlSeconds * 1000,
+    expiresAt: Date.now() + l1TtlSeconds * 1000,
     tags,
   });
 
@@ -247,16 +255,17 @@ export async function invalidateFinanceTags(
   if (!schoolId || !tags || tags.length === 0) return;
 
   const keysToDelete = new Set<string>();
+  const tenantPrefix = `t:${schoolId}:`;
 
-  // 1. Resolve keys from Memory L1 Tag Index
+  // 1. Resolve keys from Memory L1 Tag Index strictly scoped to this schoolId
   for (const tag of tags) {
     const keys = memoryTagIndex.get(tag);
     if (keys) {
       for (const k of Array.from(keys)) {
+        if (!k.startsWith(tenantPrefix)) continue;
         keysToDelete.add(k);
         evictFinanceMemoryKey(k);
       }
-      memoryTagIndex.delete(tag);
     }
   }
 
@@ -266,11 +275,12 @@ export async function invalidateFinanceTags(
       for (const tag of tags) {
         const tagKey = `t:${schoolId}:v1:tag:${tag}`;
         const redisKeys = await redis.smembers(tagKey);
-        if (redisKeys && redisKeys.length > 0) {
-          for (const rk of redisKeys) {
+        const scopedRedisKeys = (redisKeys || []).filter((rk) => rk.startsWith(tenantPrefix));
+        if (scopedRedisKeys.length > 0) {
+          for (const rk of scopedRedisKeys) {
             keysToDelete.add(rk);
           }
-          await redis.del(...redisKeys);
+          await redis.del(...scopedRedisKeys);
         }
         await redis.del(tagKey);
       }
@@ -283,7 +293,9 @@ export async function invalidateFinanceTags(
 
   // Also clean up any lingering memory entries found in Redis
   for (const k of keysToDelete) {
-    evictFinanceMemoryKey(k);
+    if (k.startsWith(tenantPrefix)) {
+      evictFinanceMemoryKey(k);
+    }
   }
 }
 
