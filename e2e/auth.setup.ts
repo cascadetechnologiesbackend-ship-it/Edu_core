@@ -4,6 +4,14 @@ import path from "path";
 
 const AUTH_DIR = path.resolve(process.cwd(), "playwright/.auth");
 
+async function openCredentialsLogin(page: import("@playwright/test").Page) {
+  await page.goto("/login");
+  const credBtn = page.locator('button:has-text("Sign in with custom credentials")');
+  if (await credBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await credBtn.click();
+  }
+}
+
 setup("authenticate users and save storageState", async ({ browser }) => {
   if (!fs.existsSync(AUTH_DIR)) {
     fs.mkdirSync(AUTH_DIR, { recursive: true });
@@ -12,7 +20,7 @@ setup("authenticate users and save storageState", async ({ browser }) => {
   // 1. Setup Admin storageState
   const adminContext = await browser.newContext();
   const adminPage = await adminContext.newPage();
-  await adminPage.goto("/login");
+  await openCredentialsLogin(adminPage);
   await adminPage.fill('input[id="login-email"]', "school_admin1@school.edu.in");
   await adminPage.fill('input[id="login-password"]', "schoolmitra_dev");
   await adminPage.press('input[id="login-password"]', "Enter");
@@ -23,7 +31,7 @@ setup("authenticate users and save storageState", async ({ browser }) => {
   // 2. Setup Parent storageState
   const parentContext = await browser.newContext();
   const parentPage = await parentContext.newPage();
-  await parentPage.goto("/login");
+  await openCredentialsLogin(parentPage);
   await parentPage.fill('input[id="login-email"]', "parent_1001@school.edu.in");
   await parentPage.fill('input[id="login-password"]', "schoolmitra_dev");
   await parentPage.click('button[type="submit"]');
@@ -34,7 +42,7 @@ setup("authenticate users and save storageState", async ({ browser }) => {
   // 3. Setup Teacher storageState
   const teacherContext = await browser.newContext();
   const teacherPage = await teacherContext.newPage();
-  await teacherPage.goto("/login");
+  await openCredentialsLogin(teacherPage);
   await teacherPage.fill('input[id="login-email"]', "teacher1@school.edu.in");
   await teacherPage.fill('input[id="login-password"]', "schoolmitra_dev");
   await teacherPage.click('button[type="submit"]');
@@ -45,7 +53,7 @@ setup("authenticate users and save storageState", async ({ browser }) => {
   // 4. Setup Accountant storageState
   const accountantContext = await browser.newContext();
   const accountantPage = await accountantContext.newPage();
-  await accountantPage.goto("/login");
+  await openCredentialsLogin(accountantPage);
   await accountantPage.fill('input[id="login-email"]', "accountant1@school.edu.in");
   await accountantPage.fill('input[id="login-password"]', "schoolmitra_dev");
   await accountantPage.click('button[type="submit"]');

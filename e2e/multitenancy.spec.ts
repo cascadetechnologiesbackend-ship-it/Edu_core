@@ -6,6 +6,10 @@ test.describe("Multi-Tenant Subdomain Routing & Isolation Workflows", () => {
   }) => {
     // 1. Visit valid school subdomain saraswati
     await page.goto("http://saraswati.localhost:3002/login");
+    const credBtn = page.locator('button:has-text("Sign in with custom credentials")');
+    if (await credBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await credBtn.click();
+    }
 
     // 2. Assert page header or login button is visible
     await expect(page.locator('button[type="submit"]')).toBeVisible({

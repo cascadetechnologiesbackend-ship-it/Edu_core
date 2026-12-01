@@ -11,6 +11,10 @@ test.describe("S6: Super Admin Platform Dashboard & Tenant Impersonation E2E", (
   }) => {
     // 1. Login as SUPER_ADMIN
     await page.goto("/login");
+    const credBtn = page.locator('button:has-text("Sign in with custom credentials")');
+    if (await credBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await credBtn.click();
+    }
     await page.fill('input[id="login-email"]', SUPER_ADMIN_EMAIL);
     await page.fill('input[id="login-password"]', SUPER_ADMIN_PASSWORD);
     await page.click('button[type="submit"]');
