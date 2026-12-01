@@ -1,5 +1,5 @@
 import { db, parentFeedCards } from "@schoolmitra/database";
-import { and, eq, lte, inArray } from "drizzle-orm";
+import { and, eq, lte, inArray, sql } from "drizzle-orm";
 import { DerivedFeedCard } from "./types";
 
 /**
@@ -38,11 +38,18 @@ export async function syncParentFeedCards(
   const safeCards = Array.isArray(cards) ? cards : [];
   const now = new Date();
 
+  // Serialize concurrent feed reconciliation per (schoolId, studentId) to prevent 40P01 deadlocks
+  if (typeof txDb.execute === "function") {
+    const lockKey = `pfc:${schoolId}:${studentId}`;
+    await txDb.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+  }
+
   // 1. Delete already-expired cards for this student
   await txDb
     .delete(parentFeedCards)
     .where(
       and(
+        eq(parentFeedCards.schoolId, schoolId),
         eq(parentFeedCards.studentId, studentId),
         lte(parentFeedCards.expiresAt, now)
       )
@@ -52,13 +59,21 @@ export async function syncParentFeedCards(
     // If derived set is empty, clear remaining unexpired cards for this student
     await txDb
       .delete(parentFeedCards)
-      .where(eq(parentFeedCards.studentId, studentId));
+      .where(
+        and(
+          eq(parentFeedCards.schoolId, schoolId),
+          eq(parentFeedCards.studentId, studentId)
+        )
+      );
     return;
   }
 
   // 2. Fetch all current unexpired cards for this student to reconcile
   const allCurrentInDb = await txDb.query.parentFeedCards.findMany({
-    where: eq(parentFeedCards.studentId, studentId),
+    where: and(
+      eq(parentFeedCards.schoolId, schoolId),
+      eq(parentFeedCards.studentId, studentId)
+    ),
   });
 
   const matchedDbCardIds = new Set<string>();
@@ -156,6 +171,11 @@ export async function syncParentFeedCards(
   if (idsToRemove.length > 0) {
     await txDb
       .delete(parentFeedCards)
-      .where(inArray(parentFeedCards.id, idsToRemove));
+      .where(
+        and(
+          eq(parentFeedCards.schoolId, schoolId),
+          inArray(parentFeedCards.id, idsToRemove)
+        )
+      );
   }
 }
