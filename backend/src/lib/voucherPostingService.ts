@@ -1132,10 +1132,11 @@ export async function rejectManualVoucher(
 }
 
 /**
- * Cancels a POSTED voucher by creating a mirrored JOURNAL reversal voucher (never deletes).
+ * Cancels a POSTED voucher inside an existing transaction by creating a mirrored JOURNAL reversal voucher (never deletes).
  * Enforces OPEN fiscal period and partial unique index on (schoolId, reversedVoucherId).
  */
-export async function cancelPostedVoucher(
+export async function cancelPostedVoucherInTx(
+  tx: any,
   schoolId: string,
   voucherId: string,
   reason: string,
@@ -1146,140 +1147,161 @@ export async function cancelPostedVoucher(
     throw new Error("Cancellation reason is required.");
   }
 
-  return withTenant(schoolId, async (tx) => {
-    const original = await tx.query.vouchers.findFirst({
-      where: and(eq(vouchers.id, voucherId), eq(vouchers.schoolId, schoolId)),
-      with: { lines: true },
-    });
-    if (!original) throw new Error("Voucher not found.");
-    if (original.status !== "POSTED") {
-      throw new Error("Only POSTED vouchers can be cancelled.");
-    }
-
-    const existingReversal = await tx.query.vouchers.findFirst({
-      where: and(
-        eq(vouchers.schoolId, schoolId),
-        eq(vouchers.reversedVoucherId, original.id),
-      ),
-      columns: { id: true },
-    });
-    if (existingReversal) {
-      throw new Error("This voucher has already been reversed.");
-    }
-
-    const revDateIso = reversalDate ? toIsoDate(reversalDate) : original.voucherDate;
-    await assertFiscalPeriodOpenForPosting(schoolId, revDateIso, tx);
-
-    const fy = getIndianFyLabel(revDateIso);
-    const seq = await getNextSequenceValue(schoolId, `voucher:JOURNAL:${fy}`, tx);
-    const revNumber = `JOU-${fy}-${String(seq).padStart(4, "0")}`;
-
-    const [reversal] = await tx
-      .insert(vouchers)
-      .values({
-        schoolId,
-        academicYearId: original.academicYearId,
-        voucherType: "JOURNAL",
-        voucherNumber: revNumber,
-        voucherDate: revDateIso,
-        narration: `Reversal of ${original.voucherNumber}: ${reason.trim()}`,
-        partyType: original.partyType,
-        partyId: original.partyId,
-        bankAccountId: original.bankAccountId ?? null,
-        costCentreId: original.costCentreId ?? null,
-        amount: original.amount,
-        tdsRate: original.tdsRate,
-        status: "POSTED",
-        sourceType: "ADJUSTMENT",
-        sourceId: original.id,
-        reversedVoucherId: original.id,
-        preparedById: actor.userId,
-        approvedById: actor.userId,
-        approvedAt: new Date(),
-      })
-      .returning();
-
-    if (!reversal) throw new Error("Failed to create reversal voucher.");
-
-    const revLines = await tx
-      .insert(voucherLines)
-      .values(
-        original.lines.map((l) => ({
-          schoolId,
-          voucherId: reversal.id,
-          accountId: l.accountId,
-          costCentreId: l.costCentreId ?? original.costCentreId ?? null,
-          debitAmount: l.creditAmount,
-          creditAmount: l.debitAmount,
-          taxRate: l.taxRate,
-          taxAmount: l.taxAmount,
-          particulars: `Reversal: ${l.particulars || original.narration}`,
-        })),
-      )
-      .returning();
-
-    const firstLedgerId = await postLinesToLedger(tx, {
-      schoolId,
-      voucher: reversal,
-      insertedLines: revLines,
-      bankAccountId: original.bankAccountId ?? null,
-      actorUserId: actor.userId,
-    });
-
-    await syncBankBalancesFromVoucherLines(
-      tx,
-      schoolId,
-      revLines,
-      original.bankAccountId ?? null,
-    );
-
-    await tx
-      .update(vouchers)
-      .set({ ledgerTransactionId: firstLedgerId, updatedAt: new Date() })
-      .where(and(eq(vouchers.id, reversal.id), eq(vouchers.schoolId, schoolId)));
-
-    await tx
-      .update(vouchers)
-      .set({ status: "CANCELLED", updatedAt: new Date() })
-      .where(and(eq(vouchers.id, original.id), eq(vouchers.schoolId, schoolId)));
-
-    await tx.insert(auditLogs).values([
-      {
-        schoolId,
-        userId: actor.userId,
-        userEmail: actor.email || "admin@schoolmitra.internal",
-        userRole: actor.role,
-        action: "WRITE",
-        tableName: "vouchers",
-        recordId: original.id,
-        purposeId: "voucher_cancel",
-        ipAddress: "0.0.0.0",
-        userAgent: "VoucherPostingService",
-        metadata: {
-          voucherNumber: original.voucherNumber,
-          newStatus: "CANCELLED",
-          reversalVoucherId: reversal.id,
-          reason: reason.trim(),
-        },
-      },
-      {
-        schoolId,
-        userId: actor.userId,
-        userEmail: actor.email || "admin@schoolmitra.internal",
-        userRole: actor.role,
-        action: "WRITE",
-        tableName: "vouchers",
-        recordId: reversal.id,
-        purposeId: "voucher_reversal_create",
-        ipAddress: "0.0.0.0",
-        userAgent: "VoucherPostingService",
-        metadata: {
-          voucherNumber: revNumber,
-          reversedVoucherId: original.id,
-        },
-      },
-    ]);
-
-    return { cancelledVoucherId: original.id, reversalVoucher: reversal };
+  const original = await tx.query.vouchers.findFirst({
+    where: and(eq(vouchers.id, voucherId), eq(vouchers.schoolId, schoolId)),
+    with: { lines: true },
   });
+  if (!original) throw new Error("Voucher not found.");
+  if (original.status !== "POSTED") {
+    throw new Error("Only POSTED vouchers can be cancelled.");
+  }
+
+  const existingReversal = await tx.query.vouchers.findFirst({
+    where: and(
+      eq(vouchers.schoolId, schoolId),
+      eq(vouchers.reversedVoucherId, original.id),
+    ),
+    columns: { id: true },
+  });
+  if (existingReversal) {
+    throw new Error("This voucher has already been reversed.");
+  }
+
+  const revDateIso = reversalDate ? toIsoDate(reversalDate) : original.voucherDate;
+  await assertFiscalPeriodOpenForPosting(schoolId, revDateIso, tx);
+
+  const fy = getIndianFyLabel(revDateIso);
+  const seq = await getNextSequenceValue(schoolId, `voucher:JOURNAL:${fy}`, tx);
+  const revNumber = `JOU-${fy}-${String(seq).padStart(4, "0")}`;
+
+  const [reversal] = await tx
+    .insert(vouchers)
+    .values({
+      schoolId,
+      academicYearId: original.academicYearId,
+      voucherType: "JOURNAL",
+      voucherNumber: revNumber,
+      voucherDate: revDateIso,
+      narration: `Reversal of ${original.voucherNumber}: ${reason.trim()}`,
+      partyType: original.partyType,
+      partyId: original.partyId,
+      bankAccountId: original.bankAccountId ?? null,
+      costCentreId: original.costCentreId ?? null,
+      amount: original.amount,
+      tdsRate: original.tdsRate,
+      status: "POSTED",
+      sourceType: "ADJUSTMENT",
+      sourceId: original.id,
+      reversedVoucherId: original.id,
+      preparedById: actor.userId,
+      approvedById: actor.userId,
+      approvedAt: new Date(),
+    })
+    .returning();
+
+  if (!reversal) throw new Error("Failed to create reversal voucher.");
+
+  const revLines = await tx
+    .insert(voucherLines)
+    .values(
+      original.lines.map((l: any) => ({
+        schoolId,
+        voucherId: reversal.id,
+        accountId: l.accountId,
+        costCentreId: l.costCentreId ?? original.costCentreId ?? null,
+        debitAmount: l.creditAmount,
+        creditAmount: l.debitAmount,
+        taxRate: l.taxRate,
+        taxAmount: l.taxAmount,
+        particulars: `Reversal: ${l.particulars || original.narration}`,
+      })),
+    )
+    .returning();
+
+  const firstLedgerId = await postLinesToLedger(tx, {
+    schoolId,
+    voucher: reversal,
+    insertedLines: revLines,
+    bankAccountId: original.bankAccountId ?? null,
+    actorUserId: actor.userId,
+  });
+
+  await syncBankBalancesFromVoucherLines(
+    tx,
+    schoolId,
+    revLines,
+    original.bankAccountId ?? null,
+  );
+
+  await tx
+    .update(vouchers)
+    .set({ ledgerTransactionId: firstLedgerId, updatedAt: new Date() })
+    .where(and(eq(vouchers.id, reversal.id), eq(vouchers.schoolId, schoolId)));
+
+  await tx
+    .update(vouchers)
+    .set({ status: "CANCELLED", updatedAt: new Date() })
+    .where(and(eq(vouchers.id, original.id), eq(vouchers.schoolId, schoolId)));
+
+  await tx.insert(auditLogs).values([
+    {
+      schoolId,
+      userId: actor.userId,
+      userEmail: actor.email || "admin@schoolmitra.internal",
+      userRole: actor.role,
+      action: "WRITE",
+      tableName: "vouchers",
+      recordId: original.id,
+      purposeId: "voucher_cancel",
+      ipAddress: "0.0.0.0",
+      userAgent: "VoucherPostingService",
+      metadata: {
+        voucherNumber: original.voucherNumber,
+        newStatus: "CANCELLED",
+        reversalVoucherId: reversal.id,
+        reason: reason.trim(),
+      },
+    },
+    {
+      schoolId,
+      userId: actor.userId,
+      userEmail: actor.email || "admin@schoolmitra.internal",
+      userRole: actor.role,
+      action: "WRITE",
+      tableName: "vouchers",
+      recordId: reversal.id,
+      purposeId: "voucher_reversal_create",
+      ipAddress: "0.0.0.0",
+      userAgent: "VoucherPostingService",
+      metadata: {
+        voucherNumber: revNumber,
+        reversedVoucherId: original.id,
+      },
+    },
+  ]);
+
+  return { cancelledVoucherId: original.id, reversalVoucher: reversal };
+}
+
+/**
+ * Cancels a POSTED voucher by creating a mirrored JOURNAL reversal voucher (never deletes).
+ * Enforces OPEN fiscal period and partial unique index on (schoolId, reversedVoucherId).
+ */
+export async function cancelPostedVoucher(
+  schoolId: string,
+  voucherId: string,
+  reason: string,
+  actor: VoucherActor,
+  reversalDate?: string | Date,
+  txOrDb?: any,
+) {
+  if (!reason || reason.trim().length < 3) {
+    throw new Error("Cancellation reason is required.");
+  }
+
+  return txOrDb
+    ? cancelPostedVoucherInTx(txOrDb, schoolId, voucherId, reason, actor, reversalDate)
+    : withTenant(schoolId, (tx) =>
+        cancelPostedVoucherInTx(tx, schoolId, voucherId, reason, actor, reversalDate),
+      );
 }

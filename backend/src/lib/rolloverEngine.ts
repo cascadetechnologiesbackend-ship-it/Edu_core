@@ -4,10 +4,13 @@ import {
   academicTerms,
   academicYears,
   accountLedgerTransactions,
+  admissionApplications,
   alumni,
   auditLogs,
   boardProfiles,
+  boardRegistrations,
   bookIssues,
+  chequeInstruments,
   classBoards,
   classSubjects,
   classes,
@@ -29,10 +32,10 @@ import {
   studentBusPasses,
   studentClassHistory,
   students,
-  voucherLines,
   vouchers,
 } from "@/db/schema";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { cancelPostedVoucherInTx } from "./voucherPostingService";
 import {
   fromPaise,
   toPaise,
@@ -746,7 +749,10 @@ export async function executeRolloverRun(
       .update(rolloverRuns)
       .set({
         toYearId: cloned.toYearId,
-        idMapJson: cloned.idMap,
+        idMapJson: {
+          ...((run.idMapJson as Record<string, unknown> | undefined) || {}),
+          ...cloned.idMap,
+        },
         status: "EXECUTING",
         executedById: actor.userId,
         approvedById: run.approvedById ?? actor.userId,
@@ -987,15 +993,35 @@ export async function executeRolloverRun(
       }
     }
 
+    const rolloverVouchersMap: Record<string, string> = {
+      ...(((run.idMapJson as any)?.rolloverVouchers as Record<string, string> | undefined) || {}),
+    };
+    const rolloverClaimsMap: Record<string, string> = {
+      ...(((run.idMapJson as any)?.rolloverClaims as Record<string, string> | undefined) || {}),
+    };
+    const createdFeeVoucherSink: Array<{ voucherId: string; sourceId: string }> = [];
+
     for (const stu of activeStudents) {
       if (stu.rteApplicant) {
-        await applyRteStatutoryExemption(schoolId, stu.id, tx);
+        const rteRes = await applyRteStatutoryExemption(schoolId, stu.id, tx);
+        if (rteRes?.claimId) {
+          rolloverClaimsMap[rteRes.claimId] = stu.id;
+          if (rteRes.voucherId) {
+            rolloverVouchersMap[rteRes.voucherId] = rteRes.claimId;
+          }
+        }
       }
       newInvoicesCount += await autoAssignFeeStructuresToStudent(
         stu.id,
         tx,
         schoolId,
+        undefined,
+        createdFeeVoucherSink,
       );
+    }
+
+    for (const v of createdFeeVoucherSink) {
+      rolloverVouchersMap[v.voucherId] = v.sourceId;
     }
 
     // Step 4: SWITCH_AND_LOCK + activate WP12a pendingBoardSwitch if scheduled for toYearId
@@ -1076,6 +1102,12 @@ export async function executeRolloverRun(
       .update(rolloverRuns)
       .set({
         status: "COMPLETED",
+        idMapJson: {
+          ...((run.idMapJson as Record<string, unknown> | undefined) || {}),
+          ...cloned.idMap,
+          rolloverVouchers: rolloverVouchersMap,
+          rolloverClaims: rolloverClaimsMap,
+        },
         updatedAt: now,
       })
       .where(eq(rolloverRuns.id, run.id));
@@ -1161,6 +1193,10 @@ export async function rollbackRolloverRun(
       throw new Error("Typed confirmation does not match target academic year label.");
     }
 
+    if (run.status === "ROLLED_BACK") {
+      return { rolledBackStudents: 0, status: "ROLLED_BACK" as const };
+    }
+
     // Fail-closed guard if live operations occurred in toYear
     const existingPaymentsRows = await tx
       .select({ id: feePayments.id })
@@ -1188,6 +1224,61 @@ export async function rollbackRolloverRun(
       );
     }
 
+    const snapshots = await tx.query.rolloverStudentDecisions.findMany({
+      where: and(
+        eq(rolloverStudentDecisions.runId, run.id),
+        eq(rolloverStudentDecisions.schoolId, schoolId),
+      ),
+    });
+    const runStudentIds = new Set(snapshots.map((s) => s.studentId));
+
+    const toYearClaimRows = await tx
+      .select({
+        id: rteReimbursementClaims.id,
+        studentId: rteReimbursementClaims.studentId,
+        claimStatus: rteReimbursementClaims.claimStatus,
+      })
+      .from(rteReimbursementClaims)
+      .where(
+        and(
+          eq(rteReimbursementClaims.schoolId, schoolId),
+          eq(rteReimbursementClaims.academicYearId, toYear.id),
+        ),
+      );
+    if (toYearClaimRows.some((c) => c.claimStatus !== "ACCRUED")) {
+      throw new Error(
+        "ROLLBACK_BLOCKED: Target academic year has RTE claims already submitted or settled with state authorities.",
+      );
+    }
+    const toYearAccruedClaimById = new Map(toYearClaimRows.map((c) => [c.id, c]));
+
+    const toYearInvoiceRows = await tx
+      .select({
+        id: feeInvoices.id,
+        studentId: feeInvoices.studentId,
+        paidAmount: feeInvoices.paidAmount,
+        status: feeInvoices.status,
+      })
+      .from(feeInvoices)
+      .where(
+        and(
+          eq(feeInvoices.schoolId, schoolId),
+          eq(feeInvoices.academicYearId, toYear.id),
+        ),
+      );
+    if (
+      toYearInvoiceRows.some(
+        (inv) =>
+          toPaise(inv.paidAmount || "0") > 0n ||
+          (inv.status !== "PENDING" && inv.status !== "CANCELLED"),
+      )
+    ) {
+      throw new Error(
+        "ROLLBACK_BLOCKED: Target academic year already has settled or modified fee invoices.",
+      );
+    }
+    const toYearUnpaidInvoiceById = new Map(toYearInvoiceRows.map((inv) => [inv.id, inv]));
+
     const toYearVouchers = await tx.query.vouchers.findMany({
       where: and(
         eq(vouchers.schoolId, schoolId),
@@ -1195,6 +1286,8 @@ export async function rollbackRolloverRun(
       ),
       columns: {
         id: true,
+        voucherNumber: true,
+        voucherDate: true,
         voucherType: true,
         sourceType: true,
         sourceId: true,
@@ -1203,83 +1296,232 @@ export async function rollbackRolloverRun(
       },
     });
 
-    const rollbackVoucherIds: string[] = [];
+    const unpostedVoidVoucherIds: string[] = [];
+    const postedReversalVouchers: Array<{ id: string; voucherDate: string }> = [];
+
     if (toYearVouchers.length > 0) {
-      const toYearClaimRows = await tx
-        .select({ id: rteReimbursementClaims.id })
-        .from(rteReimbursementClaims)
-        .where(
-          and(
-            eq(rteReimbursementClaims.schoolId, schoolId),
-            eq(rteReimbursementClaims.academicYearId, toYear.id),
-          ),
-        );
-      const toYearClaimIds = new Set(toYearClaimRows.map((c) => c.id));
-
-      const toYearUnpaidInvoiceRows = await tx
-        .select({ id: feeInvoices.id, paidAmount: feeInvoices.paidAmount })
-        .from(feeInvoices)
-        .where(
-          and(
-            eq(feeInvoices.schoolId, schoolId),
-            eq(feeInvoices.academicYearId, toYear.id),
-          ),
-        );
-      const toYearUnpaidInvoiceIds = new Set(
-        toYearUnpaidInvoiceRows
-          .filter((inv) => toPaise(inv.paidAmount || "0") === 0n)
-          .map((inv) => inv.id),
-      );
-
       const candidateIds = toYearVouchers.map((v) => v.id);
-      const reversingRefs = await tx
-        .select({ reversedVoucherId: vouchers.reversedVoucherId })
-        .from(vouchers)
+
+      // Block if any voucher has bank reconciliation (RECONCILED/DISPUTED) or external instrument/fee linkage
+      const reconciledLedgerRows = await tx
+        .select({ voucherId: accountLedgerTransactions.voucherId })
+        .from(accountLedgerTransactions)
         .where(
           and(
-            eq(vouchers.schoolId, schoolId),
-            inArray(vouchers.reversedVoucherId, candidateIds),
+            eq(accountLedgerTransactions.schoolId, schoolId),
+            inArray(accountLedgerTransactions.voucherId, candidateIds),
+            ne(accountLedgerTransactions.bankReconciliationStatus, "UNRECONCILED"),
           ),
         );
-      const reversedTargetIds = new Set(
-        reversingRefs
-          .map((r) => r.reversedVoucherId)
+      if (reconciledLedgerRows.length > 0) {
+        throw new Error(
+          "ROLLBACK_BLOCKED: Target academic year has bank-reconciled or disputed ledger transactions.",
+        );
+      }
+
+      const linkedCheques = await tx
+        .select({ id: chequeInstruments.id })
+        .from(chequeInstruments)
+        .where(
+          and(
+            eq(chequeInstruments.schoolId, schoolId),
+            inArray(chequeInstruments.voucherId, candidateIds),
+          ),
+        )
+        .limit(1);
+      if (linkedCheques.length > 0) {
+        throw new Error(
+          "ROLLBACK_BLOCKED: Target academic year has cheques/PDC instruments tied to financial vouchers.",
+        );
+      }
+
+      const linkedAdmissions = await tx
+        .select({ id: admissionApplications.id })
+        .from(admissionApplications)
+        .where(
+          and(
+            eq(admissionApplications.schoolId, schoolId),
+            inArray(admissionApplications.registrationFeeVoucherId, candidateIds),
+          ),
+        )
+        .limit(1);
+      const linkedBoards = await tx
+        .select({ id: boardRegistrations.id })
+        .from(boardRegistrations)
+        .where(
+          and(
+            eq(boardRegistrations.schoolId, schoolId),
+            inArray(boardRegistrations.feeVoucherId, candidateIds),
+          ),
+        )
+        .limit(1);
+      if (linkedAdmissions.length > 0 || linkedBoards.length > 0) {
+        throw new Error(
+          "ROLLBACK_BLOCKED: Target academic year has admission or board-exam financial vouchers.",
+        );
+      }
+
+      // Query ledger counts per candidate voucher sequentially to verify unposted vs posted
+      const ledgerRows = await tx
+        .select({ voucherId: accountLedgerTransactions.voucherId })
+        .from(accountLedgerTransactions)
+        .where(
+          and(
+            eq(accountLedgerTransactions.schoolId, schoolId),
+            inArray(accountLedgerTransactions.voucherId, candidateIds),
+          ),
+        );
+      const vouchersWithLedger = new Set(
+        ledgerRows
+          .map((r) => r.voucherId)
           .filter((id): id is string => Boolean(id)),
       );
 
+      // Build exclusive run ownership map + previously rolled-back rollover run voucher history for idempotency
+      const runOwnedVouchers: Record<string, string> = {
+        ...(((run.idMapJson as any)?.rolloverVouchers as Record<string, string> | undefined) || {}),
+      };
+      const priorRolledBackRuns = await tx.query.rolloverRuns.findMany({
+        where: and(
+          eq(rolloverRuns.schoolId, schoolId),
+          eq(rolloverRuns.toYearId, toYear.id),
+          eq(rolloverRuns.status, "ROLLED_BACK"),
+        ),
+        columns: { idMapJson: true },
+      });
+      const priorRolledBackVoucherIds = new Set<string>();
+      for (const pr of priorRolledBackRuns) {
+        const rv = ((pr.idMapJson as any)?.rolloverVouchers || {}) as Record<string, string>;
+        for (const vid of Object.keys(rv)) {
+          priorRolledBackVoucherIds.add(vid);
+        }
+      }
+
+      const voucherById = new Map(toYearVouchers.map((v) => [v.id, v]));
+      const reversalByTargetId = new Map<string, (typeof toYearVouchers)[number]>();
       for (const v of toYearVouchers) {
-        const isRollbackEligibleRteAccrual =
-          v.sourceType === "RTE_REIMBURSEMENT" &&
-          v.voucherType === "JOURNAL" &&
-          Boolean(v.sourceId && toYearClaimIds.has(v.sourceId));
-        const isRollbackEligibleFeeAccrual =
+        if (v.reversedVoucherId) {
+          reversalByTargetId.set(v.reversedVoucherId, v);
+        }
+      }
+
+      const isOwnedByCurrentRun = (v: (typeof toYearVouchers)[number]): boolean => {
+        if (!v.sourceId) return false;
+        if (!Object.prototype.hasOwnProperty.call(runOwnedVouchers, v.id)) return false;
+        if (runOwnedVouchers[v.id] !== v.sourceId) return false;
+
+        if (v.sourceType === "RTE_REIMBURSEMENT" && v.voucherType === "JOURNAL") {
+          const claim = toYearAccruedClaimById.get(v.sourceId);
+          return Boolean(claim && claim.claimStatus === "ACCRUED" && runStudentIds.has(claim.studentId));
+        }
+        if (
           (v.sourceType === "FEE_PAYMENT" || v.sourceType === "LATE_FEE_ACCRUAL") &&
-          (v.voucherType === "SALES" || v.voucherType === "DEBIT_NOTE") &&
-          Boolean(v.sourceId && toYearUnpaidInvoiceIds.has(v.sourceId));
-
-        const isCleanAutoAccrual =
-          v.status === "POSTED" &&
-          v.reversedVoucherId === null &&
-          !reversedTargetIds.has(v.id) &&
-          (isRollbackEligibleRteAccrual || isRollbackEligibleFeeAccrual);
-
-        if (!isCleanAutoAccrual) {
-          throw new Error(
-            "ROLLBACK_BLOCKED: Target academic year already has live financial vouchers, fee payments, or attendance records.",
+          (v.voucherType === "SALES" || v.voucherType === "DEBIT_NOTE")
+        ) {
+          const inv = toYearUnpaidInvoiceById.get(v.sourceId);
+          return Boolean(
+            inv &&
+              toPaise(inv.paidAmount || "0") === 0n &&
+              inv.status === "PENDING" &&
+              runStudentIds.has(inv.studentId),
           );
         }
-        rollbackVoucherIds.push(v.id);
+        return false;
+      };
+
+      const isAlreadyReversedRolloverOriginal = (v: (typeof toYearVouchers)[number]): boolean => {
+        if (v.status !== "CANCELLED") return false;
+        const ownedHistorically =
+          Object.prototype.hasOwnProperty.call(runOwnedVouchers, v.id) ||
+          priorRolledBackVoucherIds.has(v.id);
+        if (!ownedHistorically) return false;
+        if (!vouchersWithLedger.has(v.id)) return true; // voided unposted
+        const rev = reversalByTargetId.get(v.id);
+        return Boolean(
+          rev &&
+            rev.status === "POSTED" &&
+            rev.sourceType === "ADJUSTMENT" &&
+            rev.reversedVoucherId === v.id,
+        );
+      };
+
+      const UNPOSTED_STATUSES = new Set(["DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED"]);
+
+      for (const v of toYearVouchers) {
+        if (isAlreadyReversedRolloverOriginal(v)) {
+          continue;
+        }
+        if (
+          v.status === "POSTED" &&
+          v.sourceType === "ADJUSTMENT" &&
+          v.reversedVoucherId
+        ) {
+          const targetOrig = voucherById.get(v.reversedVoucherId);
+          if (targetOrig && isAlreadyReversedRolloverOriginal(targetOrig)) {
+            continue;
+          }
+        }
+        if (
+          UNPOSTED_STATUSES.has(v.status) &&
+          !vouchersWithLedger.has(v.id) &&
+          !reversalByTargetId.has(v.id) &&
+          isOwnedByCurrentRun(v)
+        ) {
+          unpostedVoidVoucherIds.push(v.id);
+          continue;
+        }
+        if (
+          v.status === "POSTED" &&
+          v.reversedVoucherId === null &&
+          !reversalByTargetId.has(v.id) &&
+          isOwnedByCurrentRun(v)
+        ) {
+          postedReversalVouchers.push({ id: v.id, voucherDate: String(v.voucherDate) });
+          continue;
+        }
+
+        throw new Error(
+          "ROLLBACK_BLOCKED: Target academic year already has live financial vouchers, fee payments, or attendance records.",
+        );
       }
     }
 
-    const snapshots = await tx.query.rolloverStudentDecisions.findMany({
-      where: and(
-        eq(rolloverStudentDecisions.runId, run.id),
-        eq(rolloverStudentDecisions.schoolId, schoolId),
-      ),
-    });
-
     const now = new Date();
+    // 1. Reverse or void ONLY verified run-owned system accrual vouchers using supported accounting lifecycle (never delete)
+    for (const voidId of unpostedVoidVoucherIds) {
+      await tx
+        .update(vouchers)
+        .set({ status: "CANCELLED", updatedAt: now })
+        .where(and(eq(vouchers.id, voidId), eq(vouchers.schoolId, schoolId)));
+      await tx.insert(auditLogs).values({
+        schoolId,
+        userId: actor.userId,
+        userEmail: actor.email || "admin@schoolmitra.internal",
+        userRole: actor.role,
+        action: "WRITE",
+        tableName: "vouchers",
+        recordId: voidId,
+        purposeId: "rollover_voucher_void",
+        ipAddress: "0.0.0.0",
+        userAgent: "RolloverEngine",
+        metadata: {
+          runId: run.id,
+          toYearId: toYear.id,
+          newStatus: "CANCELLED",
+        },
+      });
+    }
+
+    for (const rv of postedReversalVouchers) {
+      await cancelPostedVoucherInTx(
+        tx,
+        schoolId,
+        rv.id,
+        `Rollover rollback (${toYear.label}) for run ${run.id}`,
+        actor,
+        rv.voucherDate,
+      );
+    }
     const gradStudentIds: string[] = [];
     for (const snap of snapshots) {
       if (snap.isGraduating) gradStudentIds.push(snap.studentId);
@@ -1347,35 +1589,6 @@ export async function rollbackRolloverRun(
           eq(feeCarryForwards.toAcademicYearId, toYear.id),
         ),
       );
-
-    if (rollbackVoucherIds.length > 0) {
-      await tx
-        .delete(accountLedgerTransactions)
-        .where(
-          and(
-            eq(accountLedgerTransactions.schoolId, schoolId),
-            inArray(accountLedgerTransactions.voucherId, rollbackVoucherIds),
-          ),
-        );
-
-      await tx
-        .delete(voucherLines)
-        .where(
-          and(
-            eq(voucherLines.schoolId, schoolId),
-            inArray(voucherLines.voucherId, rollbackVoucherIds),
-          ),
-        );
-
-      await tx
-        .delete(vouchers)
-        .where(
-          and(
-            eq(vouchers.schoolId, schoolId),
-            inArray(vouchers.id, rollbackVoucherIds),
-          ),
-        );
-    }
 
     await tx
       .delete(rteReimbursementClaims)

@@ -6,6 +6,7 @@ const {
   mockWithTenant,
   mockAutoAssignFees,
   mockApplyRteExemption,
+  mockCancelPostedVoucherInTx,
   makeSelectChain,
 } = vi.hoisted(() => {
   const selectChain = (rows: unknown[] = []) => {
@@ -21,8 +22,8 @@ const {
   };
   const tx = {
     query: {
-      rolloverRuns: { findFirst: vi.fn() },
-      rolloverStudentDecisions: { findMany: vi.fn() },
+      rolloverRuns: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      rolloverStudentDecisions: { findMany: vi.fn().mockResolvedValue([]) },
       academicYears: { findFirst: vi.fn() },
       classes: { findMany: vi.fn() },
       sections: { findMany: vi.fn() },
@@ -49,8 +50,17 @@ const {
       async (_s: string, fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
     ),
     mockAutoAssignFees: vi.fn().mockResolvedValue(1),
-    mockApplyRteExemption: vi.fn().mockResolvedValue({ applied: true }),
+    mockApplyRteExemption: vi.fn().mockResolvedValue({ applied: true, claimId: null, voucherId: null }),
+    mockCancelPostedVoucherInTx: vi.fn().mockResolvedValue({ cancelledVoucherId: "vch-rte-1", reversalVoucher: { id: "vch-rev-1" } }),
     makeSelectChain: selectChain,
+  };
+});
+
+vi.mock("../voucherPostingService", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    cancelPostedVoucherInTx: mockCancelPostedVoucherInTx,
   };
 });
 
@@ -210,6 +220,8 @@ describe("WP11 Academic Year Rollover Orchestrator", () => {
       fromYearId: "ay-from",
       toYearId: "ay-to",
     });
+    mockTx.query.rolloverRuns.findMany.mockResolvedValue([]);
+    mockTx.query.rolloverStudentDecisions.findMany.mockResolvedValue([]);
     mockTx.query.academicYears.findFirst.mockResolvedValue({
       id: "ay-to",
       label: "2027-28",
@@ -332,20 +344,25 @@ describe("WP11 Academic Year Rollover Orchestrator", () => {
     expect(row.getCell(7).value).toBe("");
   });
 
-  it("allows clean rollback when only system rollover RTE accrual vouchers exist in toYear (AG-04)", async () => {
+  it("reverses run-owned POSTED RTE accrual voucher via cancelPostedVoucherInTx, voids unposted DRAFT voucher, and blocks foreign/reconciled vouchers (AG-04)", async () => {
+    const actor = { userId: "u-prin", email: "prin@school.test", role: "PRINCIPAL" };
+
+    // 1. Eligible POSTED run-owned RTE accrual voucher triggers reversal (never delete)
     mockTx.query.rolloverRuns.findFirst.mockResolvedValue({
       id: "run-clean",
       fromYearId: "ay-from",
       toYearId: "ay-to",
+      status: "COMPLETED",
+      idMapJson: { rolloverVouchers: { "vch-rte-1": "claim-1" } },
     });
-    mockTx.query.academicYears.findFirst.mockResolvedValue({
-      id: "ay-to",
-      label: "2027-28",
-    });
+    mockTx.query.rolloverRuns.findMany = vi.fn().mockResolvedValue([]);
+    mockTx.query.academicYears.findFirst.mockResolvedValue({ id: "ay-to", label: "2027-28" });
     mockTx.query.studentAttendance.findFirst.mockResolvedValue(null);
     mockTx.query.vouchers.findMany.mockResolvedValue([
       {
         id: "vch-rte-1",
+        voucherNumber: "JOU-2026-27-0001",
+        voucherDate: "2026-06-01",
         voucherType: "JOURNAL",
         sourceType: "RTE_REIMBURSEMENT",
         sourceId: "claim-1",
@@ -366,23 +383,112 @@ describe("WP11 Academic Year Rollover Orchestrator", () => {
       },
     ]);
     mockTx.update.mockImplementation(() => makeUpdateChain());
+    mockTx.insert.mockImplementation(() => makeInsertChain());
     mockTx.delete.mockImplementation(() => ({ where: vi.fn().mockResolvedValue([]) }));
 
     let selectIdx = 0;
     mockTx.select.mockImplementation(() => {
       selectIdx++;
       if (selectIdx === 1) return makeSelectChain([]); // feePayments (empty)
-      if (selectIdx === 2) return makeSelectChain([{ id: "claim-1" }]); // rteReimbursementClaims
+      if (selectIdx === 2) return makeSelectChain([{ id: "claim-1", studentId: "stu-1", claimStatus: "ACCRUED" }]); // rteReimbursementClaims
       if (selectIdx === 3) return makeSelectChain([]); // feeInvoices
-      return makeSelectChain([]); // reversedVoucherId refs
+      if (selectIdx === 4) return makeSelectChain([]); // reconciledLedgerRows
+      if (selectIdx === 5) return makeSelectChain([]); // linkedCheques
+      if (selectIdx === 6) return makeSelectChain([]); // linkedAdmissions
+      if (selectIdx === 7) return makeSelectChain([]); // linkedBoards
+      return makeSelectChain([{ voucherId: "vch-rte-1" }]); // ledgerRows
     });
 
-    const res = await rollbackRolloverRun("school-1", "run-clean", "2027-28", {
-      userId: "u-prin",
-      email: "prin@school.test",
-      role: "PRINCIPAL",
-    });
+    const res = await rollbackRolloverRun("school-1", "run-clean", "2027-28", actor);
     expect(res).toEqual({ rolledBackStudents: 1, status: "ROLLED_BACK" });
-    expect(mockTx.delete).toHaveBeenCalled();
+    expect(mockCancelPostedVoucherInTx).toHaveBeenCalledWith(
+      mockTx,
+      "school-1",
+      "vch-rte-1",
+      expect.stringContaining("run-clean"),
+      actor,
+      "2026-06-01",
+    );
+
+    // 2. Unposted DRAFT rollover voucher is voided in-place (status = CANCELLED, never deleted)
+    vi.clearAllMocks();
+    mockTx.query.rolloverRuns.findFirst.mockResolvedValue({
+      id: "run-draft",
+      fromYearId: "ay-from",
+      toYearId: "ay-to",
+      status: "COMPLETED",
+      idMapJson: { rolloverVouchers: { "vch-draft-1": "inv-1" } },
+    });
+    mockTx.query.rolloverRuns.findMany = vi.fn().mockResolvedValue([]);
+    mockTx.query.academicYears.findFirst.mockResolvedValue({ id: "ay-to", label: "2027-28" });
+    mockTx.query.studentAttendance.findFirst.mockResolvedValue(null);
+    mockTx.query.vouchers.findMany.mockResolvedValue([
+      {
+        id: "vch-draft-1",
+        voucherNumber: "SAL-2026-27-0001",
+        voucherDate: "2026-06-01",
+        voucherType: "SALES",
+        sourceType: "FEE_PAYMENT",
+        sourceId: "inv-1",
+        status: "DRAFT",
+        reversedVoucherId: null,
+      },
+    ]);
+    mockTx.query.rolloverStudentDecisions.findMany.mockResolvedValue([
+      { studentId: "stu-1", isGraduating: false, previousClassId: "cls-1" },
+    ]);
+    mockTx.update.mockImplementation(() => makeUpdateChain());
+    mockTx.insert.mockImplementation(() => makeInsertChain());
+    mockTx.delete.mockImplementation(() => ({ where: vi.fn().mockResolvedValue([]) }));
+    let draftSelIdx = 0;
+    mockTx.select.mockImplementation(() => {
+      draftSelIdx++;
+      if (draftSelIdx === 1) return makeSelectChain([]);
+      if (draftSelIdx === 2) return makeSelectChain([]);
+      if (draftSelIdx === 3) return makeSelectChain([{ id: "inv-1", studentId: "stu-1", paidAmount: "0.00", status: "PENDING" }]);
+      return makeSelectChain([]);
+    });
+
+    const draftRes = await rollbackRolloverRun("school-1", "run-draft", "2027-28", actor);
+    expect(draftRes).toEqual({ rolledBackStudents: 1, status: "ROLLED_BACK" });
+    expect(mockCancelPostedVoucherInTx).not.toHaveBeenCalled();
+
+    // 3. Foreign RTE_REIMBURSEMENT voucher NOT owned by run.id triggers ROLLBACK_BLOCKED (no blind sourceType allowlist)
+    mockTx.query.rolloverRuns.findFirst.mockResolvedValue({
+      id: "run-foreign",
+      fromYearId: "ay-from",
+      toYearId: "ay-to",
+      status: "COMPLETED",
+      idMapJson: { rolloverVouchers: {} },
+    });
+    mockTx.query.vouchers.findMany.mockResolvedValue([
+      {
+        id: "vch-foreign-rte",
+        voucherDate: "2026-06-01",
+        voucherType: "JOURNAL",
+        sourceType: "RTE_REIMBURSEMENT",
+        sourceId: "claim-1",
+        status: "POSTED",
+        reversedVoucherId: null,
+      },
+    ]);
+    let foreignSelIdx = 0;
+    mockTx.select.mockImplementation(() => {
+      foreignSelIdx++;
+      if (foreignSelIdx === 1) return makeSelectChain([]);
+      if (foreignSelIdx === 2) return makeSelectChain([{ id: "claim-1", studentId: "stu-1", claimStatus: "ACCRUED" }]);
+      if (foreignSelIdx === 3) return makeSelectChain([]);
+      return makeSelectChain([]);
+    });
+    await expect(rollbackRolloverRun("school-1", "run-foreign", "2027-28", actor)).rejects.toThrow(/ROLLBACK_BLOCKED/);
+
+    // 4. Settled/submitted RTE claim triggers ROLLBACK_BLOCKED before voucher mutation
+    let settledSelIdx = 0;
+    mockTx.select.mockImplementation(() => {
+      settledSelIdx++;
+      if (settledSelIdx === 1) return makeSelectChain([]);
+      return makeSelectChain([{ id: "claim-settled", studentId: "stu-1", claimStatus: "SETTLED" }]);
+    });
+    await expect(rollbackRolloverRun("school-1", "run-foreign", "2027-28", actor)).rejects.toThrow(/ROLLBACK_BLOCKED/);
   });
 });

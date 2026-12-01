@@ -35,11 +35,11 @@ export interface FeeProrationMetadata {
   originalGrossAmount: string;
   proratedGrossAmount: string;
   basis:
-    | "MONTHLY_REMAINING_INCLUSIVE"
-    | "ACADEMIC_TERM_END_DATE"
-    | "STRUCTURE_DUE_DATE_FALLBACK"
-    | "FULL_YEAR_NO_PRORATION"
-    | "NONE";
+  | "MONTHLY_REMAINING_INCLUSIVE"
+  | "ACADEMIC_TERM_END_DATE"
+  | "STRUCTURE_DUE_DATE_FALLBACK"
+  | "FULL_YEAR_NO_PRORATION"
+  | "NONE";
 }
 
 export interface FeeProrationLinePreview {
@@ -349,6 +349,7 @@ export async function autoAssignFeeStructuresToStudent(
   tx?: any,
   schoolIdHint?: string,
   prorationContext?: FeeProrationContext,
+  createdVoucherSink?: Array<{ voucherId: string; sourceId: string }>,
 ): Promise<number> {
   const executeLogic = async (currentTx: any) => {
     if (typeof currentTx.execute === "function") {
@@ -557,7 +558,7 @@ export async function autoAssignFeeStructuresToStudent(
           : null;
 
       if (insertedInvId) {
-        await postFeeInvoiceAccrualVoucher(
+        const feeVoucherRes = await postFeeInvoiceAccrualVoucher(
           student.schoolId,
           {
             invoiceId: insertedInvId,
@@ -571,6 +572,12 @@ export async function autoAssignFeeStructuresToStudent(
           null,
           currentTx,
         );
+        if (createdVoucherSink && feeVoucherRes?.voucher?.id) {
+          createdVoucherSink.push({
+            voucherId: feeVoucherRes.voucher.id,
+            sourceId: insertedInvId,
+          });
+        }
       }
 
       generatedCount++;
@@ -608,17 +615,17 @@ export async function previewMidYearFeeProration(
   return withTenant(schoolId, async (tx) => {
     const activeYear = input.academicYearId
       ? await tx.query.academicYears.findFirst({
-          where: and(
-            eq(academicYears.id, input.academicYearId),
-            eq(academicYears.schoolId, schoolId),
-          ),
-        })
+        where: and(
+          eq(academicYears.id, input.academicYearId),
+          eq(academicYears.schoolId, schoolId),
+        ),
+      })
       : await tx.query.academicYears.findFirst({
-          where: and(
-            eq(academicYears.schoolId, schoolId),
-            eq(academicYears.isActive, true),
-          ),
-        });
+        where: and(
+          eq(academicYears.schoolId, schoolId),
+          eq(academicYears.isActive, true),
+        ),
+      });
 
     if (!activeYear) return null;
 
@@ -903,11 +910,11 @@ export async function recalculateStudentInvoices(
           balanceAmount: fromPaise(balancePaise),
           ...(existingDetails
             ? {
-                concessionDetails: {
-                  ...existingDetails,
-                  lastRecalculatedAt: new Date().toISOString(),
-                },
-              }
+              concessionDetails: {
+                ...existingDetails,
+                lastRecalculatedAt: new Date().toISOString(),
+              },
+            }
             : {}),
           updatedAt: new Date(),
         })
@@ -1086,7 +1093,12 @@ export async function applyRteStatutoryExemption(
   studentId: string,
   tx: any,
   stateReimbursementCapPaise: bigint = 0n,
-): Promise<{ applied: boolean; tuitionExemptedPaise: bigint }> {
+): Promise<{
+  applied: boolean;
+  tuitionExemptedPaise: bigint;
+  claimId?: string | null;
+  voucherId?: string | null;
+}> {
   await tx.execute(
     sql`SELECT set_config('app.current_school_id', ${schoolId}, true)`,
   );
@@ -1181,8 +1193,9 @@ export async function applyRteStatutoryExemption(
       : (await claimUpsert, []);
   const claimId =
     Array.isArray(claimRows) && claimRows[0]?.id ? claimRows[0].id : null;
+  let voucherId: string | null = null;
   if (claimId && tuitionExemptedPaise > 0n) {
-    await postRteClaimAccrualVoucher(
+    const rteVoucherRes = await postRteClaimAccrualVoucher(
       schoolId,
       {
         claimId,
@@ -1193,7 +1206,8 @@ export async function applyRteStatutoryExemption(
       null,
       tx,
     );
+    voucherId = rteVoucherRes?.voucher?.id ?? null;
   }
 
-  return { applied: true, tuitionExemptedPaise };
+  return { applied: true, tuitionExemptedPaise, claimId, voucherId };
 }

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 vi.mock("next-auth", () => ({ default: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn().mockResolvedValue(null) }));
@@ -295,6 +295,7 @@ describe("Release Gate: Real-DB Golden-Path Cross-WP E2E & Ops/Font Verification
       await tx.delete(classes).where(eq(classes.schoolId, SCHOOL_ID));
       await tx.delete(accountLedgerTransactions).where(eq(accountLedgerTransactions.schoolId, SCHOOL_ID));
       await tx.delete(voucherLines).where(eq(voucherLines.schoolId, SCHOOL_ID));
+      await tx.delete(vouchers).where(and(eq(vouchers.schoolId, SCHOOL_ID), isNotNull(vouchers.reversedVoucherId)));
       await tx.delete(vouchers).where(eq(vouchers.schoolId, SCHOOL_ID));
       await tx.delete(fiscalPeriods).where(eq(fiscalPeriods.schoolId, SCHOOL_ID));
       await tx.delete(chartOfAccounts).where(eq(chartOfAccounts.schoolId, SCHOOL_ID));
@@ -389,9 +390,13 @@ describe("Release Gate: Real-DB Golden-Path Cross-WP E2E & Ops/Font Verification
     const retried = await executeRolloverRun(SCHOOL_ID, dryRun!.id, actorPrin);
     expect(retried.carryForwardsCount).toBe(0);
 
-    // 7. Full Clean Rollback -> verify students, student_class_history, alumni, fee_carry_forwards, academicYears restored
+    // 7. Clean Rollback -> reverses posted RTE accrual voucher cleanly via counter-balancing JOURNAL reversal (never deletes accounting history)
     const rb = await rollbackRolloverRun(SCHOOL_ID, dryRun!.id, "2027-28", actorPrin);
     expect(rb).toEqual({ rolledBackStudents: 2, status: "ROLLED_BACK" });
+
+    // Idempotent repeat rollback returns safely with 0 duplicate reversals
+    const rbRepeat = await rollbackRolloverRun(SCHOOL_ID, dryRun!.id, "2027-28", actorPrin);
+    expect(rbRepeat).toEqual({ rolledBackStudents: 0, status: "ROLLED_BACK" });
 
     const {
       restoredRte,
@@ -400,6 +405,7 @@ describe("Release Gate: Real-DB Golden-Path Cross-WP E2E & Ops/Font Verification
       toHistoryRows,
       remainingAlumni,
       remainingCarryForwards,
+      toYearVouchersAfterRb,
     } = await withTenant(SCHOOL_ID, async (tx) => {
       const restoredRte = await tx.query.students.findFirst({ where: eq(students.id, STU_RTE_ID) });
       const restoredGrad = await tx.query.students.findFirst({ where: eq(students.id, STU_GRAD_ID) });
@@ -414,6 +420,12 @@ describe("Release Gate: Real-DB Golden-Path Cross-WP E2E & Ops/Font Verification
       const remainingCarryForwards = await tx.query.feeCarryForwards.findMany({
         where: eq(feeCarryForwards.schoolId, SCHOOL_ID),
       });
+      const toYearVouchersAfterRb = await tx.query.vouchers.findMany({
+        where: and(
+          eq(vouchers.schoolId, SCHOOL_ID),
+          eq(vouchers.academicYearId, executed.toYearId),
+        ),
+      });
       return {
         restoredRte,
         restoredGrad,
@@ -421,6 +433,7 @@ describe("Release Gate: Real-DB Golden-Path Cross-WP E2E & Ops/Font Verification
         toHistoryRows,
         remainingAlumni,
         remainingCarryForwards,
+        toYearVouchersAfterRb,
       };
     });
     expect(restoredRte?.academicYearId).toBe(AY_FROM_ID);
@@ -431,6 +444,13 @@ describe("Release Gate: Real-DB Golden-Path Cross-WP E2E & Ops/Font Verification
     expect(toHistoryRows).toHaveLength(0);
     expect(remainingAlumni).toHaveLength(0);
     expect(remainingCarryForwards).toHaveLength(0);
+
+    // Original posted RTE accrual voucher is preserved as CANCELLED alongside its POSTED ADJUSTMENT reversal voucher
+    const cancelledOrig = toYearVouchersAfterRb.find((v) => v.sourceType === "RTE_REIMBURSEMENT");
+    const reversalVch = toYearVouchersAfterRb.find((v) => v.sourceType === "ADJUSTMENT" && v.reversedVoucherId === cancelledOrig?.id);
+    expect(cancelledOrig?.status).toBe("CANCELLED");
+    expect(reversalVch?.status).toBe("POSTED");
+    expect(reversalVch?.amount).toBe(cancelledOrig?.amount);
 
     // 8. Live manual voucher in toYear must still trigger fail-closed ROLLBACK_BLOCKED
     const dryRun2 = await runRolloverDryRun(
