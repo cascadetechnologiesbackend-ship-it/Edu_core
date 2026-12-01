@@ -2,6 +2,7 @@ import { db } from "@/db";
 import { schools } from "@/db/schema";
 import { desc } from "drizzle-orm";
 import { SchoolManagementClient, SchoolItem } from "./SchoolManagementClient";
+import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
 
 export const metadata = {
   title: "School Tenants Directory | Super Admin",
@@ -11,6 +12,8 @@ export const metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function SchoolsPage() {
+  await requireSuperAdminPlatformPage("/super-admin/schools");
+
   const allSchools = await db.query.schools.findMany({
     orderBy: [desc(schools.createdAt)],
   });

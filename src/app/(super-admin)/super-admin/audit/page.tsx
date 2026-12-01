@@ -3,6 +3,7 @@ import { auditLogs } from "@/db/schema";
 import { desc, count } from "drizzle-orm";
 import { History, ShieldCheck, Filter, Clock, User, Terminal, Database, FileText } from "lucide-react";
 import { SuperAdminAuditExportButton } from "./SuperAdminAuditExportButton";
+import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
 
 export const metadata = {
   title: "Platform Audit Log | Super Admin",
@@ -14,6 +15,8 @@ export default async function AuditLogPage({
 }: {
   searchParams?: { action?: string; table?: string };
 }) {
+  await requireSuperAdminPlatformPage("/super-admin/audit");
+
   const [totalLogsCount] = await db.select({ count: count() }).from(auditLogs);
 
   const logs = await db.query.auditLogs.findMany({

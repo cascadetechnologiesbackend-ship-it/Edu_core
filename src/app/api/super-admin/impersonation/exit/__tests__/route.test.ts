@@ -101,4 +101,39 @@ describe("POST /api/super-admin/impersonation/exit (R0)", () => {
       expect.objectContaining({ maxAge: 0 }),
     );
   });
+
+  it("clears forged, expired, or absent impersonation cookies for valid SUPER_ADMIN without logging EXIT_IMPERSONATION", async () => {
+    mockGetCachedSession.mockResolvedValue({
+      user: { id: superAdminId, role: "SUPER_ADMIN", email: "superadmin@schoolmitra.com" },
+    });
+
+    // Forged cookie
+    cookieStoreMock.get.mockReturnValueOnce({ value: "tampered.payload" });
+    const forgedRes = await POST();
+    expect(forgedRes.status).toBe(200);
+    expect(mockLogPlatformAuditEvent).not.toHaveBeenCalled();
+
+    // Expired cookie
+    const expiredToken = signImpersonationToken(
+      {
+        superAdminId,
+        superAdminEmail: "superadmin@schoolmitra.com",
+        schoolId,
+        schoolName: "Greenwood Academy",
+        role: "SCHOOL_ADMIN",
+      },
+      -10,
+    );
+    cookieStoreMock.get.mockReturnValueOnce({ value: expiredToken });
+    const expiredRes = await POST();
+    expect(expiredRes.status).toBe(200);
+    expect(mockLogPlatformAuditEvent).not.toHaveBeenCalled();
+
+    // No cookie present
+    cookieStoreMock.get.mockReturnValueOnce(undefined);
+    const emptyRes = await POST();
+    expect(emptyRes.status).toBe(200);
+    expect(mockLogPlatformAuditEvent).not.toHaveBeenCalled();
+    expect(cookieStoreMock.set).toHaveBeenCalledTimes(3);
+  });
 });

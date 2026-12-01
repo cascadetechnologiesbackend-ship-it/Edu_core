@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { getInfrastructureTelemetryAction } from "./telemetryActions";
 import { InfrastructureTelemetryPanel } from "./InfrastructureTelemetryPanel";
+import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
 
 export const metadata = {
   title: "Platform Command Center | SchoolMitra ERP",
@@ -28,6 +29,8 @@ export const metadata = {
 };
 
 export default async function SuperAdminDashboardPage() {
+  await requireSuperAdminPlatformPage("/super-admin/dashboard");
+
   let totalSchools = { count: 0 };
   let totalStudents = { count: 0 };
   let totalStaff = { count: 0 };

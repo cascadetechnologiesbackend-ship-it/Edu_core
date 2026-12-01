@@ -5,7 +5,6 @@ import { getCachedSession, validateImpersonationTokenForUser } from "@/lib/serve
 import { redirect } from "next/navigation";
 import { PlatformSidebar } from "@/components/platform/PlatformSidebar";
 import { PlatformHeader } from "@/components/platform/PlatformHeader";
-import { ImpersonationBanner } from "@/components/platform/ImpersonationBanner";
 import { cookies } from "next/headers";
 
 export const metadata: Metadata = {
@@ -43,14 +42,23 @@ export default async function SuperAdminLayout({
     redirect(targetDash);
   }
 
-  // Check if a valid impersonation session cookie exists belonging to this Super Admin
+  // Reject platform console access when an impersonation session is active or invalid
   const cookieStore = cookies();
   const impersonationCookie = cookieStore.get("sm_impersonation");
-  const impCheck = await validateImpersonationTokenForUser(impersonationCookie?.value, {
-    id: session.user.id,
-    role: session.user.role,
-  });
-  const impersonationData = impCheck.status === "active" ? impCheck.state : null;
+  const impCheck = impersonationCookie?.value
+    ? await validateImpersonationTokenForUser(impersonationCookie.value, {
+        id: session.user.id,
+        role: session.user.role,
+      })
+    : { status: "none" as const };
+
+  if (impCheck.status === "active") {
+    redirect(`${basePath}/dashboard`);
+  }
+
+  if (impCheck.status === "invalid") {
+    redirect(`${basePath}/login?error=SessionExpired`);
+  }
 
   const userEmail = session.user.email ?? "operator@schoolmitra.in";
   const userName = session.user.name ?? "Platform Super Admin";
@@ -64,18 +72,6 @@ export default async function SuperAdminLayout({
       <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
         {/* Global Platform Header */}
         <PlatformHeader userEmail={userEmail} userName={userName} />
-
-        {/* Impersonation Banner if active */}
-        {impersonationData && (
-          <ImpersonationBanner
-            schoolName={impersonationData.schoolName}
-            impersonatingRole="School Administrator"
-            expiresInMinutes={Math.max(
-              1,
-              Math.round((impersonationData.exp - Date.now()) / (60 * 1000)),
-            )}
-          />
-        )}
 
         {/* Scrollable Viewport with extra bottom padding for mobile bottom bar */}
         <main className="flex-1 overflow-y-auto" id="platform-main">

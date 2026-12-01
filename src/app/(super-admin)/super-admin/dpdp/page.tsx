@@ -30,6 +30,7 @@ import {
   KeyRound,
   FileText,
 } from "lucide-react";
+import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
 
 export const metadata = {
   title: "DPDP Privacy Vault | Platform Super Admin",
@@ -38,6 +39,8 @@ export const metadata = {
 };
 
 export default async function SuperAdminDpdpPage() {
+  await requireSuperAdminPlatformPage("/super-admin/dpdp");
+
   // Aggregate multi-tenant DPDP data in parallel with safe fallbacks
   let allSchools: any[] = [];
   let purposesCount = { count: 0 };

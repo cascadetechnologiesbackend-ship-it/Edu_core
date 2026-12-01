@@ -14,6 +14,7 @@ import {
   Building,
   Users,
 } from "lucide-react";
+import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
 
 interface Props {
   params: {
@@ -23,7 +24,9 @@ interface Props {
 
 export const dynamic = "force-dynamic";
 
-export default function BlueprintDetailPage({ params }: Props) {
+export default async function BlueprintDetailPage({ params }: Props) {
+  await requireSuperAdminPlatformPage(`/super-admin/templates/${params.profileId}`);
+
   const blueprint = getCanonicalBlueprint(params.profileId);
 
   if (!blueprint) {
