@@ -28,6 +28,8 @@ const { mockRedis } = vi.hoisted(() => {
   subscribers.push(sub);
 
   let spawnIndependentSubscribers = false;
+  let redisAvailable = true;
+  const mockRecordRedisFailure = vi.fn();
 
   return {
     mockRedis: {
@@ -36,6 +38,11 @@ const { mockRedis } = vi.hoisted(() => {
       setStore,
       published,
       sub,
+      isAvailable: () => redisAvailable,
+      setAvailable(flag: boolean) {
+        redisAvailable = flag;
+      },
+      recordFailure: mockRecordRedisFailure,
       enableIndependentSubscribers(enabled: boolean) {
         spawnIndependentSubscribers = enabled;
       },
@@ -101,10 +108,10 @@ const { mockRedis } = vi.hoisted(() => {
 vi.mock("../rateLimiter", () => ({
   redis: mockRedis,
   valkey: mockRedis,
-  isRedisAvailable: () => true,
-  isValkeyAvailable: () => true,
-  recordRedisFailure: vi.fn(),
-  recordValkeyFailure: vi.fn(),
+  isRedisAvailable: () => mockRedis.isAvailable(),
+  isValkeyAvailable: () => mockRedis.isAvailable(),
+  recordRedisFailure: mockRedis.recordFailure,
+  recordValkeyFailure: mockRedis.recordFailure,
 }));
 
 import {
@@ -138,10 +145,12 @@ describe("Phase P4: Unified Pub/Sub L1 Invalidation, Single-Flight Coalescing & 
     mockRedis.store.clear();
     mockRedis.setStore.clear();
     mockRedis.published.length = 0;
+    mockRedis.setAvailable(true);
     vi.clearAllMocks();
   });
 
   afterEach(() => {
+    mockRedis.setAvailable(true);
     _resetMemoryCache();
     _resetFinanceMemoryCache();
     _resetCacheInvalidationBusForTests();
@@ -352,5 +361,42 @@ describe("Phase P4: Unified Pub/Sub L1 Invalidation, Single-Flight Coalescing & 
     } finally {
       mockRedis.enableIndependentSubscribers(false);
     }
+  });
+
+  it("falls back gracefully to in-process L1 / compute when Redis is unavailable or rejects commands (R3)", async () => {
+    // 1. Redis marked unavailable (circuit open / missing REDIS_URL)
+    mockRedis.setAvailable(false);
+    let computeCalls = 0;
+    const dashRes = await getOrComputeDashboardSummary("school-offline", async () => {
+      computeCalls++;
+      return { totalStudents: 55 };
+    });
+    expect(dashRes).toEqual({ totalStudents: 55 });
+    expect(computeCalls).toBe(1);
+    expect(mockRedis.get).not.toHaveBeenCalled();
+    expect(mockRedis.setex).not.toHaveBeenCalled();
+
+    // Subsequent hit stays fast in process-local L1 and invalidates cleanly without touching Redis
+    expect(await getCachedDashboardSummary("school-offline")).toEqual({ totalStudents: 55 });
+    await invalidateDashboardCache("school-offline");
+    expect(await getCachedDashboardSummary("school-offline")).toBeNull();
+
+    // 2. Redis marked available but network calls reject with ECONNREFUSED
+    mockRedis.setAvailable(true);
+    mockRedis.get.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    mockRedis.setex.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    mockRedis.del.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    mockRedis.publish.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+
+    const finRes = await getOrComputeFinanceData("school-offline", "hub_kpis", async () => ({
+      collected: 12000,
+    }));
+    expect(finRes).toEqual({ collected: 12000 });
+    expect(mockRedis.recordFailure).toHaveBeenCalled();
+
+    await expect(
+      invalidateFinanceTags("school-offline", ["school:school-offline"]),
+    ).resolves.not.toThrow();
+    expect(await getCachedFinanceData("school-offline", "hub_kpis")).toBeNull();
   });
 });
