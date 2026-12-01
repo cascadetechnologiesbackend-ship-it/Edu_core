@@ -76,7 +76,7 @@ import {
 import bcrypt from "bcryptjs";
 import { CONSENT_PURPOSES, MANDATORY_PURPOSE_IDS } from "@schoolmitra/dpdp";
 import crypto from "crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const ROLES = [
   { name: "SUPER_ADMIN", displayName: "Super Admin", isSystemRole: true },
@@ -202,86 +202,31 @@ function generateAadhaar() {
 async function main() {
   console.log("🌱 Starting database seeding...");
 
-  // 1. Clear existing core data (in reverse dependency order to prevent constraint errors)
+  // 1. Clear existing core data cleanly (handles all FK constraints & triggers)
   console.log("🧹 Clearing existing data...");
-  await db.delete(paymentGatewayLogs);
-  await db.delete(feeRefunds);
-  await db.delete(feePayments);
-  await db.delete(feeInvoices);
-  await db.delete(feeConcessions);
-  await db.delete(feeStructures);
-  await db.delete(feeHeads);
-
-  await db.delete(gpsPings);
-  await db.delete(studentBusPasses);
-  await db.delete(routeStops);
-  await db.delete(routes);
-  await db.delete(vehicles);
-
-  await db.delete(bookFines);
-  await db.delete(bookIssues);
-  await db.delete(libraryMembers);
-  await db.delete(bookCopies);
-  await db.delete(books);
-
-  await db.delete(assignmentSubmissions);
-  await db.delete(assignments);
-  await db.delete(lessonPlans);
-  await db.delete(classSubjects);
-  await db.delete(timetablePeriods);
-  await db.delete(subjects);
-
-  await db.delete(auditLogs);
-  await db.delete(rightsRequests);
-  await db.delete(dpdpGrievances);
-  await db.delete(consentRecords);
-  await db.delete(consentPurposes);
-  await db.delete(privacyNotices);
-
-  await db.delete(payslips);
-  await db.delete(payrollRuns);
-  await db.delete(salaryComponents);
-  await db.delete(staffLoans);
-  await db.delete(staffDocuments);
-  await db.delete(leaveBalances);
-  await db.delete(leaveRequests);
-  await db.delete(leaveTypes);
-  await db.delete(staffAttendance);
-  await db.delete(studentAttendance);
-  await db.delete(attendanceNotifications);
-  await db.delete(staff);
-  await db.delete(designations);
-  await db.delete(departments);
-
-  await db.delete(markEntries);
-  await db.delete(certificates);
-  await db.delete(reportCards);
-  await db.delete(reportCardJobs);
-  await db.delete(medicalExemptions);
-  await db.delete(examSchedules);
-  await db.delete(exams);
-  await db.delete(examTypes);
-  await db.delete(gradeRules);
-  await db.delete(salaryTemplates);
-
-  await db.delete(studentClassHistory);
-  await db.delete(studentFamilyMembers);
-  await db.delete(students);
-  await db.delete(admissionWorkflowSteps);
-  await db.delete(admissionDocuments);
-  await db.delete(waitlist);
-  await db.delete(admissionApplications);
-
-  // Clear sections and classes before userRoles/users/roles
-  await db.delete(sections);
-  await db.delete(classes);
-
-  await db.delete(userRoles);
-  await db.delete(users);
-  await db.delete(roles);
-
-  await db.delete(academicYears);
-  await db.delete(schools);
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL statement_timeout = 120000;`);
+    const tablesRes: any = await tx.execute(sql`
+      SELECT table_name
+      FROM information_schema.tables
+      WHERE table_schema = 'public'
+        AND table_type = 'BASE TABLE';
+    `);
+    const tableNames: string[] = (tablesRes.rows || tablesRes)
+      .map((r: any) => r.table_name)
+      .filter(
+        (t: string) =>
+          !t.startsWith("drizzle") && !t.startsWith("__drizzle"),
+      );
+    if (tableNames.length > 0) {
+      const formattedTables = tableNames
+        .map((t) => `"${t.replace(/"/g, '""')}"`)
+        .join(", ");
+      await tx.execute(
+        sql.raw(`TRUNCATE TABLE ${formattedTables} RESTART IDENTITY CASCADE;`),
+      );
+    }
+  });
 
   // 2. Create default School
   console.log("🏫 Creating default school...");
@@ -372,7 +317,6 @@ async function main() {
   const passwordHash = await bcrypt.hash("schoolmitra_dev", 12);
 
   // 6a. Create Super Admin account
-  await db.delete(superAdminUsers);
   await db.insert(superAdminUsers).values({
     email: "superadmin@schoolos.com",
     passwordHash,
@@ -412,6 +356,35 @@ async function main() {
 
     if (roleName === "TEACHER") {
       teacherIds.push(...newUsers.map((u) => u.id));
+    }
+  }
+
+  // Deterministic RBAC drill alias accounts expected by E2E role specs
+  const rbacAliasAccounts = [
+    { email: "transport1@school.edu.in", role: "TRANSPORT_MANAGER" },
+    { email: "parent1@school.edu.in", role: "PARENT" },
+    { email: "student1@school.edu.in", role: "STUDENT" },
+  ] as const;
+
+  for (const alias of rbacAliasAccounts) {
+    const aliasRoleId = roleMap[alias.role];
+    if (!aliasRoleId) continue;
+    const [aliasUser] = await db
+      .insert(users)
+      .values({
+        schoolId: school.id,
+        email: alias.email,
+        passwordHash,
+        isActive: true,
+        isEmailVerified: true,
+      })
+      .returning({ id: users.id });
+    if (aliasUser) {
+      await db.insert(userRoles).values({
+        userId: aliasUser.id,
+        roleId: aliasRoleId,
+        schoolId: school.id,
+      });
     }
   }
 

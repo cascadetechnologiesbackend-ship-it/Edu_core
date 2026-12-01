@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 
-const SUPER_ADMIN_EMAIL = "cascadetechnologiessolutions@gmail.com";
-const SUPER_ADMIN_PASSWORD = "P4jkbnixj4@";
+const SUPER_ADMIN_EMAIL =
+  process.env.E2E_SUPER_ADMIN_EMAIL || "superadmin@schoolos.com";
+const SUPER_ADMIN_PASSWORD =
+  process.env.E2E_SUPER_ADMIN_PASSWORD || "schoolmitra_dev";
 
 test.describe("S6: Super Admin Platform Dashboard & Tenant Impersonation E2E", () => {
   test("super admin logs into platform dashboard, inspects schools, and impersonates school tenant", async ({
