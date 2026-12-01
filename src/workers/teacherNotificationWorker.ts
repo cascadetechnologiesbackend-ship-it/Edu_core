@@ -9,8 +9,9 @@
 
 import { Queue, Worker, type Job } from "bullmq";
 import { getBullMQRedisConnection } from "../lib/redisConnection";
-import { db, withTenant } from "@/db";
+import { withPlatformContext, withTenant } from "@/db";
 import {
+  schools,
   sections,
   classes,
   studentAttendance,
@@ -284,51 +285,58 @@ export async function drainTeacherQuietHoursQueue(
     return { flushedCount: 0, skippedQuietCount: 1 };
   }
 
-  const queuedLogs = schoolId
-    ? await withTenant(schoolId, async (tx) => {
-        return await tx.query.pushNotificationLogs.findMany({
-          where: and(
-            eq(pushNotificationLogs.schoolId, schoolId),
-            eq(pushNotificationLogs.status, "QUEUED_QUIET_HOURS")
-          ),
-          limit: 500,
-        });
-      })
-    : await db.query.pushNotificationLogs.findMany({
-        where: eq(pushNotificationLogs.status, "QUEUED_QUIET_HOURS"),
-        limit: 500,
+  const targetSchoolIds: string[] = schoolId
+    ? [schoolId]
+    : await withPlatformContext(async (platformDb) => {
+        const activeSchools = await platformDb
+          .select({ id: schools.id })
+          .from(schools)
+          .where(and(eq(schools.isActive, true), isNull(schools.deletedAt)));
+        return activeSchools.map((s) => s.id);
       });
 
-  if (queuedLogs.length === 0) {
+  if (targetSchoolIds.length === 0) {
     return { flushedCount: 0, skippedQuietCount: 0 };
   }
 
   let flushedCount = 0;
 
-  for (const log of queuedLogs) {
-    const payload = {
-      title: log.title,
-      body: log.body,
-    };
-
-    const results = await dispatchWebPush(
-      log.schoolId,
-      [log.recipientUserId],
-      payload
-    );
-    const success = results[0]?.success || false;
-
-    await withTenant(log.schoolId, async (tx) => {
-      await tx
-        .update(pushNotificationLogs)
-        .set({
-          status: success ? "DELIVERED" : "FAILED",
-        })
-        .where(eq(pushNotificationLogs.id, log.id));
+  for (const targetSchoolId of targetSchoolIds) {
+    const schoolLogs = await withTenant(targetSchoolId, async (tx) => {
+      return await tx.query.pushNotificationLogs.findMany({
+        where: and(
+          eq(pushNotificationLogs.schoolId, targetSchoolId),
+          eq(pushNotificationLogs.status, "QUEUED_QUIET_HOURS"),
+        ),
+        limit: 500,
+      });
     });
 
-    if (success) {
-      flushedCount++;
+    for (const log of schoolLogs) {
+      const payload = {
+        title: log.title,
+        body: log.body,
+      };
+
+      const results = await dispatchWebPush(
+        log.schoolId,
+        [log.recipientUserId],
+        payload,
+      );
+      const success = results[0]?.success || false;
+
+      await withTenant(log.schoolId, async (tx) => {
+        await tx
+          .update(pushNotificationLogs)
+          .set({
+            status: success ? "DELIVERED" : "FAILED",
+          })
+          .where(eq(pushNotificationLogs.id, log.id));
+      });
+
+      if (success) {
+        flushedCount++;
+      }
     }
   }
 

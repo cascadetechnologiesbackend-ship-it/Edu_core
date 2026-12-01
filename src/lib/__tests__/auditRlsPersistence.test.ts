@@ -210,4 +210,30 @@ describe("R1 Audit Log RLS Persistence & Fail-Closed Denial Behavior", () => {
     expect(res.redirectUrl).toBe("/teacher/dashboard");
     spy.mockRestore();
   });
+
+  it("enforces ENABLE + FORCE RLS and tenant_isolation_fence on push_notification_logs (AG-03)", async () => {
+    const rlsRes = await appPool.query<{
+      relrowsecurity: boolean;
+      relforcerowsecurity: boolean;
+    }>(
+      `SELECT c.relrowsecurity, c.relforcerowsecurity
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relname = 'push_notification_logs'`,
+    );
+
+    expect(rlsRes.rows[0]?.relrowsecurity).toBe(true);
+    expect(rlsRes.rows[0]?.relforcerowsecurity).toBe(true);
+
+    const policyRes = await appPool.query<{ policyname: string }>(
+      `SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'push_notification_logs'`,
+    );
+    expect(policyRes.rows.some((r) => r.policyname === "tenant_isolation_fence")).toBe(true);
+
+    // Unscoped connection without withTenant cannot see any tenant rows
+    const unscopedRes = await appPool.query(
+      `SELECT id FROM push_notification_logs LIMIT 5`,
+    );
+    expect(unscopedRes.rows).toHaveLength(0);
+  });
 });
