@@ -315,4 +315,83 @@ describe("Super Admin Session Validation, Revocation & Impersonation Boundary (R
     await expect(requireAuth(["TEACHER"])).rejects.toThrow(/UNAUTHORIZED/);
     await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
   });
+
+  it("permits active SUPER_ADMIN without impersonation cookie and blocks deactivated SUPER_ADMIN carrying valid cookie", async () => {
+    (auth as any).mockResolvedValue({
+      user: {
+        id: validAdminId,
+        role: "SUPER_ADMIN",
+        email: "superadmin@schoolmitra.com",
+      },
+    });
+    dbState.superAdminRows = [{ isActive: true }];
+
+    const platformCtx = await requireAuth(["SUPER_ADMIN"]);
+    expect(platformCtx.role).toBe("SUPER_ADMIN");
+    expect(platformCtx.isImpersonating).toBeUndefined();
+
+    // Even with a valid signed impersonation cookie, deactivated super_admin_users fails closed immediately
+    const token = signImpersonationToken({
+      superAdminId: validAdminId,
+      superAdminEmail: "superadmin@schoolmitra.com",
+      schoolId: schoolAId,
+      schoolName: "School A",
+      role: "SCHOOL_ADMIN",
+    });
+    cookieMap.set("sm_impersonation", token);
+    dbState.superAdminRows = [{ isActive: false }];
+
+    await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+  });
+
+  it("rejects malformed cookies, deactivated/deleted target schools, and school roles reaching SUPER_ADMIN", async () => {
+    (auth as any).mockResolvedValue({
+      user: {
+        id: validAdminId,
+        role: "SUPER_ADMIN",
+        email: "superadmin@schoolmitra.com",
+      },
+    });
+    dbState.superAdminRows = [{ isActive: true }];
+
+    // Malformed single-segment cookie
+    cookieMap.set("sm_impersonation", "single-segment-without-signature");
+    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+
+    const validToken = signImpersonationToken({
+      superAdminId: validAdminId,
+      superAdminEmail: "superadmin@schoolmitra.com",
+      schoolId: schoolAId,
+      schoolName: "School A",
+      role: "SCHOOL_ADMIN",
+    });
+    cookieMap.set("sm_impersonation", validToken);
+
+    // Inactive target school
+    dbState.schoolRows = [
+      { id: schoolAId, name: "School A", isActive: false, status: "ACTIVE", deletedAt: null },
+    ];
+    await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+
+    // Soft-deleted target school
+    dbState.schoolRows = [
+      { id: schoolAId, name: "School A", isActive: true, status: "ACTIVE", deletedAt: new Date() },
+    ];
+    await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+
+    // School admin without impersonation cookie cannot escalate to SUPER_ADMIN
+    cookieMap.clear();
+    (auth as any).mockResolvedValue({
+      user: {
+        id: teacherId,
+        schoolId: schoolAId,
+        role: "SCHOOL_ADMIN",
+        email: "principal@school.edu",
+      },
+    });
+    dbState.userRows = [{ isActive: true }];
+    dbState.userRoleRows = [{ id: "ur-sa" }];
+    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow(/FORBIDDEN/);
+  });
 });

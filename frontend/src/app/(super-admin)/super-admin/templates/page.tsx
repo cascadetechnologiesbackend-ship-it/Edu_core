@@ -16,6 +16,7 @@ import {
   ChevronRight,
   ShieldCheck,
 } from "lucide-react";
+import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
 
 export const metadata = {
   title: "Digital Twin Blueprints | Super Admin",
@@ -24,7 +25,9 @@ export const metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default function TemplatesPage() {
+export default async function TemplatesPage() {
+  await requireSuperAdminPlatformPage("/super-admin/templates");
+
   const blueprints: CanonicalBlueprint[] = getAllCanonicalBlueprints();
 
   const totalClasses = blueprints.reduce((acc: number, bp: CanonicalBlueprint) => acc + bp.classes.length, 0);

@@ -4,6 +4,7 @@ import { count, eq, desc } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { Bell, Send, ShieldAlert, CheckCircle2, Clock, Trash2, Megaphone } from "lucide-react";
 import { requireAuth } from "@/lib/serverAuth";
+import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
 
 export const metadata = {
   title: "Broadcast Center | Super Admin",
@@ -34,6 +35,8 @@ async function broadcastAnnouncementAction(formData: FormData) {
 }
 
 export default async function AnnouncementsPage() {
+  await requireSuperAdminPlatformPage("/super-admin/announcements");
+
   const allSchools = await db.query.schools.findMany({
     orderBy: [desc(schools.name)],
   });
