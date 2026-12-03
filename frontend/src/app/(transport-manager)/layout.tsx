@@ -13,6 +13,7 @@ export const metadata: Metadata = {
     default: "Transport Operations Workspace",
     template: "%s | Transport Manager | SchoolMitra ERP",
   },
+  description: "School transport operations workspace for fleet management, routes, stops, and drivers.",
 };
 
 export default async function TransportManagerLayout({

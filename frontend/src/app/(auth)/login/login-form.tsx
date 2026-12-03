@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { ROLE_CONFIGS, type UserRole } from "@/lib/roleConfig";
 
-// ─── Form schema ──────────────────────────────────────────────────────────────
+// â”€â”€â”€ Form schema â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -37,7 +37,7 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
-// ─── Demo Board Specifications ────────────────────────────────────────────────
+// â”€â”€â”€ Demo Board Specifications â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 interface DemoBoard {
   code: "CBSE" | "ICSE" | "STATE" | "INTL";
@@ -55,7 +55,7 @@ const DEMO_BOARDS: DemoBoard[] = [
     shortLabel: "CBSE",
     schoolName: "Oakridge Global Academy",
     prefix: "cbse",
-    curriculum: "CCE 9-Point Grading · NCERT Standards",
+    curriculum: "CCE 9-Point Grading Â· NCERT Standards",
   },
   {
     code: "ICSE",
@@ -63,7 +63,7 @@ const DEMO_BOARDS: DemoBoard[] = [
     shortLabel: "ICSE",
     schoolName: "St. Xavier's International Academy",
     prefix: "icse",
-    curriculum: "Percentage Grading · Project Practicals",
+    curriculum: "Percentage Grading Â· Project Practicals",
   },
   {
     code: "STATE",
@@ -71,7 +71,7 @@ const DEMO_BOARDS: DemoBoard[] = [
     shortLabel: "State Board",
     schoolName: "Adarsh Vidya Mandir",
     prefix: "state",
-    curriculum: "State Board (SSC) · Regional Language",
+    curriculum: "State Board (SSC) Â· Regional Language",
   },
   {
     code: "INTL",
@@ -79,11 +79,11 @@ const DEMO_BOARDS: DemoBoard[] = [
     shortLabel: "Cambridge",
     schoolName: "The Cambridge International School",
     prefix: "intl",
-    curriculum: "CAIE / IGCSE · Checkpoint Evaluations",
+    curriculum: "CAIE / IGCSE Â· Checkpoint Evaluations",
   },
 ];
 
-// ─── Demo Role Card Specifications ────────────────────────────────────────────
+// â”€â”€â”€ Demo Role Card Specifications â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 interface DemoRoleCard {
   role: UserRole;
@@ -189,138 +189,28 @@ const DEMO_ROLE_CARDS: DemoRoleCard[] = [
 
 export default function LoginForm() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"demo" | "credentials">("demo");
-  const [selectedBoard, setSelectedBoard] = useState<DemoBoard>(DEMO_BOARDS[0]!);
-  const [launchingRole, setLaunchingRole] = useState<string | null>(null);
 
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [requiresTOTP, setRequiresTOTP] = useState(false);
-  const [demoPersonas, setDemoPersonas] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.search.includes("error=SessionExpired")) {
       const cleanUrl = window.location.pathname;
       window.history.replaceState({}, document.title, cleanUrl);
     }
-    const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-    fetch(`${basePath}/api/demo/personas`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.personas) setDemoPersonas(data.personas);
-      })
-      .catch(() => {});
   }, []);
 
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors },
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
   });
 
-  const handleQuickFill = (email: string) => {
-    if (!email) return;
-    setValue("email", email, { shouldValidate: true });
-  };
-
-  // ─── 1-Tap Demo Role Launch (DB-Backed) ─────────────────────────────────────
-
-  const handleLaunchDemoRole = async (card: DemoRoleCard) => {
-    setLaunchingRole(card.role);
-    setServerError(null);
-
-    try {
-      const defaultDashboard =
-        (card.role && ROLE_CONFIGS[card.role]?.defaultDashboard) || card.destination;
-      const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-      const targetDashboard =
-        basePath && !defaultDashboard.startsWith(basePath)
-          ? `${basePath}${defaultDashboard}`
-          : defaultDashboard;
-
-      const boardMap: Record<string, string> = {
-        CBSE: "CBSE",
-        ICSE: "ICSE",
-        STATE: "STATE_BOARD",
-        INTL: "IGCSE",
-      };
-      const launchRes = await fetch(`${basePath}/api/demo/launch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          board: boardMap[selectedBoard.code] || selectedBoard.code,
-          role: card.role,
-        }),
-      });
-      const launchData = await launchRes.json();
-      if (!launchRes.ok || !launchData?.email || !launchData?.demoToken) {
-        setServerError(launchData?.error || "Failed to resolve demo user from database.");
-        setLaunchingRole(null);
-        return;
-      }
-
-      const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
-      const fullCallbackUrl = new URL(targetDashboard, origin).toString();
-
-      let result: any = null;
-      try {
-        result = await signIn("credentials", {
-          email: launchData.email,
-          demoToken: launchData.demoToken,
-          callbackUrl: fullCallbackUrl,
-          redirect: false,
-        });
-      } catch (signInErr: any) {
-        console.warn("[DEMO SIGNIN WARN] signIn returned client error:", signInErr);
-        // If credentials were accepted by server and session exists, navigate directly
-        const session = await getSession();
-        if (session?.user) {
-          window.location.replace(targetDashboard);
-          return;
-        }
-        throw signInErr;
-      }
-
-      if (result?.error && result.error !== "SessionExpired") {
-        setServerError(`Failed to launch demo role: ${result.error}`);
-        setLaunchingRole(null);
-        return;
-      }
-
-      // If signIn succeeded or session transition is active, navigate immediately to role dashboard
-      if (result?.ok || !result?.error || result?.error === "SessionExpired") {
-        window.location.replace(targetDashboard);
-        return;
-      }
-
-      // Success: determine target route and navigate immediately
-      const session = await getSession();
-      if (session?.user) {
-        const role = (session.user as any)?.role as UserRole;
-        const resolvedDashboard =
-          (role && ROLE_CONFIGS[role]?.defaultDashboard) || targetDashboard;
-        window.location.replace(resolvedDashboard);
-        return;
-      }
-
-      if (result?.error) {
-        setServerError(`Failed to launch demo role: ${result.error}`);
-      } else {
-        setServerError("Failed to launch demo role. Please try again.");
-      }
-      setLaunchingRole(null);
-    } catch (err) {
-      console.error("[DEMO LAUNCH ERROR]", err);
-      setServerError("Failed to launch role demo. Please check connection and try again.");
-      setLaunchingRole(null);
-    }
-  };
-
-  // ─── Standard Credentials Sign-In ───────────────────────────────────────────
+  // â”€â”€â”€ Standard Credentials Sign-In â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   async function onSubmit(data: LoginFormData) {
     setIsLoading(true);
@@ -433,41 +323,6 @@ export default function LoginForm() {
 
   return (
     <>
-      {/* ── Mode Switcher Tab (Apple HIG Segmented Control) ── */}
-      <div className="flex p-1 bg-muted/60 border border-border/40 rounded-xl mb-6 select-none">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("demo");
-            setServerError(null);
-          }}
-          className={`flex-1 py-2 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-semantic-interactive/40 ${
-            activeTab === "demo"
-              ? "bg-card text-foreground font-semibold shadow-sm"
-              : "text-muted-foreground hover:text-foreground active:scale-[0.98]"
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5 text-semantic-attention" />
-          <span>Explore Live Demo</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("credentials");
-            setServerError(null);
-          }}
-          className={`flex-1 py-2 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-semantic-interactive/40 ${
-            activeTab === "credentials"
-              ? "bg-card text-foreground font-semibold shadow-sm"
-              : "text-muted-foreground hover:text-foreground active:scale-[0.98]"
-          }`}
-        >
-          <Lock className="w-3.5 h-3.5" />
-          <span>Sign In</span>
-        </button>
-      </div>
-
       {/* Server Error Alert Banner */}
       {serverError && (
         <div
@@ -480,122 +335,6 @@ export default function LoginForm() {
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* TAB 1: 1-Click Interactive Demo Role Explorer                         */}
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === "demo" && (
-        <div className="space-y-4 animate-in fade-in duration-200">
-          {/* Board Selector Tabs */}
-          <div>
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground mb-1.5">
-              Select School Curriculum
-            </div>
-            <div className="grid grid-cols-4 gap-1 p-1 bg-muted/40 border border-border/40 rounded-xl">
-              {DEMO_BOARDS.map((b) => (
-                <button
-                  key={b.code}
-                  type="button"
-                  onClick={() => setSelectedBoard(b)}
-                  className={`py-1.5 px-1 text-[11px] font-medium rounded-lg transition text-center truncate ${
-                    selectedBoard.code === b.code
-                      ? "bg-card text-foreground font-semibold shadow-xs border border-border/40"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-                  }`}
-                  title={b.label}
-                >
-                  {b.shortLabel}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Active School Snapshot Card */}
-          <div className="rounded-2xl p-3 bg-card border border-border/40 flex items-center justify-between shadow-xs">
-            <div className="space-y-0.5">
-              <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <span>{selectedBoard.schoolName}</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-semantic-money-in" />
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                {selectedBoard.curriculum} · 200 Students
-              </div>
-            </div>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-semantic-interactive/10 border border-semantic-interactive/20 text-semantic-interactive font-medium">
-              Demo Tenant
-            </span>
-          </div>
-
-          {/* 6 Role Cards (2-column grid on desktop, 1-col on small screens) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {DEMO_ROLE_CARDS.map((card) => {
-              const Icon = card.icon;
-              const isCardLaunching = launchingRole === card.role;
-              const isAnyLaunching = Boolean(launchingRole);
-
-              return (
-                <div
-                  key={card.role}
-                  className="group relative rounded-2xl p-3.5 bg-card hover:bg-muted/30 border border-border/40 hover:border-semantic-interactive/40 transition-all duration-200 flex flex-col justify-between shadow-xs"
-                >
-                  <div>
-                    {/* Header: Icon + Title */}
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <div className="w-7 h-7 rounded-xl bg-muted border border-border/40 text-foreground flex items-center justify-center shrink-0">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <h4 className="text-xs font-semibold text-foreground tracking-tight">
-                        {card.title}
-                      </h4>
-                    </div>
-
-                    {/* Capability Tagline */}
-                    <p className="text-[11px] text-muted-foreground leading-snug line-clamp-2 mb-3">
-                      {card.description}
-                    </p>
-                  </div>
-
-                  {/* 1-Tap Launch Button */}
-                  <button
-                    type="button"
-                    disabled={isAnyLaunching}
-                    onClick={() => handleLaunchDemoRole(card)}
-                    className="w-full h-8 rounded-xl bg-muted/60 hover:bg-semantic-interactive hover:text-white border border-border/40 hover:border-semantic-interactive text-[11px] font-semibold text-foreground flex items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-50"
-                  >
-                    {isCardLaunching ? (
-                      <>
-                        <Loader2 className="w-3 h-3 animate-spin text-white" />
-                        <span>Launching…</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Launch Role</span>
-                        <ArrowRight className="w-3 h-3 text-muted-foreground group-hover:text-white group-hover:translate-x-0.5 transition-transform" />
-                      </>
-                    )}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Quick Notice */}
-          <div className="pt-2 text-center text-[11px] text-muted-foreground">
-            <span>Universal Demo Sandbox · </span>
-            <button
-              type="button"
-              onClick={() => setActiveTab("credentials")}
-              className="text-semantic-interactive hover:underline font-medium focus:outline-none"
-            >
-              Sign in with custom credentials →
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* TAB 2: Standard Staff & Super Admin Credentials Form                  */}
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === "credentials" && (
         <form
           method="POST"
           onSubmit={(e) => {
@@ -724,48 +463,6 @@ export default function LoginForm() {
             </div>
           )}
 
-          {/* Quick-Fill Shortcuts */}
-          <div className="pt-1">
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground mb-1.5 flex items-center justify-between">
-              <span>Quick Personas (DB)</span>
-              <span className="text-[10px] text-semantic-interactive font-mono">Email Fill</span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              <button
-                type="button"
-                disabled={!demoPersonas.SCHOOL_ADMIN}
-                onClick={() => handleQuickFill(demoPersonas.SCHOOL_ADMIN || "")}
-                className="px-2 py-1.5 rounded-xl bg-muted/60 hover:bg-muted border border-border/40 text-[11px] font-medium text-muted-foreground hover:text-foreground transition active:scale-95 text-center truncate disabled:opacity-40"
-              >
-                School Admin
-              </button>
-              <button
-                type="button"
-                disabled={!demoPersonas.TEACHER}
-                onClick={() => handleQuickFill(demoPersonas.TEACHER || "")}
-                className="px-2 py-1.5 rounded-xl bg-muted/60 hover:bg-muted border border-border/40 text-[11px] font-medium text-muted-foreground hover:text-foreground transition active:scale-95 text-center truncate disabled:opacity-40"
-              >
-                Teacher
-              </button>
-              <button
-                type="button"
-                disabled={!demoPersonas.ACCOUNTANT}
-                onClick={() => handleQuickFill(demoPersonas.ACCOUNTANT || "")}
-                className="px-2 py-1.5 rounded-xl bg-muted/60 hover:bg-muted border border-border/40 text-[11px] font-medium text-muted-foreground hover:text-foreground transition active:scale-95 text-center truncate disabled:opacity-40"
-              >
-                Accountant
-              </button>
-              <button
-                type="button"
-                disabled={!demoPersonas.PRINCIPAL}
-                onClick={() => handleQuickFill(demoPersonas.PRINCIPAL || "")}
-                className="px-2 py-1.5 rounded-xl bg-muted/60 hover:bg-muted border border-border/40 text-[11px] font-medium text-muted-foreground hover:text-foreground transition active:scale-95 text-center truncate disabled:opacity-40"
-              >
-                Principal
-              </button>
-            </div>
-          </div>
-
           {/* Submit CTA */}
           <button
             type="submit"
@@ -776,7 +473,7 @@ export default function LoginForm() {
             {isLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-white/90" aria-hidden="true" />
-                <span>Signing in…</span>
+                <span>Signing inâ€¦</span>
               </>
             ) : (
               <>
@@ -794,12 +491,11 @@ export default function LoginForm() {
             >
               <span>Are you a parent or student?</span>
               <span className="text-semantic-interactive group-hover:underline">
-                Access Parent Portal →
+                Access Parent Portal â†’
               </span>
             </Link>
           </div>
         </form>
-      )}
     </>
   );
 }

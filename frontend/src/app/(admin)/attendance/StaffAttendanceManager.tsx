@@ -2,7 +2,7 @@
 
 import React, { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, AlertTriangle } from "lucide-react";
+import { CheckCircle2, AlertTriangle, Search } from "lucide-react";
 import { markStaffAttendanceAction } from "./staffActions";
 
 export interface StaffAttendanceRow {
@@ -22,7 +22,17 @@ export function StaffAttendanceManager({ dateStr, initialRows }: StaffAttendance
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [rows, setRows] = useState<StaffAttendanceRow[]>(initialRows);
+  const [searchQuery, setSearchQuery] = useState("");
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const visibleRows = rows.filter((r) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.name.toLowerCase().includes(q) ||
+      (r.employeeCode || "").toLowerCase().includes(q)
+    );
+  });
 
   const handleStatusChange = (
     staffId: string,
@@ -56,14 +66,26 @@ export function StaffAttendanceManager({ dateStr, initialRows }: StaffAttendance
             Mark daily attendance for active teaching and non-teaching staff.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={isPending || rows.length === 0}
-          onClick={handleSave}
-          className="px-4 py-2 rounded-xl bg-semantic-interactive hover:bg-semantic-interactive/90 text-white text-xs font-semibold disabled:opacity-50 transition"
-        >
-          {isPending ? "Saving…" : "Save Staff Attendance"}
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search name or code..."
+              className="pl-8 pr-3 py-1.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={isPending || rows.length === 0}
+            onClick={handleSave}
+            className="px-4 py-2 rounded-xl bg-semantic-interactive hover:bg-semantic-interactive/90 text-white text-xs font-semibold disabled:opacity-50 transition"
+          >
+            {isPending ? "Saving…" : "Save Staff Attendance"}
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -83,11 +105,11 @@ export function StaffAttendanceManager({ dateStr, initialRows }: StaffAttendance
         </div>
       )}
 
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-6 text-center">No active staff found.</p>
+      {visibleRows.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-6 text-center">No matching staff found.</p>
       ) : (
         <div className="divide-y divide-border/50">
-          {rows.map((r) => (
+          {visibleRows.map((r) => (
             <div
               key={r.staffId}
               className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"

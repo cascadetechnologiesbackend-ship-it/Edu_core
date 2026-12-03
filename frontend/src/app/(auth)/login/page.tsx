@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
 import { Sparkles, CheckCircle2, Shield } from "lucide-react";
 import LoginForm from "./login-form";
 import { getActiveTenant } from "@/lib/tenant";
@@ -56,7 +57,7 @@ export default async function LoginPage() {
 
             {/* Top Brand Header */}
             <div className="relative z-10 flex items-center justify-between">
-              <div className="flex items-center gap-3.5">
+              <Link href="/" className="flex items-center gap-3.5 hover:opacity-90 transition-opacity">
                 <div className="w-11 h-11 rounded-2xl bg-card/80 backdrop-blur-xl border border-border/40 p-2 flex items-center justify-center shadow-lg">
                   <Image
                     src={`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/icon.svg`}
@@ -75,12 +76,12 @@ export default async function LoginPage() {
                     School Operating System
                   </span>
                 </div>
-              </div>
+              </Link>
 
               {/* Status Pill */}
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.06] backdrop-blur-md border border-white/10 text-xs text-white/80 font-medium">
                 <span className="w-2 h-2 rounded-full bg-semantic-money-in animate-pulse" />
-                <span>Academic Session 2025–26</span>
+                <span>Academic Session 2026–27</span>
               </div>
             </div>
 
@@ -128,7 +129,7 @@ export default async function LoginPage() {
             className="w-full lg:col-span-6 xl:col-span-5 flex flex-col items-center justify-center"
           >
             {/* Mobile / Tablet Brand Header */}
-            <div className="lg:hidden flex flex-col items-center text-center mb-6 w-full max-w-md">
+            <Link href="/" className="lg:hidden flex flex-col items-center text-center mb-6 w-full max-w-md hover:opacity-90 transition-opacity">
               <div className="w-13 h-13 rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/15 p-2.5 flex items-center justify-center mb-3 shadow-lg shadow-black/30">
                 <Image
                   src={`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/icon.svg`}
@@ -145,7 +146,7 @@ export default async function LoginPage() {
               <p className="text-xs text-muted-foreground mt-1">
                 Your school, beautifully organized.
               </p>
-            </div>
+            </Link>
 
             {/* ── Refined Apple-Quality Floating Glass Card ── */}
             <div className="w-full max-w-[480px] sm:max-w-[540px] rounded-3xl bg-card border border-border/40 shadow-2xl p-6 sm:p-8 xl:p-9 transition-all duration-300">
@@ -156,7 +157,7 @@ export default async function LoginPage() {
                   Welcome to SchoolMitra
                 </h2>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-1 leading-relaxed">
-                  Explore interactive live demo or sign in to your school account.
+                  Sign in to your school account.
                 </p>
               </div>
 

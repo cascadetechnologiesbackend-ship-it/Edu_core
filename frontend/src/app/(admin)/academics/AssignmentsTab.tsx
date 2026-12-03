@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useState, useEffect, useTransition } from "react";
 import {
   getAssignments,
@@ -151,17 +153,22 @@ export default function AssignmentsTab({
   const handleCreateAssignment = (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(async () => {
-      await saveAssignment({
-        classSubjectId: selectedSubjectMapping,
-        sectionId: selectedSection,
-        title: assignData.title,
-        description: assignData.description,
-        maxMarks: assignData.maxMarks,
-        dueDate: assignData.dueDate,
-        status: assignData.status,
-      });
-      setShowAssignForm(false);
-      loadData();
+      try {
+        await saveAssignment({
+          classSubjectId: selectedSubjectMapping,
+          sectionId: selectedSection,
+          title: assignData.title,
+          description: assignData.description,
+          maxMarks: assignData.maxMarks,
+          dueDate: assignData.dueDate,
+          status: assignData.status,
+        });
+        toast.success("Assignment created successfully.");
+        setShowAssignForm(false);
+        loadData();
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to save assignment.");
+      }
     });
   };
 
@@ -169,13 +176,18 @@ export default function AssignmentsTab({
     e.preventDefault();
     if (!selectedSub) return;
     startTransition(async () => {
-      await gradeSubmission({
-        submissionId: selectedSub.id,
-        marksAwarded: gradeData.marksAwarded,
-        remarks: gradeData.remarks || null,
-      });
-      setShowGradeForm(false);
-      if (selectedAssignment) handleSelectAssignment(selectedAssignment);
+      try {
+        await gradeSubmission({
+          submissionId: selectedSub.id,
+          marksAwarded: gradeData.marksAwarded,
+          remarks: gradeData.remarks || null,
+        });
+        toast.success("Submission graded.");
+        setShowGradeForm(false);
+        if (selectedAssignment) handleSelectAssignment(selectedAssignment);
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to grade submission.");
+      }
     });
   };
 
@@ -183,14 +195,19 @@ export default function AssignmentsTab({
     e.preventDefault();
     if (!selectedAssignment) return;
     startTransition(async () => {
-      await submitAssignment({
-        assignmentId: selectedAssignment.id,
-        studentId: userId,
-        attachmentS3Key: submitData.attachmentS3Key || null,
-        remarks: submitData.remarks || null,
-      });
-      setShowSubmitForm(false);
-      handleSelectAssignment(selectedAssignment);
+      try {
+        await submitAssignment({
+          assignmentId: selectedAssignment.id,
+          studentId: userId,
+          attachmentS3Key: submitData.attachmentS3Key || null,
+          remarks: submitData.remarks || null,
+        });
+        toast.success("Assignment submitted.");
+        setShowSubmitForm(false);
+        handleSelectAssignment(selectedAssignment);
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to submit assignment.");
+      }
     });
   };
 

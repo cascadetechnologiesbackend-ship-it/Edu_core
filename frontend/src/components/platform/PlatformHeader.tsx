@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Search,
   Database,
@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   User,
   LogOut,
+  Layers,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,11 @@ const NAV_ITEMS = [
     icon: History,
   },
   {
+    label: "Blueprints & Templates",
+    href: "/super-admin/templates",
+    icon: Layers,
+  },
+  {
     label: "DPDP Privacy Vault",
     href: "/super-admin/dpdp",
     icon: ShieldCheck,
@@ -67,15 +73,23 @@ export function PlatformHeader({
   userName = "Platform Super Admin",
 }: PlatformHeaderProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    router.push(q ? `/super-admin/schools?q=${encodeURIComponent(q)}` : "/super-admin/schools");
+    setIsMobileSearchOpen(false);
+  };
 
   const currentCrumb = breadcrumbs[breadcrumbs.length - 1];
 
   return (
     <>
-      <header className="h-16 border-b border-border/80 bg-background/90 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 text-foreground">
+      <header className="header-fabric h-16 border-b border-border/80 bg-background/90 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 text-foreground">
         {/* Left Section: Mobile Menu Trigger + Breadcrumbs */}
         <div className="flex items-center gap-2.5 min-w-0">
           {/* Hamburger trigger for phones & tablets */}
@@ -132,7 +146,7 @@ export function PlatformHeader({
           </button>
 
           {/* Desktop Search Input */}
-          <div className="relative hidden md:block">
+          <form onSubmit={handleSearchSubmit} className="relative hidden md:block">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
@@ -141,7 +155,7 @@ export function PlatformHeader({
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-56 lg:w-64 pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/30 transition-all"
             />
-          </div>
+          </form>
 
           {/* Telemetry pill */}
           <div className="hidden lg:flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/60 border border-slate-800 text-[11px] text-slate-400 font-mono">
@@ -157,7 +171,7 @@ export function PlatformHeader({
       {/* Mobile Collapsible Search Dropdown */}
       {isMobileSearchOpen && (
         <div className="md:hidden px-4 py-3 bg-card border-b border-border/80 animate-in slide-in-from-top-2 duration-150">
-          <div className="relative">
+          <form onSubmit={handleSearchSubmit} className="relative">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
@@ -167,7 +181,7 @@ export function PlatformHeader({
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
             />
-          </div>
+          </form>
         </div>
       )}
 

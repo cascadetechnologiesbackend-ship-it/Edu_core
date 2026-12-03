@@ -13,6 +13,7 @@ export const metadata: Metadata = {
     default: "Librarian Workspace",
     template: "%s | Librarian | SchoolMitra ERP",
   },
+  description: "School library workspace for catalog management, member registration, and book circulation.",
 };
 
 export default async function LibrarianLayout({

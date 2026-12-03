@@ -1,6 +1,15 @@
 export const dynamic = "force-dynamic";
 
+import type { Metadata } from "next";
 import { getCachedSession } from "@/lib/serverAuth";
+
+export const metadata: Metadata = {
+  title: {
+    default: "Driver Workspace",
+    template: "%s | Driver | SchoolMitra ERP",
+  },
+  description: "School bus driver workspace for active route stops, student boarding, and live GPS updates.",
+};
 import { redirect } from "next/navigation";
 import BottomNav from "@/components/layout/BottomNav";
 import PwaHeader from "@/components/layout/PwaHeader";
@@ -53,7 +62,7 @@ export default async function DriverLayout({
 
   return (
     <SessionProvider session={session} basePath={authBasePath}>
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans pb-20 md:pb-6">
+      <div className="min-h-screen overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col font-sans pb-20 md:pb-6">
         {/* Mobile-First PWA Top Bar */}
         <PwaHeader
           role="DRIVER"

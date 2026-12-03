@@ -149,7 +149,7 @@ export function MeritListManager({
       )}
 
       {/* Merit List Table */}
-      <div className="border border-gray-200 dark:border-border/40 rounded-lg overflow-hidden">
+      <div className="border border-gray-200 dark:border-border/40 rounded-lg overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-gray-50 bg-muted/60 text-xs text-gray-500 uppercase tracking-wider">
             <tr>

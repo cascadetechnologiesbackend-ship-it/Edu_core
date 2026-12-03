@@ -14,6 +14,7 @@ const ExportDialog = dynamic(
   { ssr: false }
 );
 import { toast } from "sonner";
+import { deleteStudentCompletely } from "./actions";
 import { getAvatarColor, getInitials } from "@/lib/utils";
 
 export interface StudentListItem {
@@ -21,6 +22,7 @@ export interface StudentListItem {
   admissionNumber: string;
   fullName: string;
   gender: string;
+  photoUrl?: string | null;
   className: string;
   sectionName: string;
   classId: string | null;
@@ -297,12 +299,21 @@ export function StudentDirectoryClient({
                       {/* Avatar + Loud Name (Law L12) */}
                       <td className="block col-span-1 min-w-0 md:table-cell md:px-6 md:py-4">
                         <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs text-white shadow-xs shrink-0"
-                            style={{ backgroundColor: avatarBg }}
-                          >
-                            {initials}
-                          </span>
+                          {student.photoUrl ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={student.photoUrl}
+                              alt={student.fullName}
+                              className="w-10 h-10 rounded-xl object-cover shadow-xs shrink-0 border border-border/40"
+                            />
+                          ) : (
+                            <span
+                              className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs text-white shadow-xs shrink-0"
+                              style={{ backgroundColor: avatarBg }}
+                            >
+                              {initials}
+                            </span>
+                          )}
                           <span className="min-w-0">
                             <span className="font-bold text-sm text-gray-900 dark:text-white block truncate group-hover:text-primary transition">
                               {student.fullName}
@@ -352,15 +363,40 @@ export function StudentDirectoryClient({
 
                       {/* Action */}
                       <td className="block col-span-2 md:table-cell md:px-6 md:py-4 md:text-right">
-                        <Link
-                          href={`/students/${student.id}`}
-                          prefetch={false}
-                          onClick={(e) => e.stopPropagation()}
-                          className="w-full md:w-auto min-h-[40px] md:min-h-0 flex md:inline-flex items-center justify-center md:justify-end gap-1 rounded-xl md:rounded-none bg-primary md:bg-transparent hover:bg-primary/95 md:hover:bg-transparent text-white md:text-blue-600 md:dark:text-blue-400 font-bold md:font-semibold md:hover:underline text-xs shadow-xs md:shadow-none transition"
-                        >
-                          Student 360
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </Link>
+                        <div className="flex items-center justify-end gap-3">
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              if (
+                                !confirm(
+                                  `Permanently delete ${student.fullName} (${student.admissionNumber}) and all related records? This cannot be undone.`
+                                )
+                              ) {
+                                return;
+                              }
+                              const res = await deleteStudentCompletely(student.id);
+                              if (res.success) {
+                                toast.success(`${student.fullName} deleted permanently`);
+                                router.refresh();
+                              } else {
+                                toast.error(res.message || "Failed to delete student");
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg border border-red-500/30 bg-red-500/10 text-red-500 hover:bg-red-500/20 text-xs font-semibold transition cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                          <Link
+                            href={`/students/${student.id}`}
+                            prefetch={false}
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full md:w-auto min-h-[40px] md:min-h-0 flex md:inline-flex items-center justify-center md:justify-end gap-1 rounded-xl md:rounded-none bg-primary md:bg-transparent hover:bg-primary/95 md:hover:bg-transparent text-white md:text-blue-600 md:dark:text-blue-400 font-bold md:font-semibold md:hover:underline text-xs shadow-xs md:shadow-none transition"
+                          >
+                            Student 360
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

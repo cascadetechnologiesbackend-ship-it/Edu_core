@@ -57,10 +57,13 @@ export function SuspendedWall({
               <span>{supportEmail}</span>
             </a>
             <span className="text-slate-600">·</span>
-            <span className="inline-flex items-center gap-1.5">
+            <a
+              href={`tel:${supportPhone.replace(/[^+\d]/g, "")}`}
+              className="inline-flex items-center gap-1.5 hover:text-emerald-400 transition"
+            >
               <Phone className="w-3.5 h-3.5 text-emerald-400" />
               <span>{supportPhone}</span>
-            </span>
+            </a>
           </div>
         </div>
 

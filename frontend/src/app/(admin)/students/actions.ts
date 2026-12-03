@@ -1,6 +1,6 @@
 "use server";
 
-import { db } from "@/db";
+import { db, withTenant } from "@/db";
 import {
   students,
   sections,
@@ -9,7 +9,7 @@ import {
   studentDocuments,
   auditLogs,
 } from "@/db/schema";
-import { desc, eq, and, inArray, or, ilike, lt, gte, lte } from "drizzle-orm";
+import { desc, eq, and, inArray, or, ilike, lt, gte, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { decryptData, computeSearchHash, computeLegacySearchHash } from "@/lib/encryption";
@@ -196,6 +196,58 @@ export async function searchStudentsAction(
  * Verify a student document. Sets isVerified=true, verifiedById, verifiedAt,
  * and records an immutable WRITE entry in auditLogs.
  */
+/**
+ * Temporary dev-testing helper: hard-deletes a student and all related records
+ * (documents, enrollments, fees, attendance, marks, etc.) within tenant scope.
+ */
+export async function deleteStudentCompletely(studentId: string) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
+    const school = await requireSchool(ctx);
+
+    await withTenant(school.id, async (tx) => {
+      // Capture application_id before deleting student
+      const stuRes: any = await tx.execute(
+        sql`SELECT application_id FROM students WHERE id = ${studentId} AND school_id = ${school.id} LIMIT 1`
+      );
+      const applicationId = (stuRes.rows || stuRes)[0]?.application_id as string | undefined;
+
+      // Dynamically find all tables in public schema that have a student_id column
+      const tablesRes: any = await tx.execute(sql`
+        SELECT DISTINCT table_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND column_name = 'student_id'
+          AND table_name <> 'students'
+      `);
+      const rows = (tablesRes.rows || tablesRes) as Array<{ table_name: string }>;
+      for (const { table_name } of rows) {
+        if (!/^[a-zA-Z0-9_]+$/.test(table_name)) continue;
+        await tx.execute(
+          sql.raw(`DELETE FROM "${table_name}" WHERE student_id = '${studentId.replace(/'/g, "''")}'`)
+        );
+      }
+      await tx.execute(sql`DELETE FROM students WHERE id = ${studentId} AND school_id = ${school.id}`);
+
+      if (applicationId) {
+        await tx.execute(sql`DELETE FROM admission_waitlist WHERE application_id = ${applicationId} AND school_id = ${school.id}`);
+        await tx.execute(sql`DELETE FROM admission_documents WHERE application_id = ${applicationId} AND school_id = ${school.id}`);
+        await tx.execute(sql`DELETE FROM admission_workflow_steps WHERE application_id = ${applicationId} AND school_id = ${school.id}`);
+        await tx.execute(sql`DELETE FROM admission_applications WHERE id = ${applicationId} AND school_id = ${school.id}`);
+      }
+    });
+
+    revalidatePath("/students");
+    return { success: true as const };
+  } catch (error: any) {
+    console.error("[deleteStudentCompletely] Error:", error);
+    return {
+      success: false as const,
+      message: error?.message || "Failed to delete student",
+    };
+  }
+}
+
 export async function verifyStudentDocument(documentId: string) {
   try {
     const ctx = await requireAuth([
@@ -206,32 +258,38 @@ export async function verifyStudentDocument(documentId: string) {
     const school = await requireSchool(ctx);
     const clientContext = getClientRequestContext();
 
-    const doc = await db.query.studentDocuments.findFirst({
-      where: and(
-        eq(studentDocuments.id, documentId),
-        eq(studentDocuments.schoolId, school.id),
-      ),
+    const doc = await withTenant(school.id, async (tx) => {
+      const found = await tx.query.studentDocuments.findFirst({
+        where: and(
+          eq(studentDocuments.id, documentId),
+          eq(studentDocuments.schoolId, school.id),
+        ),
+      });
+
+      if (!found) return null;
+
+      const now = new Date();
+      await tx
+        .update(studentDocuments)
+        .set({
+          isVerified: true,
+          verifiedById: ctx.userId,
+          verifiedAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(studentDocuments.id, documentId),
+            eq(studentDocuments.schoolId, school.id),
+          ),
+        );
+
+      return found;
     });
 
     if (!doc) {
       return { success: false, message: "Student document not found" };
     }
-
-    const now = new Date();
-    await db
-      .update(studentDocuments)
-      .set({
-        isVerified: true,
-        verifiedById: ctx.userId,
-        verifiedAt: now,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(studentDocuments.id, documentId),
-          eq(studentDocuments.schoolId, school.id),
-        ),
-      );
 
     const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
     await insertTenantAuditLogSafely({
@@ -280,32 +338,38 @@ export async function rejectStudentDocument(
     const school = await requireSchool(ctx);
     const clientContext = getClientRequestContext();
 
-    const doc = await db.query.studentDocuments.findFirst({
-      where: and(
-        eq(studentDocuments.id, documentId),
-        eq(studentDocuments.schoolId, school.id),
-      ),
+    const doc = await withTenant(school.id, async (tx) => {
+      const found = await tx.query.studentDocuments.findFirst({
+        where: and(
+          eq(studentDocuments.id, documentId),
+          eq(studentDocuments.schoolId, school.id),
+        ),
+      });
+
+      if (!found) return null;
+
+      const now = new Date();
+      await tx
+        .update(studentDocuments)
+        .set({
+          isVerified: false,
+          verifiedById: null,
+          verifiedAt: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(studentDocuments.id, documentId),
+            eq(studentDocuments.schoolId, school.id),
+          ),
+        );
+
+      return found;
     });
 
     if (!doc) {
       return { success: false, message: "Student document not found" };
     }
-
-    const now = new Date();
-    await db
-      .update(studentDocuments)
-      .set({
-        isVerified: false,
-        verifiedById: null,
-        verifiedAt: null,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(studentDocuments.id, documentId),
-          eq(studentDocuments.schoolId, school.id),
-        ),
-      );
 
     const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
     await insertTenantAuditLogSafely({

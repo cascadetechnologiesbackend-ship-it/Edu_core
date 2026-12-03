@@ -246,6 +246,36 @@ export default async function AdmissionDetailPage({
               </span>
             </div>
             <div className="grid grid-cols-3">
+              <span className="text-muted-foreground">Blood Group</span>
+              <span className="col-span-2 text-foreground">
+                {application.bloodGroup ? application.bloodGroup.replace("_", " ") : "Not Specified"}
+              </span>
+            </div>
+            <div className="grid grid-cols-3">
+              <span className="text-muted-foreground">Previous School</span>
+              <span className="col-span-2 text-foreground">
+                {application.previousSchool || "N/A"}
+              </span>
+            </div>
+            <div className="grid grid-cols-3">
+              <span className="text-muted-foreground">Entrance / Interview</span>
+              <span className="col-span-2 font-mono text-foreground">
+                {application.entranceScore ?? "-"} / {application.interviewScore ?? "-"}
+              </span>
+            </div>
+            <div className="grid grid-cols-3">
+              <span className="text-muted-foreground">Facility / Quota</span>
+              <span className="col-span-2 text-foreground">
+                {[
+                  application.optInTransport ? "Transport" : null,
+                  application.optInHostel ? "Hostel" : null,
+                  application.isRteApplicant ? "RTE" : null,
+                ]
+                  .filter(Boolean)
+                  .join(", ") || "None"}
+              </span>
+            </div>
+            <div className="grid grid-cols-3">
               <span className="text-muted-foreground">Known PEN / APAAR</span>
               <span className="col-span-2 font-mono text-foreground">
                 {application.knownPenNumber || "PEN: N/A"} &bull;{" "}
@@ -300,13 +330,27 @@ export default async function AdmissionDetailPage({
             <div className="grid grid-cols-3">
               <span className="text-gray-500">Mobile</span>
               <span className="col-span-2 font-medium">
-                {decryptData(application.primaryContactMobileEncrypted)}
+                {(() => {
+                  const m = decryptData(application.primaryContactMobileEncrypted);
+                  return m ? (
+                    <a href={`tel:${m.replace(/[^+\d]/g, "")}`} className="hover:text-primary hover:underline">
+                      {m}
+                    </a>
+                  ) : "—";
+                })()}
               </span>
             </div>
             <div className="grid grid-cols-3">
               <span className="text-gray-500">Email</span>
               <span className="col-span-2">
-                {decryptData(application.primaryContactEmailEncrypted)}
+                {(() => {
+                  const em = decryptData(application.primaryContactEmailEncrypted);
+                  return em ? (
+                    <a href={`mailto:${em}`} className="hover:text-primary hover:underline">
+                      {em}
+                    </a>
+                  ) : "—";
+                })()}
               </span>
             </div>
             <div className="grid grid-cols-3">

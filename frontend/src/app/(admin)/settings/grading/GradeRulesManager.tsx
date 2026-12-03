@@ -178,7 +178,7 @@ export function GradeRulesManager({
       )}
 
       {/* Rules Table */}
-      <div className="bg-card rounded-xl border border-border/40 overflow-hidden">
+      <div className="bg-card rounded-xl border border-border/40 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-xs text-gray-500 uppercase tracking-wider">
             <tr>

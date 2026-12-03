@@ -9,7 +9,7 @@ import { getTeacherWorkloadReport } from "../actions/reports.actions";
 import ReportsClient from "./ReportsClient";
 
 export const metadata: Metadata = {
-  title: "Academic Reports — Educore AMS",
+  title: "Academic Reports — SchoolMitra ERP",
   description: "Operational academic reports: syllabus coverage, teacher workload, and assignments",
 };
 

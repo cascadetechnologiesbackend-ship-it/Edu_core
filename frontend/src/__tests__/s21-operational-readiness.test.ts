@@ -467,7 +467,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
       const feeCategory = health.categories.find((c) => c.key === "fee-structures");
       expect(feeCategory?.status).toBe("PARTIAL"); // Zero prices show PARTIAL
       expect(health.unpricedFeeHeadsCount).toBe(3);
-      expect(feeCategory?.nextBestAction?.href).toBe("/finance/fees");
+      expect(feeCategory?.nextBestAction?.href).toBe("/school/fee-structures");
 
       const timetableCategory = health.categories.find((c) => c.key === "timetable-bell-schedule");
       expect(timetableCategory).toBeDefined();
@@ -519,7 +519,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
 
       const feeCategory = partialPricedHealth.categories.find((c) => c.key === "fee-structures");
       expect(feeCategory?.status).toBe("PARTIAL");
-      expect(feeCategory?.nextBestAction?.href).toBe("/finance/fees");
+      expect(feeCategory?.nextBestAction?.href).toBe("/school/fee-structures");
 
       // 4 of 5 milestones green -> 80% operationalScore, NOT ready
       expect(partialPricedHealth.operationalScore).toBe(80);
@@ -625,7 +625,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
       ]);
 
       const ttCard = health.categories.find((c) => c.key === "timetable-bell-schedule");
-      expect(ttCard?.href).toBe("/academics/timetable");
+      expect(ttCard?.href).toBe("/academics/timetable/generator");
 
       const enrollCard = health.categories.find((c) => c.key === "enrollment-allocations");
       expect(enrollCard?.href).toBe("/students");

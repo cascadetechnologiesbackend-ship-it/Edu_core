@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
@@ -28,6 +28,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ImportWizard, ExportDialog, type ExportRequestPayload } from "@/components/import-export";
+import { EmployeeCodeField } from "@/components/ui/FormField";
+import { previewEmployeeCodeAction } from "../actions";
 import { DATASET_SCHEMAS } from "@/lib/importExportEngine";
 import { downloadExportRows } from "@/lib/exportDownload";
 import { commitStaffImportAction } from "../../school/import-center/actions";
@@ -93,6 +95,8 @@ export function StaffTab({
   const [loading, setLoading] = useState(false);
   const [createAttempted, setCreateAttempted] = useState(false);
   const [offboardWarning, setOffboardWarning] = useState<any>(null);
+  const [codePreview, setCodePreview] = useState("TCH-2026-0001");
+  const [allowCodeOverride, setAllowCodeOverride] = useState(true);
 
   // Staff creation form state
   const [selectedTrack, setSelectedTrack] = useState<"TEACHING" | "NON_TEACHING">("TEACHING");
@@ -117,6 +121,25 @@ export function StaffTab({
     qualification: "",
     experience: "",
   });
+
+  useEffect(() => {
+    if (!isCreateOpen) return;
+    const desig = designations.find((d: any) => d.id === staffForm.designationId);
+    const previewRole =
+      selectedTrack === "TEACHING"
+        ? "TEACHER"
+        : desig?.mappedRole || "STAFF";
+    let active = true;
+    previewEmployeeCodeAction(previewRole).then((res) => {
+      if (active && res.success && res.previewCode) {
+        setCodePreview(res.previewCode);
+        setAllowCodeOverride(res.allowManualOverride ?? true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isCreateOpen, selectedTrack, staffForm.designationId, designations]);
 
   const [addressForm, setAddressForm] = useState<AddressValue>({
     pincode: "",
@@ -476,7 +499,7 @@ export function StaffTab({
           </div>
 
           {/* Track Chip Selector */}
-          <div className="inline-flex p-1 bg-gray-100 dark:bg-muted/60 rounded-xl">
+          <div className="inline-flex p-1 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 rounded-xl">
             {(["ALL", "TEACHING", "NON_TEACHING"] as const).map((track) => (
               <button
                 key={track}
@@ -584,7 +607,7 @@ export function StaffTab({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-gray-100 dark:border-border/40 bg-gray-50/70 dark:bg-muted/30 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+              <tr className="border-b border-gray-100 dark:border-border/40 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/30 text-[10px] font-bold uppercase tracking-wider text-gray-400">
                 <th className="py-3 px-4">Staff Member</th>
                 <th className="py-3 px-4">Department & Track</th>
                 <th className="py-3 px-4">Designation</th>
@@ -603,7 +626,7 @@ export function StaffTab({
                 return (
                   <tr
                     key={s.id}
-                    className="hover:bg-gray-50/60 dark:hover:bg-muted/20 transition-colors group"
+                    className="hover:bg-slate-100/80 dark:bg-white/[0.04] dark:hover:bg-muted/20 transition-colors group"
                   >
                     {/* Staff Person */}
                     <td className="py-3 px-4">
@@ -651,7 +674,7 @@ export function StaffTab({
                             className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                               isTeaching
                                 ? "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800/50"
-                                : "bg-gray-100 text-gray-600 dark:bg-muted/60 dark:text-gray-300 border border-gray-200 dark:border-border/40"
+                                : "bg-slate-100/80 dark:bg-white/[0.04] text-gray-600 dark:bg-muted/60 dark:text-gray-300 border border-gray-200 dark:border-border/40"
                             }`}
                           >
                             {isTeaching ? "Teaching" : "Non-Teaching"}
@@ -715,14 +738,14 @@ export function StaffTab({
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {/* PAN */}
                         {revealedPii[s.id]?.pan ? (
-                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-muted/60 font-bold text-gray-800 dark:text-gray-200">
+                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 font-bold text-gray-800 dark:text-gray-200">
                             PAN: {revealedPii[s.id]!.pan}
                           </span>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handleReveal(s.id, "pan")}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-gray-100 dark:bg-muted/60 text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
                             title="Reveal encrypted PAN"
                           >
                             <Lock className="w-3 h-3 text-gray-400" /> PAN
@@ -731,14 +754,14 @@ export function StaffTab({
 
                         {/* Bank */}
                         {revealedPii[s.id]?.bank ? (
-                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-muted/60 font-bold text-gray-800 dark:text-gray-200">
+                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 font-bold text-gray-800 dark:text-gray-200">
                             A/C: {revealedPii[s.id]!.bank}
                           </span>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handleReveal(s.id, "bank")}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-gray-100 dark:bg-muted/60 text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
                             title="Reveal encrypted Bank Account"
                           >
                             <Lock className="w-3 h-3 text-gray-400" /> Bank
@@ -752,7 +775,7 @@ export function StaffTab({
                       <div className="flex items-center justify-end gap-1">
                         <Link
                           href={`/hr/staff/${s.id}`}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-primary hover:bg-gray-100 dark:hover:bg-muted/60 transition-colors"
+                          className="p-1.5 rounded-lg text-gray-400 hover:text-primary hover:bg-slate-100/80 dark:bg-white/[0.04] dark:hover:bg-muted/60 transition-colors"
                           title="View Staff 360"
                         >
                           <ExternalLink className="w-4 h-4" />
@@ -791,7 +814,7 @@ export function StaffTab({
                                   experience: s.experience || "",
                                 });
                               }}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-muted/60 transition-colors"
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-slate-100/80 dark:bg-white/[0.04] dark:hover:bg-muted/60 transition-colors"
                               title="Edit profile"
                             >
                               <Edit className="w-4 h-4" />
@@ -868,7 +891,7 @@ export function StaffTab({
                     : "border-gray-200 dark:border-border/40 hover:border-gray-300 dark:hover:border-border/40 bg-white dark:bg-card"
                 }`}
               >
-                <div className={`p-2.5 rounded-xl shrink-0 ${selectedTrack === "TEACHING" ? "bg-primary text-white" : "bg-gray-100 dark:bg-muted/60 text-gray-500"}`}>
+                <div className={`p-2.5 rounded-xl shrink-0 ${selectedTrack === "TEACHING" ? "bg-primary text-white" : "bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-gray-500"}`}>
                   <GraduationCap className="w-5 h-5" />
                 </div>
                 <div>
@@ -888,7 +911,7 @@ export function StaffTab({
                     : "border-gray-200 dark:border-border/40 hover:border-gray-300 dark:hover:border-border/40 bg-white dark:bg-card"
                 }`}
               >
-                <div className={`p-2.5 rounded-xl shrink-0 ${selectedTrack === "NON_TEACHING" ? "bg-primary text-white" : "bg-gray-100 dark:bg-muted/60 text-gray-500"}`}>
+                <div className={`p-2.5 rounded-xl shrink-0 ${selectedTrack === "NON_TEACHING" ? "bg-primary text-white" : "bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-gray-500"}`}>
                   <Briefcase className="w-5 h-5" />
                 </div>
                 <div>
@@ -975,16 +998,13 @@ export function StaffTab({
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">
-                Employee Code <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                required
+              <EmployeeCodeField
+                id="staff-employee-code"
+                label="Employee Code"
                 value={staffForm.employeeCode}
-                onChange={(e) => setStaffForm({ ...staffForm, employeeCode: e.target.value })}
-                placeholder="e.g. EMP-101"
-                className="w-full h-10 px-3 text-xs md:text-sm font-mono rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+                onChange={(next) => setStaffForm({ ...staffForm, employeeCode: next })}
+                previewCode={codePreview}
+                allowManualOverride={allowCodeOverride}
               />
             </div>
 
@@ -1030,7 +1050,7 @@ export function StaffTab({
           </div>
 
           {/* Address Block via AddressAutofill (Surface 9) */}
-          <div className="p-4 rounded-2xl bg-gray-50/70 dark:bg-muted/30 border border-gray-200 dark:border-border/40 space-y-3">
+          <div className="p-4 rounded-2xl bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/30 border border-gray-200 dark:border-border/40 space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="font-bold text-xs uppercase tracking-wider text-gray-700 dark:text-gray-300">
                 Residential Address & Geographical Location
@@ -1107,7 +1127,7 @@ export function StaffTab({
             <button
               type="button"
               onClick={() => setIsCreateOpen(false)}
-              className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-border/40 text-xs font-bold hover:bg-gray-50 dark:hover:bg-muted/60"
+              className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-border/40 text-xs font-bold hover:bg-slate-100/80 dark:bg-white/[0.04] dark:hover:bg-muted/60"
             >
               Cancel
             </button>
@@ -1292,7 +1312,7 @@ export function StaffTab({
           description="SMS was not configured or could not be delivered. Share these credentials securely with the staff member."
         >
           <div className="space-y-3 text-xs">
-            <div className="p-3 bg-gray-50 dark:bg-muted/60 rounded-xl space-y-1 font-mono">
+            <div className="p-3 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 rounded-xl space-y-1 font-mono">
               <div><span className="text-gray-400">Email:</span> {manualCredentials.email}</div>
               <div><span className="text-gray-400">Password:</span> <span className="font-bold text-primary">{manualCredentials.tempPassword}</span></div>
               <div><span className="text-gray-400">Portal:</span> {manualCredentials.dashboardUrl}</div>

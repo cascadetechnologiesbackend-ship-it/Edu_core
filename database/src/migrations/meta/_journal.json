@@ -652,6 +652,20 @@
       "when": 1796100000000,
       "tag": "0093_r2_perf_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796229500000,
+      "tag": "0094_stewardship_hierarchy_and_totp",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796235000000,
+      "tag": "0095_employee_code_governance",
+      "breakpoints": true
     }
   ]
 }

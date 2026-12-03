@@ -20,6 +20,8 @@ export function formatRolePrefix(role: string): string {
       return "Admin";
     case "PRINCIPAL":
       return "Principal";
+    case "HR_MANAGER":
+      return "HR";
     case "EXAM_COORDINATOR":
       return "Exam";
     case "LIBRARIAN":
@@ -71,4 +73,33 @@ export function generateRandomTempPassword(): string {
     pwd.push(chars[Math.floor(Math.random() * chars.length)]);
   }
   return pwd.sort(() => Math.random() - 0.5).join("");
+}
+
+/**
+ * Cryptographically strong 12-character temporary password for privileged Stewards
+ * (PRINCIPAL, HR_MANAGER, SCHOOL_ADMIN) — never derived from predictable phone digits.
+ */
+export function generateStewardSecretPassword(): string {
+  // Use Node crypto when on server; fallback only if imported in browser
+  const uppers = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lowers = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const specials = "!@#$%";
+  const all = uppers + lowers + digits + specials;
+  const pick = (pool: string, byteVal: number) => pool[byteVal % pool.length]!;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const nodeCrypto = typeof window === "undefined" ? require("crypto") : null;
+  const bytes: Uint8Array = nodeCrypto
+    ? nodeCrypto.randomBytes(12)
+    : globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const chars = [
+    pick(uppers, bytes[0]!),
+    pick(lowers, bytes[1]!),
+    pick(digits, bytes[2]!),
+    pick(specials, bytes[3]!),
+  ];
+  for (let i = 4; i < 12; i++) {
+    chars.push(pick(all, bytes[i]!));
+  }
+  return chars.join("");
 }

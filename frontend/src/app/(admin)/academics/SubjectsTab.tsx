@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveSubject } from "./actions";
@@ -51,10 +53,13 @@ export default function SubjectsTab({
           maxMarks: subjectData.maxMarks,
           passingMarks: subjectData.passingMarks,
         });
+        toast.success("Subject saved successfully.");
         setShowForm(false);
         router.refresh();
       } catch (err: any) {
-        setErrorMsg(err.message || "Failed to save subject.");
+        const msg = err.message || "Failed to save subject.";
+        setErrorMsg(msg);
+        toast.error(msg);
       }
     });
   };

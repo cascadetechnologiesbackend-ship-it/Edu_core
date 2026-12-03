@@ -207,7 +207,7 @@ export default function TeacherAttendanceClient({
         </div>
 
         {/* Attendance Summary Counter Bar */}
-        <div className="grid grid-cols-4 gap-2 pt-1 border-t border-border/30">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-border/30">
           <div className="bg-card border border-border/40 rounded-xl p-2 text-center">
             <div className="text-[10px] text-muted-foreground font-medium">Enrolled</div>
             <div className="text-sm font-bold text-foreground tabular-nums font-mono">{total}</div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -15,11 +15,14 @@ import {
   Sparkles,
   Lock,
   Zap,
+  Menu,
+  X,
 } from "lucide-react";
 
 export default function PublicLandingPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const userRole = (session?.user as any)?.role as UserRole | undefined;
   const dashboardPath = (userRole && ROLE_CONFIGS[userRole]?.defaultDashboard) || "/dashboard";
@@ -31,25 +34,25 @@ export default function PublicLandingPage() {
   }, [status, session, dashboardPath, router]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground font-sans selection:bg-semantic-interactive/30 selection:text-semantic-interactive">
+    <div className="min-h-screen overflow-x-hidden bg-background text-foreground font-sans selection:bg-semantic-interactive/30 selection:text-semantic-interactive">
       {/* ── Navbar ────────────────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-40 border-b border-border/40 bg-background/80 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-6 h-18 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-semantic-interactive/15 border border-semantic-interactive/25 flex items-center justify-center text-semantic-interactive shadow-level-1">
+      <header className="header-fabric sticky top-0 z-40 border-b border-border/40 bg-background/80 backdrop-blur-xl">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <Link href="/" className="flex items-center gap-3 hover:opacity-90 transition-opacity min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-semantic-interactive/15 border border-semantic-interactive/25 flex items-center justify-center text-semantic-interactive shadow-level-1 shrink-0">
               <GraduationCap className="w-5 h-5 text-semantic-interactive" />
             </div>
-            <div>
-              <span className="text-xl font-bold tracking-tight text-foreground block">
+            <div className="min-w-0">
+              <span className="text-lg sm:text-xl font-bold tracking-tight text-foreground block truncate">
                 SchoolMitra ERP
               </span>
-              <span className="block text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+              <span className="block text-[10px] font-semibold tracking-wider text-muted-foreground uppercase truncate">
                 Enterprise School OS
               </span>
             </div>
-          </div>
+          </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-3">
             {status === "authenticated" ? (
               <Link
                 href={dashboardPath}
@@ -74,7 +77,50 @@ export default function PublicLandingPage() {
               </>
             )}
           </div>
+
+          {/* Mobile Hamburger Button */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileMenuOpen}
+            className="sm:hidden inline-flex items-center justify-center w-11 h-11 rounded-xl border border-border/50 bg-muted/40 text-foreground hover:bg-muted transition"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
         </div>
+
+        {/* Mobile Menu Drawer */}
+        {mobileMenuOpen && (
+          <div className="sm:hidden border-t border-border/40 bg-background/95 backdrop-blur-xl px-4 py-3 space-y-2">
+            {status === "authenticated" ? (
+              <Link
+                href={dashboardPath}
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-semantic-interactive text-white font-semibold text-sm flex items-center justify-center gap-2"
+              >
+                Go to Dashboard <ArrowRight className="w-4 h-4" />
+              </Link>
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-border/40 bg-muted/60 text-foreground font-medium text-sm flex items-center justify-center"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  href="/onboard"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-semantic-interactive text-white font-semibold text-sm flex items-center justify-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4" /> Register Your School
+                </Link>
+              </>
+            )}
+          </div>
+        )}
       </header>
 
       {/* ── Hero Section ─────────────────────────────────────────────────── */}

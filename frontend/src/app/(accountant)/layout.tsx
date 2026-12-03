@@ -15,6 +15,7 @@ export const metadata: Metadata = {
     default: "Accountant Desk",
     template: "%s | Accountant | SchoolMitra ERP",
   },
+  description: "School accounting desk for fee collection, ledgers, vouchers, and financial reports.",
 };
 
 export default async function AccountantLayout({

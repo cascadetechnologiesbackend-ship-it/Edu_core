@@ -1,6 +1,7 @@
 "use server";
 
 import { db, withTenant, type Db } from "@/db";
+import { generateEmployeeCode, normalizeEmployeeCode } from "@/lib/sequenceGenerator";
 import {
   feeInvoices,
   feePayments,
@@ -507,15 +508,17 @@ export async function commitStaffImportAction(
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!;
-      const empCode = (row["Employee Code"] || row["employeeCode"] || "").trim();
-      const empCodeKey = empCode.toLowerCase();
-
-      // Idempotency: skip if already present in DB or earlier in batch
-      if (existingEmployeeCodes.has(empCodeKey) || seenEmployeeCodes.has(empCodeKey)) {
-        skippedCount++;
-        continue;
+      let empCode = (row["Employee Code"] || row["employeeCode"] || "").trim();
+      if (empCode) {
+        empCode = normalizeEmployeeCode(empCode);
+        const empCodeKey = empCode.toLowerCase();
+        // Idempotency: skip if already present in DB or earlier in batch
+        if (existingEmployeeCodes.has(empCodeKey) || seenEmployeeCodes.has(empCodeKey)) {
+          skippedCount++;
+          continue;
+        }
+        seenEmployeeCodes.add(empCodeKey);
       }
-      seenEmployeeCodes.add(empCodeKey);
 
       // Auto-resolve Department
       const deptName = (row["Department"] || row["department"] || "General").trim();
@@ -672,6 +675,11 @@ export async function commitStaffImportAction(
             });
           }
         }
+      }
+
+      if (!empCode) {
+        empCode = await generateEmployeeCode(schoolId, rawRole || "STAFF", {}, tx);
+        seenEmployeeCodes.add(empCode.toLowerCase());
       }
 
       // Staff Profile Record

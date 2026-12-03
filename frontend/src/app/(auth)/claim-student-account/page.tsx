@@ -99,9 +99,13 @@ function ClaimStudentAccountForm() {
     <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-3xl shadow-2xl backdrop-blur-xl p-6 sm:p-8 space-y-6">
       {/* Brand Header */}
       <div className="flex flex-col items-center text-center">
-        <div className="w-14 h-14 rounded-2xl bg-teal-600/20 border border-teal-500/30 flex items-center justify-center mb-4 text-teal-400 shadow-lg shadow-teal-950/40">
+        <Link
+          href="/"
+          aria-label="Back to SchoolMitra Home"
+          className="w-14 h-14 rounded-2xl bg-teal-600/20 border border-teal-500/30 flex items-center justify-center mb-4 text-teal-400 shadow-lg shadow-teal-950/40 hover:opacity-90 transition-opacity"
+        >
           <GraduationCap className="w-7 h-7" />
-        </div>
+        </Link>
         <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-teal-500/10 border border-teal-500/20 text-[11px] font-bold text-teal-300 uppercase tracking-widest mb-2">
           <ShieldCheck className="w-3 h-3 text-teal-400" />
           <span>Minor-Safe Student Claim</span>

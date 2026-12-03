@@ -256,14 +256,18 @@ export function UserProfileView({
               </span>
             </div>
 
-            <p className="text-sm text-slate-400 flex items-center justify-center md:justify-start gap-2">
+            <p className="text-sm text-slate-400 flex items-center justify-center md:justify-start gap-2 flex-wrap">
               <Mail className="w-3.5 h-3.5 text-slate-500" />
-              {profile.email}
+              <a href={`mailto:${profile.email}`} className="hover:text-white hover:underline">
+                {profile.email}
+              </a>
               {profile.mobile && (
                 <>
                   <span className="text-slate-600">•</span>
                   <Phone className="w-3.5 h-3.5 text-slate-500" />
-                  {profile.mobile}
+                  <a href={`tel:${profile.mobile.replace(/[^+\d]/g, "")}`} className="hover:text-white hover:underline">
+                    {profile.mobile}
+                  </a>
                 </>
               )}
             </p>

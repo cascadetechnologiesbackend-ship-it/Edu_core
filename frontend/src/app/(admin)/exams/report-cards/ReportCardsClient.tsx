@@ -594,7 +594,7 @@ export function ReportCardsClient({
               </div>
 
               {/* Subject Breakdown Table */}
-              <div className="border border-border/40 print:border-black rounded-xl overflow-hidden">
+              <div className="border border-border/40 print:border-black rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-card print:bg-gray-200 text-muted-foreground print:text-black font-semibold uppercase text-[10px] border-b border-border/40 print:border-black">
                     <tr>

@@ -81,7 +81,7 @@ export function AdminShell({
         />
 
         <main
-          className="flex-1 overflow-y-auto"
+          className="flex-1 overflow-y-auto overflow-x-hidden"
           id="main-content"
           role="main"
           aria-label="Main content"

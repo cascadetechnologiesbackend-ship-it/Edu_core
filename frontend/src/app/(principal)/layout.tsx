@@ -13,6 +13,7 @@ export const metadata: Metadata = {
     default: "Principal Workspace",
     template: "%s | Principal | SchoolMitra ERP",
   },
+  description: "Principal executive workspace for academic approvals, staff oversight, and institutional governance.",
 };
 
 export default async function PrincipalLayout({

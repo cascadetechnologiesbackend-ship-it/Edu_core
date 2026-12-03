@@ -23,6 +23,7 @@ import {
   FileText,
   MessageSquare,
   MoreHorizontal,
+  Briefcase,
   LucideIcon,
 } from "lucide-react";
 
@@ -49,6 +50,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   FileText,
   MessageSquare,
   MoreHorizontal,
+  Briefcase,
 };
 
 export default function BottomNav({ items }: { items: NavItem[] }) {

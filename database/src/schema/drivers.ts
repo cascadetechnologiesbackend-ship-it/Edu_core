@@ -11,6 +11,7 @@ import {
 import { relations } from "drizzle-orm";
 import { schools, users } from "./core";
 import { vehicles } from "./transport";
+import { staff } from "./hr";
 
 export const drivers = pgTable(
   "drivers",
@@ -25,6 +26,9 @@ export const drivers = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
+    staffId: uuid("staff_id").references(() => staff.id, {
+      onDelete: "restrict",
+    }),
     nameEncrypted: text("name_encrypted").notNull(),
     mobileEncrypted: text("mobile_encrypted").notNull(),
     licenceEncrypted: text("licence_encrypted").notNull(),
@@ -42,6 +46,8 @@ export const drivers = pgTable(
     vehicleIdx: index("drivers_vehicle_idx").on(t.vehicleId),
     userIdx: index("drivers_user_idx").on(t.userId),
     userUnique: unique("drivers_user_unique").on(t.userId),
+    staffIdx: index("drivers_staff_idx").on(t.staffId),
+    staffUnique: unique("drivers_staff_unique").on(t.staffId),
   }),
 );
 
@@ -57,5 +63,9 @@ export const driversRelations = relations(drivers, ({ one }) => ({
   user: one(users, {
     fields: [drivers.userId],
     references: [users.id],
+  }),
+  staff: one(staff, {
+    fields: [drivers.staffId],
+    references: [staff.id],
   }),
 }));

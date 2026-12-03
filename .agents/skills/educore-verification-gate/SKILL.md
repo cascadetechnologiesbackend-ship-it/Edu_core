@@ -57,3 +57,9 @@ Confirm exit code `0`, `ALL BUNDLE BUDGETS PASSED (PF-R02)`, and clean `git stat
 ## 5. Live Playwright & Multi-Tenant Staged Benchmark Gotchas
 - On `/login`, click the exact `"Sign In"` tab button (`page.getByRole('button', { name: 'Sign In', exact: true })`) before filling `#login-email` and `#login-password` (default tab is Demo Launcher).
 - Never benchmark against production. Run `scripts/load-test-multitenant.mjs` strictly against a local isolated server (`--stages=50,100,200,300,500 --iters=3 --ramp-ms=2000 --think-ms=50`) and record `p50`/`p75`/`p90`/`p95`/`p99`, HTTP status distribution, CPU/memory, event-loop lag, and `crossTenantLeaks`.
+
+## 6. CI Parity, Seed & Docker Guardrails
+- **Parallel Vitest Isolation**: Never share `ISOLATION_IDS.schoolA.studentId` for custom `result_snapshots` (`seedIsolationSchools()` flips `is_current = false` for `setup_id <> schoolA.setupId`). Wait for async UI hydration (`!disabled`) before clicking action buttons in RTL tests.
+- **Database Seeding (`db:seed`)**: Clear tables via transactional `TRUNCATE TABLE ... RESTART IDENTITY CASCADE` with `SET LOCAL statement_timeout = 120000` (excluding `drizzle*` / `__drizzle*`), never manual per-table `db.delete(...)`.
+- **RBAC Page Guards**: Call `requireAuth()` (no role list) before `assertRouteAccess()` so authenticated users without access redirect to their role dashboard instead of `/login`.
+- **Docker `deps` Stage**: Copy `.pnpmfile.cjs` and every workspace `package.json` in `pnpm-workspace.yaml` (including `packages/entity-engine`) before `pnpm install --frozen-lockfile`.

@@ -191,7 +191,7 @@ export function LeavesTab({
             onClick={() => setStatusFilter("ALL")}
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 ${
               statusFilter === "ALL"
-                ? "bg-card dark:bg-white text-white dark:text-foreground"
+                ? "bg-[#007AFF] text-white shadow-sm"
                 : "bg-muted/50 dark:bg-muted/60 text-muted-foreground dark:text-muted-foreground hover:bg-muted dark:hover:bg-muted"
             }`}
           >

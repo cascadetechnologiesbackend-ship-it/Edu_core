@@ -344,7 +344,17 @@ export function ClaimTrackingClient({
                         {item.guardianName || "Guardian"}
                       </span>
                       <span className="text-[11px] text-slate-400 font-mono block">
-                        {item.guardianMobile || item.guardianEmail || "No contact"}
+                        {item.guardianMobile ? (
+                          <a href={`tel:${item.guardianMobile.replace(/[^+\d]/g, "")}`} className="hover:text-primary hover:underline">
+                            {item.guardianMobile}
+                          </a>
+                        ) : item.guardianEmail ? (
+                          <a href={`mailto:${item.guardianEmail}`} className="hover:text-primary hover:underline">
+                            {item.guardianEmail}
+                          </a>
+                        ) : (
+                          "No contact"
+                        )}
                       </span>
                     </td>
 
@@ -453,7 +463,7 @@ export function ClaimTrackingClient({
               </div>
             </div>
 
-            <div className="overflow-y-auto flex-1 border border-slate-800 rounded-xl printable-claim-sheet">
+            <div className="overflow-auto flex-1 border border-slate-800 rounded-xl printable-claim-sheet">
               <style dangerouslySetInnerHTML={{ __html: `
                 @media print {
                   body * { visibility: hidden !important; }

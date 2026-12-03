@@ -27,6 +27,8 @@ import {
   sections,
   persons,
   domainEvents,
+  schools,
+  type EmployeeCodeConfig,
 } from "@/db/schema";
 import { eq, and, gte, lte, sql, asc, desc } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -39,10 +41,16 @@ import { runPayrollCalculations } from "@/lib/payrollEngine";
 import bcrypt from "bcryptjs";
 import { sendSMS, sendSMSWithStatus } from "@/lib/sms";
 import { computeSalaryBreakdown } from "@/lib/salaryCalculator";
-import { ROLE_CONFIGS, type UserRole } from "@/lib/roleConfig";
+import { ROLE_CONFIGS, ROLE_ASSIGNMENT_AUTHORITY, type UserRole } from "@/lib/roleConfig";
 import { generateRoleTempPassword, generateRandomTempPassword } from "@/lib/tempPassword";
 import { clearTeacherScopeCache } from "@/lib/teacherEventEngine/scopeResolver";
 import { setClassSubjectLead } from "@/app/(admin)/academics/actions/teacher-assignment.actions";
+import {
+  generateEmployeeCode,
+  previewNextEmployeeCode,
+  normalizeEmployeeCode,
+  resolveEmployeeCodeConfig,
+} from "@/lib/sequenceGenerator";
 import { upsertClassTeacherAssignmentCore } from "@/app/(admin)/academics/actions/teacher-assignment.core";
 import { postPayrollApprovalVoucher } from "@schoolmitra/backend/lib/erpAccountingPostingService";
 
@@ -52,7 +60,7 @@ function safeRevalidate(path: string) {
   } catch {}
 }
 
-// ─── Internal Audit Helper ───────────────────────────────────────────────────
+// â”€â”€â”€ Internal Audit Helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function logHrAudit(
   ctx: { userId: string; schoolId: string | null; role: string },
   action: "READ" | "WRITE" | "DELETE",
@@ -77,7 +85,7 @@ async function logHrAudit(
   });
 }
 
-// ─── Staff PII Reveal Action (DPDP Restricted & Tenant-Scoped) ───────────────
+// â”€â”€â”€ Staff PII Reveal Action (DPDP Restricted & Tenant-Scoped) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function revealStaffPii(
   staffId: string,
   field: "pan" | "bank" | "all" | string,
@@ -102,17 +110,17 @@ export async function revealStaffPii(
     let data: any = undefined;
 
     if (field === "pan") {
-      decrypted = decryptData(staffRecord.panEncrypted) ?? "—";
+      decrypted = decryptData(staffRecord.panEncrypted) ?? "â€”";
     } else if (field === "bank") {
-      const acc = decryptData(staffRecord.bankAccountEncrypted) ?? "—";
-      const ifsc = decryptData(staffRecord.bankIfscEncrypted) ?? "—";
-      const bank = decryptData(staffRecord.bankNameEncrypted) ?? "—";
+      const acc = decryptData(staffRecord.bankAccountEncrypted) ?? "â€”";
+      const ifsc = decryptData(staffRecord.bankIfscEncrypted) ?? "â€”";
+      const bank = decryptData(staffRecord.bankNameEncrypted) ?? "â€”";
       decrypted = `${bank} | A/C: ${acc} | IFSC: ${ifsc}`;
     } else {
-      const pan = decryptData(staffRecord.panEncrypted) ?? "—";
-      const bankName = decryptData(staffRecord.bankNameEncrypted) ?? "—";
-      const bankAccount = decryptData(staffRecord.bankAccountEncrypted) ?? "—";
-      const bankIfsc = decryptData(staffRecord.bankIfscEncrypted) ?? "—";
+      const pan = decryptData(staffRecord.panEncrypted) ?? "â€”";
+      const bankName = decryptData(staffRecord.bankNameEncrypted) ?? "â€”";
+      const bankAccount = decryptData(staffRecord.bankAccountEncrypted) ?? "â€”";
+      const bankIfsc = decryptData(staffRecord.bankIfscEncrypted) ?? "â€”";
       data = { pan, bankName, bankAccount, bankIfsc };
       decrypted = `PAN: ${pan} | Bank: ${bankName}`;
     }
@@ -126,7 +134,7 @@ export async function revealStaffPii(
   }
 }
 
-// ─── MASTER DATA: Departments Management ─────────────────────────────────────
+// â”€â”€â”€ MASTER DATA: Departments Management â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function getDepartments() {
   try {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "HR_MANAGER"] as const);
@@ -354,7 +362,7 @@ export async function deleteDepartment(departmentId: string) {
   }
 }
 
-// ─── MASTER DATA: Designations Management ────────────────────────────────────
+// â”€â”€â”€ MASTER DATA: Designations Management â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function getDesignations(departmentId?: string) {
   try {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "HR_MANAGER"] as const);
@@ -380,7 +388,7 @@ export async function getDesignations(departmentId?: string) {
         id: d.id,
         name: d.name,
         departmentId: d.departmentId,
-        departmentName: d.department?.name || "—",
+        departmentName: d.department?.name || "â€”",
         mappedRole: d.mappedRole,
         isTeaching: d.isTeaching,
         isActive: d.isActive,
@@ -666,7 +674,7 @@ export async function deleteDesignation(designationId: string) {
   }
 }
 
-// ─── STAFF ONBOARDING (Canonical Flow & Authoritative RBAC) ───────────────────
+// â”€â”€â”€ STAFF ONBOARDING (Canonical Flow & Authoritative RBAC) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const CreateStaffSchema = z.object({
   firstName: z.string().min(2, "First name must be at least 2 characters"),
   lastName: z.string().min(1, "Last name is required"),
@@ -679,7 +687,7 @@ const CreateStaffSchema = z.object({
   district: z.string().optional(),
   pincode: z.string().optional(),
   emergencyContact: z.string().optional(),
-  employeeCode: z.string().min(2, "Employee code must be at least 2 characters"),
+  employeeCode: z.string().optional(),
   departmentId: z.string().uuid("Invalid department selected"),
   designationId: z.string().uuid("Invalid designation selected"),
   contractType: z
@@ -756,15 +764,7 @@ export async function createStaff(input: z.infer<typeof CreateStaffSchema>) {
         return { success: false, message: "Selected designation is invalid or archived." };
       }
 
-      // 3. Validate unique employeeCode within school
-      const existingCode = await tx.query.staff.findFirst({
-        where: and(eq(staff.schoolId, school.id), eq(staff.employeeCode, parsed.employeeCode.trim())),
-      });
-      if (existingCode) {
-        return { success: false, message: `Staff member with employee code "${parsed.employeeCode}" already exists.` };
-      }
-
-      // 4. Validate user email uniqueness within school
+      // 3. Validate user email uniqueness within school
       const existingUser = await tx.query.users.findFirst({
         where: and(eq(users.schoolId, school.id), eq(users.email, emailNormalized)),
       });
@@ -772,14 +772,57 @@ export async function createStaff(input: z.infer<typeof CreateStaffSchema>) {
         return { success: false, message: `A user account with email "${parsed.email}" already exists.` };
       }
 
-      // 5. Generate role-based temp password: Role@<last4mobile> (fallback to 1234)
+      // 4. Fail-closed authoritative role resolution + privilege ceiling check
       let authoritativeRole: UserRole = "TEACHER";
       if (desig.isTeaching) {
         authoritativeRole = "TEACHER";
       } else if (desig.mappedRole && (VALID_SYSTEM_ROLES as readonly string[]).includes(desig.mappedRole)) {
         authoritativeRole = desig.mappedRole as UserRole;
       } else {
-        authoritativeRole = "SCHOOL_ADMIN";
+        return {
+          success: false,
+          message: "Selected designation has no valid system role mapping. Update the designation first.",
+        };
+      }
+
+      // 5. Resolve or atomically mint employeeCode (case-insensitive unique)
+      const manualCode = parsed.employeeCode?.trim()
+        ? normalizeEmployeeCode(parsed.employeeCode)
+        : "";
+      const generationMode: "AUTO" | "MANUAL" = manualCode ? "MANUAL" : "AUTO";
+
+      let resolvedEmployeeCode = manualCode;
+      if (resolvedEmployeeCode) {
+        if (resolvedEmployeeCode.length < 2) {
+          return { success: false, message: "Employee code must be at least 2 characters." };
+        }
+        const existingCode = await tx.query.staff.findFirst({
+          where: and(
+            eq(staff.schoolId, school.id),
+            sql`LOWER(${staff.employeeCode}) = LOWER(${resolvedEmployeeCode})`,
+          ),
+        });
+        if (existingCode) {
+          return {
+            success: false,
+            message: `Staff member with employee code "${resolvedEmployeeCode}" already exists.`,
+          };
+        }
+      } else {
+        resolvedEmployeeCode = await generateEmployeeCode(
+          school.id,
+          authoritativeRole,
+          { year: validJoiningDate.getFullYear() },
+          tx,
+        );
+      }
+
+      const permittedRoles = ROLE_ASSIGNMENT_AUTHORITY[ctx.role as UserRole] ?? [];
+      if (!permittedRoles.includes(authoritativeRole)) {
+        return {
+          success: false,
+          message: `Privilege Guard: Your role (${ctx.role}) cannot onboard staff with role ${authoritativeRole}. Use Institutional Leadership under Settings â†’ Roles.`,
+        };
       }
       const defaultPassword = generateRoleTempPassword(authoritativeRole, cleanMobile);
       const passwordHash = await bcrypt.hash(defaultPassword, 12);
@@ -859,7 +902,7 @@ export async function createStaff(input: z.infer<typeof CreateStaffSchema>) {
         .values({
           schoolId: school.id,
           userId: u.id,
-          employeeCode: parsed.employeeCode.trim(),
+          employeeCode: resolvedEmployeeCode,
           departmentId: parsed.departmentId,
           designationId: parsed.designationId,
           contractType: parsed.contractType,
@@ -901,6 +944,8 @@ export async function createStaff(input: z.infer<typeof CreateStaffSchema>) {
         isTeaching: desig.isTeaching,
         authoritativeRole,
         defaultPassword,
+        resolvedEmployeeCode,
+        generationMode,
       };
     });
 
@@ -908,11 +953,19 @@ export async function createStaff(input: z.infer<typeof CreateStaffSchema>) {
       return { success: false, message: tenantResult.message || "Failed to create staff member." };
     }
 
-    const { newStaff, isTeaching, authoritativeRole, defaultPassword } = tenantResult;
+    const {
+      newStaff,
+      isTeaching,
+      authoritativeRole,
+      defaultPassword,
+      resolvedEmployeeCode,
+      generationMode,
+    } = tenantResult;
 
     await logHrAudit(ctx, "WRITE", "staff", newStaff.id, {
       action: "CREATE_STAFF",
-      employeeCode: parsed.employeeCode,
+      employeeCode: resolvedEmployeeCode,
+      generationMode,
       isTeaching,
       assignedRole: authoritativeRole,
     });
@@ -942,7 +995,7 @@ export async function createStaff(input: z.infer<typeof CreateStaffSchema>) {
         success: true,
         staffId: newStaff.id,
         assignedRole: authoritativeRole,
-        warning: "SMS not delivered — share credentials manually",
+        warning: "SMS not delivered â€” share credentials manually",
         credentials: {
           email: emailNormalized,
           tempPassword: defaultPassword,
@@ -980,7 +1033,7 @@ export async function createStaff(input: z.infer<typeof CreateStaffSchema>) {
   }
 }
 
-// ─── STAFF PROFILE EDIT (Update) ─────────────────────────────────────────────
+// â”€â”€â”€ STAFF PROFILE EDIT (Update) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function updateStaff(
   staffId: string,
   input: {
@@ -1104,6 +1157,13 @@ export async function updateStaff(
         const oldRoleName = staffRecord.designation.isTeaching ? "TEACHER" : staffRecord.designation.mappedRole;
         const newRoleName = newDesig.isTeaching ? "TEACHER" : newDesig.mappedRole;
 
+        const permittedRoles = ROLE_ASSIGNMENT_AUTHORITY[ctx.role as UserRole] ?? [];
+        if (newRoleName && !permittedRoles.includes(newRoleName as UserRole)) {
+          throw new Error(
+            `Privilege Guard: Your role (${ctx.role}) cannot promote or assign staff to ${newRoleName}.`,
+          );
+        }
+
         // Check if transitioning from Teaching -> Non-Teaching
         if (staffRecord.designation.isTeaching && !newDesig.isTeaching && staffRecord.userId) {
           // Academic safety check: Verify no active class allocations
@@ -1226,7 +1286,7 @@ export async function updateStaffPhotoAction(
   }
 }
 
-// ─── STAFF PROBATION CONFIRMATION ────────────────────────────────────────────
+// â”€â”€â”€ STAFF PROBATION CONFIRMATION â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function confirmStaffProbation(staffId: string) {
   try {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "HR_MANAGER", "PRINCIPAL"] as const);
@@ -1261,7 +1321,7 @@ export async function confirmStaffProbation(staffId: string) {
   }
 }
 
-// ─── STAFF OFFBOARDING / SEPARATION & ACADEMIC SAFETY ─────────────────────────
+// â”€â”€â”€ STAFF OFFBOARDING / SEPARATION & ACADEMIC SAFETY â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function offboardStaff(
   staffId: string,
   input: {
@@ -1275,12 +1335,25 @@ export async function offboardStaff(
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "HR_MANAGER", "PRINCIPAL"] as const);
     const school = await requireSchool(ctx);
 
-    const staffRecord = await db.query.staff.findFirst({
-      where: and(eq(staff.id, staffId), eq(staff.schoolId, school.id)),
-      with: { designation: true },
-    });
+    const staffRecord = await withTenant(school.id, async (tx) =>
+      tx.query.staff.findFirst({
+        where: and(eq(staff.id, staffId), eq(staff.schoolId, school.id)),
+        with: { designation: true },
+      }),
+    );
 
     if (!staffRecord) return { success: false, message: "Staff not found or unauthorized." };
+
+    const targetRole = staffRecord.designation?.isTeaching
+      ? "TEACHER"
+      : staffRecord.designation?.mappedRole;
+    const permittedRoles = ROLE_ASSIGNMENT_AUTHORITY[ctx.role as UserRole] ?? [];
+    if (targetRole && !permittedRoles.includes(targetRole as UserRole)) {
+      return {
+        success: false,
+        message: `Privilege Guard: Your role (${ctx.role}) cannot offboard a ${targetRole}.`,
+      };
+    }
 
     // 1. Legal Hold Protection
     if (staffRecord.legalHold) {
@@ -1440,12 +1513,20 @@ export async function offboardStaff(
       })
       .where(and(eq(staff.id, staffId), eq(staff.schoolId, school.id)));
 
-    // 5. Deactivate linked user login account
+    // 5. Deactivate linked user login account + bump sessionVersion for instant JWT revocation
     if (staffRecord.userId) {
-      await db
-        .update(users)
-        .set({ isActive: false, updatedAt: new Date() })
-        .where(and(eq(users.id, staffRecord.userId), eq(users.schoolId, school.id)));
+      await withTenant(school.id, async (tx) => {
+        await tx
+          .update(users)
+          .set({
+            isActive: false,
+            sessionVersion: sql`${users.sessionVersion} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(users.id, staffRecord.userId!), eq(users.schoolId, school.id)));
+      });
+      const { revokeAllUserSessions } = await import("@/lib/auth/refreshToken");
+      await revokeAllUserSessions(staffRecord.userId).catch(() => {});
       clearTeacherScopeCache(staffRecord.userId);
     }
 
@@ -1558,7 +1639,7 @@ export async function toggleStaffLegalHold(staffId: string, legalHold: boolean) 
   }
 }
 
-// ─── CANONICAL TEACHING STAFF RESOLVER FOR AMS & SIS ─────────────────────────
+// â”€â”€â”€ CANONICAL TEACHING STAFF RESOLVER FOR AMS & SIS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 import {
   getCanonicalTeachingStaff as _getCanonicalTeachingStaff,
   invalidateTeachingStaffCache as _invalidateTeachingStaffCache,
@@ -1577,7 +1658,7 @@ export async function invalidateTeachingStaffCache(schoolId?: string) {
 
 
 
-// ─── STAFF 360 PROFILED DATA FETCHER ──────────────────────────────────────────
+// â”€â”€â”€ STAFF 360 PROFILED DATA FETCHER â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function getStaff360(staffId: string) {
   try {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "HR_MANAGER", "PRINCIPAL"] as const);
@@ -1680,9 +1761,9 @@ export async function getStaff360(staffId: string) {
         gender,
         aadhaarLast4: s.aadhaarLast4,
         departmentId: s.departmentId,
-        departmentName: s.department?.name || "—",
+        departmentName: s.department?.name || "â€”",
         designationId: s.designationId,
-        designationName: s.designation?.name || "—",
+        designationName: s.designation?.name || "â€”",
         isTeaching: s.designation?.isTeaching || false,
         contractType: s.contractType,
         joiningDate: s.joiningDate,
@@ -1712,7 +1793,7 @@ export async function getStaff360(staffId: string) {
 }
 
 
-// ─── Leave Request Actions ───────────────────────────────────────────────────
+// â”€â”€â”€ Leave Request Actions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function createLeaveRequest(input: {
   staffId: string;
   leaveTypeId: string;
@@ -1844,7 +1925,7 @@ export async function approveLeaveRequest(
   }
 }
 
-// ─── Salary Templates & Loans ────────────────────────────────────────────────
+// â”€â”€â”€ Salary Templates & Loans â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function createSalaryTemplate(input: {
   name: string;
   basicPercent: number;
@@ -1977,7 +2058,7 @@ export async function createStaffLoan(input: {
   }
 }
 
-// ─── Document Vault ──────────────────────────────────────────────────────────
+// â”€â”€â”€ Document Vault â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function uploadStaffDocument(input: {
   staffId: string;
   documentType: string;
@@ -2012,7 +2093,7 @@ export async function uploadStaffDocument(input: {
   }
 }
 
-// ─── Payroll Run Actions ──────────────────────────────────────────────────────
+// â”€â”€â”€ Payroll Run Actions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function runPayrollForMonth(month: string) {
   try {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "HR_MANAGER"] as const);
@@ -2188,60 +2269,69 @@ export async function approveAndLockPayroll(runId: string) {
     const ctx = await requireAuth(["SUPER_ADMIN", "PRINCIPAL", "SCHOOL_ADMIN"] as const);
     const school = await requireSchool(ctx);
 
-    const run = await db.query.payrollRuns.findFirst({
-      where: and(eq(payrollRuns.id, runId), eq(payrollRuns.schoolId, school.id)),
-      with: { payslips: true },
+    const run = await withTenant(school.id, async (tx) => {
+      return await tx.query.payrollRuns.findFirst({
+        where: and(eq(payrollRuns.id, runId), eq(payrollRuns.schoolId, school.id)),
+        with: { payslips: true },
+      });
     });
 
     if (!run) return { success: false, message: "Payroll run not found" };
 
-    // Update status to APPROVED
-    await db
-      .update(payrollRuns)
-      .set({
-        status: "APPROVED",
-        approvedById: ctx.userId,
-        approvedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(payrollRuns.id, runId),
-          eq(payrollRuns.schoolId, school.id),
-        ),
-      );
+    if (run.processedById && run.processedById === ctx.userId) {
+      return {
+        success: false,
+        message: "Separation of Duties: The user who processed payroll cannot approve and lock the same payroll run.",
+      };
+    }
 
-    // Deduct remaining amounts of loans
-    for (const slip of run.payslips) {
-      const loanDed = parseFloat(slip.loanDeduction);
-      if (loanDed > 0) {
-        const activeLoan = await db.query.staffLoans.findFirst({
-          where: and(
-            eq(staffLoans.staffId, slip.staffId),
-            eq(staffLoans.schoolId, school.id),
-            eq(staffLoans.status, "ACTIVE"),
+    await withTenant(school.id, async (tx) => {
+      await tx
+        .update(payrollRuns)
+        .set({
+          status: "APPROVED",
+          approvedById: ctx.userId,
+          approvedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(payrollRuns.id, runId),
+            eq(payrollRuns.schoolId, school.id),
           ),
-        });
+        );
 
-        if (activeLoan) {
-          const currentRem = parseFloat(activeLoan.remainingAmount);
-          const newRem = Math.max(0, currentRem - loanDed);
-          await db
-            .update(staffLoans)
-            .set({
-              remainingAmount: newRem.toFixed(2),
-              status: newRem <= 0 ? "PAID_OFF" : "ACTIVE",
-              updatedAt: new Date(),
-            })
-            .where(
-              and(
-                eq(staffLoans.id, activeLoan.id),
-                eq(staffLoans.schoolId, school.id),
-              ),
-            );
+      for (const slip of run.payslips) {
+        const loanDed = parseFloat(slip.loanDeduction);
+        if (loanDed > 0) {
+          const activeLoan = await tx.query.staffLoans.findFirst({
+            where: and(
+              eq(staffLoans.staffId, slip.staffId),
+              eq(staffLoans.schoolId, school.id),
+              eq(staffLoans.status, "ACTIVE"),
+            ),
+          });
+
+          if (activeLoan) {
+            const currentRem = parseFloat(activeLoan.remainingAmount);
+            const newRem = Math.max(0, currentRem - loanDed);
+            await tx
+              .update(staffLoans)
+              .set({
+                remainingAmount: newRem.toFixed(2),
+                status: newRem <= 0 ? "PAID_OFF" : "ACTIVE",
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(staffLoans.id, activeLoan.id),
+                  eq(staffLoans.schoolId, school.id),
+                ),
+              );
+          }
         }
       }
-    }
+    });
 
     await withTenant(school.id, async (tx) => {
       await postPayrollApprovalVoucher(school.id, runId, ctx.userId, tx);
@@ -2254,7 +2344,7 @@ export async function approveAndLockPayroll(runId: string) {
   }
 }
 
-// ─── TEACHING STAFF DIAGNOSTICS (S14-F01) ───────────────────────────────────
+// â”€â”€â”€ TEACHING STAFF DIAGNOSTICS (S14-F01) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export interface TeachingStaffDiagnostics {
   activeStaffCount: number;
   isTeachingCount: number;
@@ -2338,11 +2428,11 @@ export async function getTeachingStaffDiagnostics(schoolId?: string): Promise<{
   }
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// S17 — HR Hub: Allocation Actions
-// ══════════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// S17 â€” HR Hub: Allocation Actions
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
-// ─── C2: Server-gated email reveal (masked email is default; raw only via this) ─
+// â”€â”€â”€ C2: Server-gated email reveal (masked email is default; raw only via this) â”€
 export async function revealStaffEmail(staffId: string) {
   try {
     const ctx = await requireAuth([
@@ -2368,7 +2458,7 @@ export async function revealStaffEmail(staffId: string) {
   }
 }
 
-// ─── Allocation overview: per-teacher summary for Allocations tab ──────────────
+// â”€â”€â”€ Allocation overview: per-teacher summary for Allocations tab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function getStaffAllocationOverview() {
   try {
     const ctx = await requireAuth([
@@ -2412,7 +2502,7 @@ export async function getStaffAllocationOverview() {
   }
 }
 
-// ─── HR-level class teacher assignment (OD1: HR_MANAGER allowed + audit) ───────
+// â”€â”€â”€ HR-level class teacher assignment (OD1: HR_MANAGER allowed + audit) â”€â”€â”€â”€â”€â”€â”€
 export async function hrAssignClassTeacher(params: {
   sectionId: string;
   teacherId: string | null;
@@ -2478,7 +2568,8 @@ export async function hrAssignClassTeacher(params: {
   }
 }
 
-// ─── HR-level subject lead assignment (OD1: HR_MANAGER allowed + audit) ─────────
+
+// â”€â”€â”€ HR-level subject lead assignment (OD1: HR_MANAGER allowed + audit) â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // S18-F02: Consolidated write path delegating to shared setClassSubjectLead domain function
 export async function hrAssignSubjectTeacher(data: {
   classSubjectId: string;
@@ -2519,5 +2610,255 @@ export async function hrAssignSubjectTeacher(data: {
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message };
+  }
+}
+
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// Employee Code Format Studio & PDF Exports
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+
+export async function getEmployeeCodeConfigAction() {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "HR_MANAGER",
+      "PRINCIPAL",
+    ] as const);
+    const school = await requireSchool(ctx);
+
+    const schoolRow = await db.query.schools.findFirst({
+      where: eq(schools.id, school.id),
+      columns: { slug: true, employeeCodeConfig: true },
+    });
+
+    const config = resolveEmployeeCodeConfig(
+      schoolRow?.employeeCodeConfig,
+      schoolRow?.slug,
+    );
+
+    return { success: true as const, config };
+  } catch (err: any) {
+    return { success: false as const, message: err.message };
+  }
+}
+
+export async function updateEmployeeCodeConfigAction(
+  input: Partial<EmployeeCodeConfig>,
+) {
+  try {
+    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "HR_MANAGER"] as const);
+    const school = await requireSchool(ctx);
+
+    const schoolRow = await db.query.schools.findFirst({
+      where: eq(schools.id, school.id),
+      columns: { slug: true, employeeCodeConfig: true },
+    });
+
+    const beforeConfig = resolveEmployeeCodeConfig(
+      schoolRow?.employeeCodeConfig,
+      schoolRow?.slug,
+    );
+    const nextConfig = resolveEmployeeCodeConfig(input, schoolRow?.slug);
+
+    await withTenant(school.id, async (tx) => {
+      await tx
+        .update(schools)
+        .set({
+          employeeCodeConfig: nextConfig,
+          updatedAt: new Date(),
+        })
+        .where(eq(schools.id, school.id));
+    });
+
+    await logHrAudit(ctx, "WRITE", "schools", school.id, {
+      action: "UPDATE_EMPLOYEE_CODE_CONFIG",
+      before: beforeConfig,
+      after: nextConfig,
+    });
+
+    safeRevalidate("/hr");
+    safeRevalidate("/settings/roles");
+    safeRevalidate("/transport");
+
+    return { success: true as const, config: nextConfig };
+  } catch (err: any) {
+    return { success: false as const, message: err.message };
+  }
+}
+
+export async function previewEmployeeCodeAction(role: string) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "HR_MANAGER",
+      "PRINCIPAL",
+      "TRANSPORT_MANAGER",
+    ] as const);
+    const school = await requireSchool(ctx);
+    const preview = await previewNextEmployeeCode(school.id, role || "STAFF");
+    return { success: true as const, ...preview };
+  } catch (err: any) {
+    return { success: false as const, message: err.message };
+  }
+}
+
+export async function exportStaffIdCardPdfAction(staffId: string) {
+  try {
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "HR_MANAGER",
+      "PRINCIPAL",
+    ] as const);
+    const school = await requireSchool(ctx);
+
+    const staffRow = await withTenant(school.id, async (tx) =>
+      tx.query.staff.findFirst({
+        where: and(eq(staff.id, staffId), eq(staff.schoolId, school.id)),
+        with: {
+          department: { columns: { name: true } },
+          designation: { columns: { name: true } },
+        },
+      }),
+    );
+
+    if (!staffRow) {
+      return { success: false, message: "Staff member not found." };
+    }
+
+    const fullName = `${decryptData(staffRow.firstNameEncrypted) || ""} ${
+      decryptData(staffRow.lastNameEncrypted) || ""
+    }`.trim();
+    const phone = decryptData(staffRow.mobileEncrypted) || null;
+
+    const [{ renderToBuffer }, { StaffIdCardPDF }] = await Promise.all([
+      import("@react-pdf/renderer"),
+      import("@/lib/pdf/generators/StaffIdCardPDF"),
+    ]);
+
+    const React = await import("react");
+    const doc = React.createElement(StaffIdCardPDF, {
+      school: {
+        name: school.name,
+        address: [school.address, school.city, school.state].filter(Boolean).join(", "),
+        phone: school.phone || undefined,
+        email: school.email || undefined,
+      },
+      staff: [
+        {
+          staffId: staffRow.id,
+          name: fullName || staffRow.employeeCode,
+          employeeId: staffRow.employeeCode,
+          designation: staffRow.designation?.name || "Staff Member",
+          department: staffRow.department?.name || null,
+          phone,
+          validUntil: `31 Mar ${new Date().getFullYear() + 1}`,
+        },
+      ],
+      includeBack: true,
+    });
+
+    const buffer = Buffer.from(await renderToBuffer(doc as any));
+    await logHrAudit(ctx, "READ", "staff", staffId, {
+      action: "EXPORT_STAFF_ID_CARD_PDF",
+      employeeCode: staffRow.employeeCode,
+    });
+
+    return {
+      success: true,
+      pdfBase64: buffer.toString("base64"),
+      filename: `id-card-${staffRow.employeeCode}.pdf`,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message };
+  }
+}
+
+export async function downloadPayslipPdfAction(payslipId: string) {
+  try {
+    const ctx = await requireAuth();
+    const school = await requireSchool(ctx);
+
+    const slip = await withTenant(school.id, async (tx) =>
+      tx.query.payslips.findFirst({
+        where: and(eq(payslips.id, payslipId), eq(payslips.schoolId, school.id)),
+        with: {
+          payrollRun: true,
+          staff: {
+            with: {
+              department: { columns: { name: true } },
+            },
+          },
+        },
+      }),
+    );
+
+    if (!slip || !slip.staff) {
+      return { success: false, message: "Payslip not found." };
+    }
+
+    const isHrOrAdmin =
+      ctx.role === "SUPER_ADMIN" ||
+      ctx.role === "SCHOOL_ADMIN" ||
+      ctx.role === "HR_MANAGER" ||
+      ctx.role === "ACCOUNTANT";
+
+    if (!isHrOrAdmin && slip.staff.userId !== ctx.userId) {
+      return { success: false, message: "Forbidden: cannot download another staff member's payslip." };
+    }
+
+    const fullName = `${decryptData(slip.staff.firstNameEncrypted) || ""} ${
+      decryptData(slip.staff.lastNameEncrypted) || ""
+    }`.trim();
+
+    const formatInr = (paiseOrRupees: number | string | null | undefined) => {
+      const val = Number(paiseOrRupees || 0);
+      return new Intl.NumberFormat("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(val);
+    };
+
+    const totalDeductions = Number(slip.totalDeductions || 0);
+    const monthLabel = slip.month || slip.payrollRun?.month || "Payslip";
+
+    const [{ renderToBuffer }, { PayrollStatementPDF }] = await Promise.all([
+      import("@react-pdf/renderer"),
+      import("@/lib/pdf/generators/PayrollStatementPDF"),
+    ]);
+
+    const React = await import("react");
+    const doc = React.createElement(PayrollStatementPDF, {
+      school: {
+        name: school.name,
+        address: [school.address, school.city, school.state].filter(Boolean).join(", "),
+        phone: school.phone || undefined,
+        email: school.email || undefined,
+      },
+      monthLabel,
+      totalNetPayFormatted: formatInr(slip.netPay),
+      rows: [
+        {
+          employeeCode: slip.staff.employeeCode,
+          staffName: fullName || slip.staff.employeeCode,
+          department: slip.staff.department?.name || "General",
+          grossPayFormatted: formatInr(slip.grossSalary),
+          deductionsFormatted: formatInr(totalDeductions),
+          netPayFormatted: formatInr(slip.netPay),
+          status: slip.payrollRun?.status || "PAID",
+        },
+      ],
+    });
+
+    const buffer = Buffer.from(await renderToBuffer(doc as any));
+    return {
+      success: true,
+      pdfBase64: buffer.toString("base64"),
+      filename: `payslip-${slip.staff.employeeCode}-${monthLabel.replace("/", "-")}.pdf`,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message };
   }
 }

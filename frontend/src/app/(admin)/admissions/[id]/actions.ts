@@ -1,6 +1,6 @@
 "use server";
 
-import { db } from "@/db";
+import { db, withTenant } from "@/db";
 import {
   admissionApplications,
   admissionWorkflowSteps,
@@ -67,12 +67,102 @@ export async function enrollApplicant(
   safeRevalidate(`/students`);
   safeRevalidate(`/students/${result.studentId}`);
 
+  // Provision parent portal account (default password = mobile) & send welcome via WhatsApp/SMS
+  let welcomeDelivery: Awaited<ReturnType<typeof import("../../../../../../backend/src/lib/notifications").sendParentWelcomeNotification>> | undefined;
+  try {
+    const appData = await withTenant(school.id, async (tx) => {
+      return tx.query.admissionApplications.findFirst({
+        where: and(
+          eq(admissionApplications.id, applicationId),
+          eq(admissionApplications.schoolId, school.id),
+        ),
+      });
+    });
+
+    if (appData?.primaryContactMobileEncrypted) {
+      const { decryptData, encryptData } = await import("@/lib/encryption");
+      const { sendParentWelcomeNotification } = await import("../../../../../../backend/src/lib/notifications");
+      const bcrypt = await import("bcryptjs");
+      const { users, roles, userRoles } = await import("@/db/schema/core");
+
+      const parentMobile = (decryptData(appData.primaryContactMobileEncrypted) || "").trim();
+      const parentName = appData.fatherNameEncrypted
+        ? decryptData(appData.fatherNameEncrypted) || undefined
+        : undefined;
+      const studentName = decryptData(appData.applicantNameEncrypted) || "Student";
+      const parentEmail = (
+        (appData.primaryContactEmailEncrypted
+          ? decryptData(appData.primaryContactEmailEncrypted)
+          : "") || `${parentMobile.replace(/\D/g, "")}@parent.schoolmitra.local`
+      )
+        .trim()
+        .toLowerCase();
+
+      if (parentMobile) {
+        await withTenant(school.id, async (tx) => {
+          let user = await tx.query.users.findFirst({
+            where: and(eq(users.schoolId, school.id), eq(users.email, parentEmail)),
+          });
+          if (!user) {
+            const passwordHash = await bcrypt.hash(parentMobile, 12);
+            const [createdUser] = await tx
+              .insert(users)
+              .values({
+                schoolId: school.id,
+                email: parentEmail,
+                mobileEncrypted: encryptData(parentMobile),
+                passwordHash,
+                mustChangePassword: true,
+                isActive: true,
+              })
+              .returning();
+            user = createdUser;
+          }
+          if (user) {
+            const parentRole = await tx.query.roles.findFirst({
+              where: eq(roles.name, "PARENT"),
+            });
+            if (parentRole) {
+              const existingRole = await tx.query.userRoles.findFirst({
+                where: and(
+                  eq(userRoles.userId, user.id),
+                  eq(userRoles.roleId, parentRole.id),
+                ),
+              });
+              if (!existingRole) {
+                await tx.insert(userRoles).values({
+                  userId: user.id,
+                  roleId: parentRole.id,
+                  schoolId: school.id,
+                });
+              }
+            }
+          }
+        });
+
+        const portalUrl = `${process.env.NEXTAUTH_URL || "http://localhost:3002"}/portal`;
+        welcomeDelivery = await sendParentWelcomeNotification({
+          parentEmail,
+          parentMobile,
+          ...(parentName ? { parentName } : {}),
+          studentName,
+          admissionNumber: result.admissionNumber,
+          portalUrl,
+          defaultPassword: parentMobile,
+        });
+      }
+    }
+  } catch (err) {
+    console.error("[enrollApplicant] Parent welcome notification failed (non-blocking):", err);
+  }
+
   return {
     success: true as const,
     studentId: result.studentId,
     admissionNumber: result.admissionNumber,
     alreadyEnrolled: result.alreadyEnrolled,
     capacityWarning: result.capacityWarning,
+    welcomeDelivery,
   };
 }
 
@@ -94,21 +184,68 @@ export async function updateApplicationStatus(
     ] as const);
     const school = await requireSchool(ctx);
 
-    const application = await db.query.admissionApplications.findFirst({
-      where: and(
-        eq(admissionApplications.id, applicationId),
-        eq(admissionApplications.schoolId, school.id),
-      ),
-      with: {
-        workflowSteps: true,
-      },
+    const result = await withTenant(school.id, async (tx) => {
+      const application = await tx.query.admissionApplications.findFirst({
+        where: and(
+          eq(admissionApplications.id, applicationId),
+          eq(admissionApplications.schoolId, school.id),
+        ),
+        with: {
+          workflowSteps: true,
+        },
+      });
+
+      if (!application) {
+        return { success: false as const, message: "Application not found" };
+      }
+
+      if (newStatus === "ENROLLED") {
+        return { delegateEnroll: true as const };
+      }
+
+      // Validate transition via canonical Admissions State Machine
+      const transitionCheck = validateAdmissionTransition(
+        application.status,
+        newStatus,
+      );
+      if (!transitionCheck.valid) {
+        return {
+          success: false as const,
+          message: transitionCheck.error.message,
+        };
+      }
+
+      // Insert Workflow Step
+      const nextStepNumber = (application.workflowSteps?.length || 0) + 1;
+      await tx.insert(admissionWorkflowSteps).values({
+        applicationId: application.id,
+        schoolId: school.id,
+        stepNumber: nextStepNumber,
+        stepName: transitionCheck.targetStatus,
+        status: "COMPLETED",
+        completedAt: new Date(),
+        completedById: ctx.userId,
+        notes: `Status changed to ${transitionCheck.targetStatus}`,
+      });
+
+      // Update Application Status
+      await tx
+        .update(admissionApplications)
+        .set({
+          status: transitionCheck.targetStatus,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(admissionApplications.id, applicationId),
+            eq(admissionApplications.schoolId, school.id),
+          ),
+        );
+
+      return { success: true as const };
     });
 
-    if (!application) {
-      return { success: false, message: "Application not found" };
-    }
-
-    if (newStatus === "ENROLLED") {
+    if ("delegateEnroll" in result && result.delegateEnroll) {
       return await enrollApplicant(applicationId, {
         ...(options?.classId ? { classId: options.classId } : {}),
         ...(options?.sectionId ? { sectionId: options.sectionId } : {}),
@@ -119,44 +256,9 @@ export async function updateApplicationStatus(
       });
     }
 
-    // Validate transition via canonical Admissions State Machine
-    const transitionCheck = validateAdmissionTransition(
-      application.status,
-      newStatus,
-    );
-    if (!transitionCheck.valid) {
-      return {
-        success: false,
-        message: transitionCheck.error.message,
-      };
+    if (!result.success) {
+      return result;
     }
-
-    // Insert Workflow Step
-    const nextStepNumber = (application.workflowSteps?.length || 0) + 1;
-    await db.insert(admissionWorkflowSteps).values({
-      applicationId: application.id,
-      schoolId: school.id,
-      stepNumber: nextStepNumber,
-      stepName: transitionCheck.targetStatus,
-      status: "COMPLETED",
-      completedAt: new Date(),
-      completedById: ctx.userId,
-      notes: `Status changed to ${transitionCheck.targetStatus}`,
-    });
-
-    // Update Application Status
-    await db
-      .update(admissionApplications)
-      .set({
-        status: transitionCheck.targetStatus,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(admissionApplications.id, applicationId),
-          eq(admissionApplications.schoolId, school.id),
-        ),
-      );
 
     safeRevalidate(`/admissions/${applicationId}`);
     safeRevalidate(`/admissions`);
@@ -197,32 +299,38 @@ export async function verifyAdmissionDocument(documentId: string) {
     const school = await requireSchool(ctx);
     const clientContext = getClientRequestContext();
 
-    const doc = await db.query.admissionDocuments.findFirst({
-      where: and(
-        eq(admissionDocuments.id, documentId),
-        eq(admissionDocuments.schoolId, school.id),
-      ),
+    const doc = await withTenant(school.id, async (tx) => {
+      const found = await tx.query.admissionDocuments.findFirst({
+        where: and(
+          eq(admissionDocuments.id, documentId),
+          eq(admissionDocuments.schoolId, school.id),
+        ),
+      });
+
+      if (!found) return null;
+
+      const now = new Date();
+      await tx
+        .update(admissionDocuments)
+        .set({
+          isVerified: true,
+          verifiedById: ctx.userId,
+          verifiedAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(admissionDocuments.id, documentId),
+            eq(admissionDocuments.schoolId, school.id),
+          ),
+        );
+
+      return found;
     });
 
     if (!doc) {
       return { success: false, message: "Document not found" };
     }
-
-    const now = new Date();
-    await db
-      .update(admissionDocuments)
-      .set({
-        isVerified: true,
-        verifiedById: ctx.userId,
-        verifiedAt: now,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(admissionDocuments.id, documentId),
-          eq(admissionDocuments.schoolId, school.id),
-        ),
-      );
 
     const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
     await insertTenantAuditLogSafely({
@@ -268,32 +376,38 @@ export async function rejectAdmissionDocument(
     const school = await requireSchool(ctx);
     const clientContext = getClientRequestContext();
 
-    const doc = await db.query.admissionDocuments.findFirst({
-      where: and(
-        eq(admissionDocuments.id, documentId),
-        eq(admissionDocuments.schoolId, school.id),
-      ),
+    const doc = await withTenant(school.id, async (tx) => {
+      const found = await tx.query.admissionDocuments.findFirst({
+        where: and(
+          eq(admissionDocuments.id, documentId),
+          eq(admissionDocuments.schoolId, school.id),
+        ),
+      });
+
+      if (!found) return null;
+
+      const now = new Date();
+      await tx
+        .update(admissionDocuments)
+        .set({
+          isVerified: false,
+          verifiedById: null,
+          verifiedAt: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(admissionDocuments.id, documentId),
+            eq(admissionDocuments.schoolId, school.id),
+          ),
+        );
+
+      return found;
     });
 
     if (!doc) {
       return { success: false, message: "Document not found" };
     }
-
-    const now = new Date();
-    await db
-      .update(admissionDocuments)
-      .set({
-        isVerified: false,
-        verifiedById: null,
-        verifiedAt: null,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(admissionDocuments.id, documentId),
-          eq(admissionDocuments.schoolId, school.id),
-        ),
-      );
 
     const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
     await insertTenantAuditLogSafely({

@@ -121,8 +121,8 @@ vi.mock("@/app/(admin)/settings/school-setup/actions", () => ({
         status: "PARTIAL",
         metric: "3/5 Heads Priced (2 Unpriced)",
         nextBestAction: {
-          label: "Configure Pricing at /finance/fees",
-          href: "/finance/fees",
+          label: "Configure Pricing at /school/fee-structures",
+          href: "/school/fee-structures",
         },
       },
       {
@@ -235,22 +235,22 @@ describe("Milestone 4 Challenger 2: Mobile Reflow, Click Budget & Category Links
 
   // ─── 2. NEXT-BEST-ACTION ALERT (F16) ───────────────────────────────────────
   describe("2. Next-Best-Action Alert for Unpriced Fee Heads", () => {
-    it("should render prominent Next-Best-Action card linking to /finance/fees when unpriced fee heads exist", async () => {
+    it("should render prominent Next-Best-Action card linking to /school/fee-structures when unpriced fee heads exist", async () => {
       render(<SchoolSetupPage />);
 
       // Find the Next Best Action banner
       const bannerHeading = await screen.findByText("Configure Fee Structure Pricing");
       expect(bannerHeading).toBeDefined();
 
-      // Direct button linking to /finance/fees
+      // Direct button linking to /school/fee-structures
       const links = screen.getAllByRole("link");
-      const financeLinks = links.filter((l) => l.getAttribute("href") === "/finance/fees");
+      const financeLinks = links.filter((l) => l.getAttribute("href") === "/school/fee-structures");
       expect(financeLinks.length).toBeGreaterThanOrEqual(1);
 
       // Verify the button text and touch target ergonomics
       const nbaBtn = financeLinks[0]!;
       expect(nbaBtn).toBeDefined();
-      expect(nbaBtn.textContent).toContain("/finance/fees");
+      expect(nbaBtn.textContent).toContain("/school/fee-structures");
       expect(nbaBtn.className).toContain("min-h-[38px]");
     });
   });

@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, Eye, EyeOff, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
-import { forceChangePassword } from "@/app/actions/changePassword";
+import { KeyRound, Eye, EyeOff, Loader2, CheckCircle2, AlertCircle, ShieldCheck, Copy, Check } from "lucide-react";
+import { forceChangePassword, initiateMyTotpAction, confirmMyTotpAction } from "@/app/actions/changePassword";
 
 export default function ForcePasswordChangePage() {
+  const [step, setStep] = useState<1 | 2>(1);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showNew, setShowNew] = useState(false);
@@ -12,6 +13,12 @@ export default function ForcePasswordChangePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  // Step 2: Optional/Guided TOTP Authenticator Setup for Stewards
+  const [totpSetup, setTotpSetup] = useState<{ secret: string; qrCodeDataUrl: string } | null>(null);
+  const [totpCode, setTotpCode] = useState("");
+  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [targetRedirect, setTargetRedirect] = useState("/dashboard");
 
   const hasMinLength = newPassword.length >= 8;
   const hasUpperCase = /[A-Z]/.test(newPassword);
@@ -44,6 +51,18 @@ export default function ForcePasswordChangePage() {
         const nextParam = urlParams?.get("next");
         const destination = nextParam || res.redirectUrl || "/dashboard";
         const targetDest = basePath && !destination.startsWith(basePath) ? `${basePath}${destination}` : destination;
+        setTargetRedirect(targetDest);
+
+        if ((res as any).requiresTotpPrompt) {
+          const setupRes = await initiateMyTotpAction();
+          if (setupRes.success) {
+            setTotpSetup({ secret: setupRes.secret, qrCodeDataUrl: setupRes.qrCodeDataUrl });
+            setStep(2);
+            setLoading(false);
+            return;
+          }
+        }
+
         setTimeout(() => {
           window.location.href = targetDest;
         }, 800);
@@ -66,11 +85,18 @@ export default function ForcePasswordChangePage() {
       <div className="relative z-10 w-full max-w-[440px] bg-slate-900/60 border border-white/[0.12] rounded-3xl shadow-level-3 backdrop-blur-2xl p-7 sm:p-9">
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-12 h-12 rounded-2xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center mb-4 text-blue-400 shadow-sm">
-            <KeyRound className="w-6 h-6" />
+            {step === 1 ? <KeyRound className="w-6 h-6" /> : <ShieldCheck className="w-6 h-6" />}
           </div>
-          <h1 className="text-2xl font-semibold text-white tracking-tight">Security Setup</h1>
+          <span className="text-[11px] font-mono uppercase tracking-wider text-blue-400 mb-1">
+            Step {step} of 2
+          </span>
+          <h1 className="text-2xl font-semibold text-white tracking-tight">
+            {step === 1 ? "Security Setup" : "Protect Leadership Seat"}
+          </h1>
           <p className="text-sm text-slate-400 mt-1.5 leading-relaxed">
-            Welcome! For security, please set a new personal password before accessing your dashboard.
+            {step === 1
+              ? "Welcome! For security, please set a new personal password before accessing your dashboard."
+              : "Scan the QR code in Apple Passwords, Google Authenticator, or 1Password to enable 2-factor sign-in."}
           </p>
         </div>
 
@@ -88,6 +114,7 @@ export default function ForcePasswordChangePage() {
           </div>
         )}
 
+        {step === 1 ? (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
@@ -170,6 +197,78 @@ export default function ForcePasswordChangePage() {
             )}
           </button>
         </form>
+        ) : (
+        <div className="space-y-4">
+          {totpSetup && (
+            <div className="flex flex-col items-center gap-3 p-4 rounded-2xl bg-slate-800/50 border border-white/10">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={totpSetup.qrCodeDataUrl}
+                alt="Authenticator QR Code"
+                className="w-40 h-40 rounded-xl bg-white p-2"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(totpSetup.secret);
+                  setCopiedSecret(true);
+                }}
+                className="text-xs font-mono text-blue-400 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {copiedSecret ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedSecret ? "Setup Key Copied" : `Copy Setup Key: ${totpSetup.secret}`}
+              </button>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              6-Digit Authenticator Code
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
+              placeholder="000000"
+              className="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-white text-center font-mono tracking-[0.4em] text-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={loading || totpCode.length !== 6}
+            onClick={async () => {
+              setLoading(true);
+              setError(null);
+              const r = await confirmMyTotpAction(totpCode);
+              if (!r.success) {
+                setError(r.message);
+                setLoading(false);
+              } else {
+                setSuccess("Authenticator 2FA enabled! Redirecting...");
+                setTimeout(() => {
+                  window.location.href = targetRedirect;
+                }, 600);
+              }
+            }}
+            className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 font-semibold text-white text-sm transition cursor-pointer"
+          >
+            {loading ? "Verifying..." : "Enable 2FA & Enter Workspace"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = targetRedirect;
+            }}
+            className="w-full py-2 text-xs text-slate-400 hover:text-slate-200 transition cursor-pointer"
+          >
+            Skip 2FA for now →
+          </button>
+        </div>
+        )}
       </div>
     </div>
   );

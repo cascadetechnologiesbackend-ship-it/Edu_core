@@ -167,6 +167,45 @@ export const ENTITY_GRAPH: Record<string, CatalogEntity> = {
       }
     ]
   },
+  "school_stewardships": {
+    "tableName": "school_stewardships",
+    "drizzleExport": "schoolStewardships",
+    "domain": "CORE_IDENTITY",
+    "displayName": "School Stewardship Seat",
+    "description": "Delegated institutional leadership seats (Principal, HR Manager) with succession handover and acting expiry.",
+    "primaryKey": [
+      "id"
+    ],
+    "tenantKey": "schoolId",
+    "isTenantScoped": true,
+    "piiColumns": [],
+    "searchableFields": [],
+    "tags": [
+      "rbac",
+      "governance",
+      "stewardship"
+    ],
+    "relationships": [
+      {
+        "sourceTable": "school_stewardships",
+        "targetTable": "users",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "user_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "Appointed steward user."
+      },
+      {
+        "sourceTable": "school_stewardships",
+        "targetTable": "schools",
+        "relationType": "MANY_TO_ONE",
+        "sourceColumn": "school_id",
+        "targetColumn": "id",
+        "onDelete": "RESTRICT",
+        "description": "School tenant owning this stewardship seat."
+      }
+    ]
+  },
   "audit_logs": {
     "tableName": "audit_logs",
     "drizzleExport": "auditLogs",

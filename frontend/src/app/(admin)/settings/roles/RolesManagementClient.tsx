@@ -25,7 +25,10 @@ import {
   removeUserRole,
   toggleUserAccess,
   resetStaffCredentialAction,
+  getRolesAndUserAccess,
 } from "./actions";
+import { StewardshipStudio } from "./StewardshipStudio";
+import type { StaffCandidate, StewardSeatItem } from "./AppointStewardSheet";
 import {
   BASELINE_PERMISSION_MATRIX,
   type UserRole,
@@ -65,22 +68,40 @@ interface UserItem {
 }
 
 interface RolesManagementClientProps {
+  schoolName?: string;
   initialRoles: RoleItem[];
   initialUsers: UserItem[];
+  initialStewardSeats?: StewardSeatItem[];
+  initialStaffCandidates?: StaffCandidate[];
   currentUserRole: string;
   isSuperAdmin: boolean;
 }
 
 export function RolesManagementClient({
+  schoolName = "School",
   initialRoles,
   initialUsers,
+  initialStewardSeats = [],
+  initialStaffCandidates = [],
   currentUserRole,
   isSuperAdmin,
 }: RolesManagementClientProps) {
-  const [activeTab, setActiveTab] = useState<"users" | "roles" | "matrix">("users");
+  const [activeTab, setActiveTab] = useState<"stewardship" | "users" | "roles" | "matrix">("stewardship");
   const [rolesList, setRolesList] = useState<RoleItem[]>(initialRoles);
   const [usersList, setUsersList] = useState<UserItem[]>(initialUsers);
+  const [stewardSeats, setStewardSeats] = useState<StewardSeatItem[]>(initialStewardSeats);
+  const [staffCandidates, setStaffCandidates] = useState<StaffCandidate[]>(initialStaffCandidates);
   const [isPending, setIsPending] = useState(false);
+
+  const refreshAll = async () => {
+    const res = await getRolesAndUserAccess();
+    if (res.success) {
+      if (res.roles) setRolesList(res.roles);
+      if (res.users) setUsersList(res.users);
+      if (res.stewardSeats) setStewardSeats(res.stewardSeats);
+      if (res.staffCandidates) setStaffCandidates(res.staffCandidates);
+    }
+  };
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState("");
@@ -185,18 +206,15 @@ export function RolesManagementClient({
           reason,
         });
         if (res.success) {
+          toast.success(res.message || "Credentials reset successfully.");
           if (res.credentials) {
-            toast.warning(res.warning || "SMS not delivered.");
             setCredentialModal({
               isOpen: true,
               email: res.credentials.email,
               tempPassword: res.credentials.tempPassword,
               roleDisplayName: res.credentials.roleDisplayName,
               dashboardUrl: res.credentials.dashboardUrl,
-              warning: res.warning,
             });
-          } else {
-            toast.success(res.message || "Credentials reset successfully.");
           }
         } else {
           toast.error(res.message);
@@ -372,7 +390,18 @@ export function RolesManagementClient({
         </div>
 
         {/* Tab Controls */}
-        <div className="flex items-center gap-1 bg-muted/60/80 p-1 rounded-xl">
+        <div className="flex items-center gap-1 bg-muted/60/80 p-1 rounded-xl flex-wrap">
+          <button
+            onClick={() => setActiveTab("stewardship")}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
+              activeTab === "stewardship"
+                ? "bg-card text-[#007AFF] dark:text-[#0A84FF] shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Stewardship
+          </button>
           <button
             onClick={() => setActiveTab("users")}
             className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
@@ -408,6 +437,27 @@ export function RolesManagementClient({
           </button>
         </div>
       </div>
+
+      {/* TAB 0: INSTITUTIONAL LEADERSHIP & STEWARDSHIP */}
+      {activeTab === "stewardship" && (
+        <StewardshipStudio
+          schoolName={schoolName}
+          stewardSeats={stewardSeats}
+          staffCandidates={staffCandidates}
+          onRefresh={refreshAll}
+          onResetCredentials={(userId, name) =>
+            setDestructiveModal({
+              isOpen: true,
+              type: "RESET_CREDENTIALS",
+              targetUserId: userId,
+              targetName: name,
+              title: "Reset Steward Keys",
+              description: `Generate a new temporary key for ${name}, revoke active sessions, and dispatch via WhatsApp/SMS.`,
+              confirmLabel: "Reset Keys",
+            })
+          }
+        />
+      )}
 
       {/* TAB 1: USERS ACCESS & ASSIGNMENTS */}
       {activeTab === "users" && (

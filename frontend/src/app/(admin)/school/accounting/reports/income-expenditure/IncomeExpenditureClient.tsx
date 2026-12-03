@@ -221,7 +221,7 @@ export function IncomeExpenditureClient({
       {/* Two Column Layout: Income vs Expenditure */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Income / Revenue Side */}
-        <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-hidden shadow-sm">
+        <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-x-auto shadow-sm">
           <div className="p-4 bg-emerald-50/60 dark:bg-emerald-950/20 border-b border-emerald-100 dark:border-emerald-900/40 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ArrowDownRight className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -278,7 +278,7 @@ export function IncomeExpenditureClient({
         </div>
 
         {/* Expenditure Side */}
-        <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-hidden shadow-sm">
+        <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-x-auto shadow-sm">
           <div className="p-4 bg-rose-50/60 dark:bg-rose-950/20 border-b border-rose-100 dark:border-rose-900/40 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ArrowUpRight className="w-4 h-4 text-rose-600 dark:text-rose-400" />

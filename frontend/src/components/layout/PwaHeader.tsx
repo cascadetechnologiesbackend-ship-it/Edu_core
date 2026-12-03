@@ -1,6 +1,7 @@
 "use client";
 
 import { useSession } from "next-auth/react";
+import Link from "next/link";
 import { secureSignOut } from "@/lib/authClient";
 import { LogOut, Sun, Moon, Sparkles, Search } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -84,9 +85,20 @@ export default function PwaHeader({
           <span className="text-[9px] text-amber-300/70 font-mono shrink-0 ml-2">DPA-DEMO</span>
         </div>
       )}
-      <header className="sticky top-0 z-30 bg-slate-900/85 dark:bg-slate-950/85 backdrop-blur-xl border-b border-white/10 px-4 py-2.5 flex items-center justify-between transition-colors">
+      <header className="header-fabric sticky top-0 z-30 bg-slate-900/85 dark:bg-slate-950/85 backdrop-blur-xl border-b border-white/10 px-4 py-2.5 flex items-center justify-between transition-colors">
         {/* Brand & Role Identification */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <Link
+          href={
+            role === "PARENT"
+              ? "/portal"
+              : role === "STUDENT"
+                ? "/student/dashboard"
+                : role === "DRIVER"
+                  ? "/driver/dashboard"
+                  : "/teacher/dashboard"
+          }
+          className="flex items-center gap-2.5 min-w-0 hover:opacity-90 transition-opacity"
+        >
           <div
             className={`w-9 h-9 rounded-xl border flex items-center justify-center font-bold shrink-0 shadow-sm ${accentStyles.iconBg}`}
           >
@@ -114,7 +126,7 @@ export default function PwaHeader({
             )}
           </div>
         </div>
-      </div>
+      </Link>
 
       {/* Header Actions (Theme Toggle, Logout) */}
       <div className="flex items-center gap-1 shrink-0">

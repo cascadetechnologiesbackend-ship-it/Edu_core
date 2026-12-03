@@ -86,7 +86,7 @@ export function NoticeAcknowledgmentsAdminClient({
       {/* Back button & Title Header */}
       <div>
         <Link
-          href="/admin/communication/notices"
+          href="/communication/delivery"
           className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 mb-3"
         >
           <ChevronLeft className="w-4 h-4" />

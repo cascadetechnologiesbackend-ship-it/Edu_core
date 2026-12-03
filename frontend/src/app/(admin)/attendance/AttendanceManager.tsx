@@ -282,7 +282,7 @@ export default function AttendanceManager({
                     <th className="px-6 py-3.5 w-16">Roll No</th>
                     <th className="px-6 py-3.5">Student Name</th>
                     <th className="px-6 py-3.5">Admission No</th>
-                    <th className="px-6 py-3.5 w-[450px]">Attendance Status</th>
+                    <th className="px-6 py-3.5 min-w-[240px] sm:w-[360px] lg:w-[450px]">Attendance Status</th>
                     <th className="px-6 py-3.5">Remarks</th>
                   </tr>
                 </thead>

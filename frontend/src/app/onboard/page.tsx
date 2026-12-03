@@ -89,8 +89,8 @@ function OnboardingWizardContent() {
   return (
     <div className="min-h-screen bg-background text-foreground font-sans flex flex-col selection:bg-semantic-interactive/20 selection:text-semantic-interactive">
       {/* ── Top Bar ────────────────────────────────────────────────────────── */}
-      <header className="h-16 border-b border-border/40 bg-card/80 px-6 sm:px-8 flex items-center justify-between sticky top-0 z-30 backdrop-blur-xl">
-        <div className="flex items-center gap-3">
+      <header className="header-fabric h-16 border-b border-border/40 bg-card/80 px-6 sm:px-8 flex items-center justify-between sticky top-0 z-30 backdrop-blur-xl">
+        <Link href="/" className="flex items-center gap-3 hover:opacity-90 transition-opacity">
           <div className="w-9 h-9 rounded-xl bg-semantic-interactive/12 border border-semantic-interactive/25 flex items-center justify-center text-semantic-interactive shadow-xs">
             <GraduationCap className="w-5 h-5 text-semantic-interactive" />
           </div>
@@ -102,7 +102,7 @@ function OnboardingWizardContent() {
               Tenant Onboarding
             </span>
           </div>
-        </div>
+        </Link>
 
         <Link
           href="/login"

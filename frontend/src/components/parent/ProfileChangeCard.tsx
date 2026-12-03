@@ -149,7 +149,7 @@ export function ProfileChangeCard({
         </span>
 
         <Link
-          href={`/parent/student/${card.studentId}`}
+          href="/parent/profile"
           className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-semibold"
         >
           <span>{isHi ? "प्रोफ़ाइल देखें" : "View Profile"}</span>

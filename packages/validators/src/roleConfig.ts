@@ -311,3 +311,105 @@ export const BASELINE_PERMISSION_MATRIX: PermissionMatrixRow[] = [
     allowedRoles: ["SUPER_ADMIN"],
   },
 ];
+
+/**
+ * Delegated Authority & Privilege Ceiling Matrix (Separation of Duties)
+ * Controls which roles a given actor role is permitted to appoint, onboard, or revoke.
+ */
+export const ROLE_ASSIGNMENT_AUTHORITY: Record<UserRole, readonly UserRole[]> = {
+  SUPER_ADMIN: [
+    "SCHOOL_ADMIN",
+    "PRINCIPAL",
+    "HR_MANAGER",
+    "EXAM_COORDINATOR",
+    "ACCOUNTANT",
+    "TEACHER",
+    "LIBRARIAN",
+    "TRANSPORT_MANAGER",
+    "DRIVER",
+    "PARENT",
+    "STUDENT",
+  ],
+  SCHOOL_ADMIN: [
+    "SCHOOL_ADMIN",
+    "PRINCIPAL",
+    "HR_MANAGER",
+    "EXAM_COORDINATOR",
+    "ACCOUNTANT",
+    "TEACHER",
+    "LIBRARIAN",
+    "TRANSPORT_MANAGER",
+    "DRIVER",
+    "PARENT",
+    "STUDENT",
+  ],
+  HR_MANAGER: [
+    "TEACHER",
+    "ACCOUNTANT",
+    "LIBRARIAN",
+    "TRANSPORT_MANAGER",
+    "EXAM_COORDINATOR",
+    "DRIVER",
+  ],
+  PRINCIPAL: [],
+  EXAM_COORDINATOR: [],
+  TEACHER: [],
+  ACCOUNTANT: [],
+  LIBRARIAN: [],
+  TRANSPORT_MANAGER: [],
+  PARENT: [],
+  STUDENT: [],
+  DRIVER: [],
+};
+
+export interface StewardArchetypeMeta {
+  role: "PRINCIPAL" | "HR_MANAGER";
+  title: string;
+  subtitle: string;
+  landingPath: string;
+  navCount: number;
+  accentHex: string;
+  gains: string[];
+  boundaries: string[];
+}
+
+export const STEWARD_ARCHETYPES: Record<"PRINCIPAL" | "HR_MANAGER", StewardArchetypeMeta> = {
+  PRINCIPAL: {
+    role: "PRINCIPAL",
+    title: "Principal",
+    subtitle: "Academic & Campus Steward — single active seat with succession handover",
+    landingPath: "/principal/dashboard",
+    navCount: 10,
+    accentHex: "#5856D6",
+    gains: [
+      "Approve Exam Schedules & Result Publication",
+      "Authorize Academic Year Rollovers & ID/Roll Batches",
+      "Approve Payroll Lock (Maker-Checker over HR)",
+      "Read-Only Financial Oversight (Dues, Concessions, P&L)",
+    ],
+    boundaries: [
+      "Cannot collect fees, cancel receipts, or post JVs",
+      "Cannot export XLSX ledger statements",
+      "Cannot alter RBAC roles or appoint School Admins",
+    ],
+  },
+  HR_MANAGER: {
+    role: "HR_MANAGER",
+    title: "HR & Payroll Manager",
+    subtitle: "People & Compliance Steward — staff lifecycle, leaves & payroll maker",
+    landingPath: "/hr/dashboard",
+    navCount: 6,
+    accentHex: "#B45309",
+    gains: [
+      "Onboard & Manage Teaching & Operational Staff",
+      "Approve Staff Leaves & Track Staff Attendance",
+      "Prepare Monthly Payroll Runs & Statutory ECR Exports",
+      "Audit-Logged Access to Staff DPDP Records",
+    ],
+    boundaries: [
+      "Cannot onboard, promote, or deactivate Principal or School Admin",
+      "Cannot lock/approve payroll runs (requires Principal/Admin sign-off)",
+      "Cannot access student fee ledgers, gradebooks, or RBAC settings",
+    ],
+  },
+};

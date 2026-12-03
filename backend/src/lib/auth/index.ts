@@ -33,6 +33,9 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
       let token = await (authConfig.callbacks?.jwt ? authConfig.callbacks.jwt(params) : params.token);
       if (params.user && token) {
         token.isDemo = (params.user as any).isDemo || false;
+        if (typeof (params.user as any).sessionVersion === "number") {
+          token.sessionVersion = (params.user as any).sessionVersion;
+        }
       }
       if (token?.id && token.role === "SUPER_ADMIN") {
         try {
@@ -66,7 +69,11 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           const schoolId = (token.schoolId as string) || (params.user as any)?.schoolId;
           const queryUser = async (tx: any) => {
             const [u] = await tx
-              .select({ mustChangePassword: users.mustChangePassword, isActive: users.isActive })
+              .select({
+                mustChangePassword: users.mustChangePassword,
+                isActive: users.isActive,
+                sessionVersion: users.sessionVersion,
+              })
               .from(users)
               .where(eq(users.id, token.id as string))
               .limit(1);
@@ -78,7 +85,9 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
             : withAuthContext(queryUser));
 
           if (dbUser) {
-            if (!dbUser.isActive) {
+            const tokenVer = typeof token.sessionVersion === "number" ? token.sessionVersion : 1;
+            const dbVer = typeof dbUser.sessionVersion === "number" ? dbUser.sessionVersion : 1;
+            if (!dbUser.isActive || tokenVer < dbVer) {
               token.isDeactivated = true;
               delete token.id;
               delete token.email;
@@ -86,9 +95,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
               delete token.schoolId;
               return token;
             }
-            if (token.mustChangePassword && !dbUser.mustChangePassword) {
-              token.mustChangePassword = false;
-            }
+            token.mustChangePassword = Boolean(dbUser.mustChangePassword);
             liveVerifiedTokenRefs.add(token);
           }
         } catch { }
@@ -250,6 +257,12 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
             .where(sql`lower(${superAdminUsers.email}) = ${email}`)
             .limit(1);
 
+          if (superAdmin && !superAdmin.isActive) {
+            await recordFailedAttempt(email);
+            await logFailedLogin("SUPER_ADMIN_INACTIVE", { id: superAdmin.id, role: "SUPER_ADMIN" });
+            return null;
+          }
+
           if (superAdmin && superAdmin.isActive) {
             const isValid = await bcrypt.compare(password, superAdmin.passwordHash);
             if (isValid) {
@@ -334,6 +347,9 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
               isActive: users.isActive,
               mustChangePassword: users.mustChangePassword,
               schoolId: users.schoolId,
+              totpEnabled: users.totpEnabled,
+              totpSecret: users.totpSecret,
+              sessionVersion: users.sessionVersion,
             })
             .from(users)
             .where(sql`lower(${users.email}) = ${email}`)
@@ -366,6 +382,29 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           await recordFailedAttempt(email);
           await logFailedLogin("INVALID_PASSWORD", { id: user.id, schoolId: user.schoolId });
           return null;
+        }
+
+        // Check TOTP enforcement for tenant users (e.g., SCHOOL_ADMIN, PRINCIPAL, HR_MANAGER)
+        if (user.totpEnabled) {
+          if (!totpCode) {
+            throw new Error("TOTP_REQUIRED");
+          }
+          const { authenticator } = await import("otplib");
+          const { decryptData } = await import("@/lib/encryption");
+
+          let secret = user.totpSecret;
+          if (secret && secret.includes(":")) {
+            const decrypted = decryptData(secret);
+            if (decrypted) secret = decrypted;
+          }
+
+          authenticator.options = { ...authenticator.options, window: 1 };
+          const isTotpValid = secret ? authenticator.check(totpCode, secret) : false;
+          if (!isTotpValid) {
+            await recordFailedAttempt(email);
+            await logFailedLogin("INVALID_TOTP", { id: user.id, schoolId: user.schoolId });
+            throw new Error("INVALID_TOTP");
+          }
         }
 
         // Clear lockout on success
@@ -457,6 +496,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           schoolId: user.schoolId,
           role: resolvedRole,
           mustChangePassword: user.mustChangePassword ?? false,
+          sessionVersion: user.sessionVersion ?? 1,
           isDemo: isDemoEmail(email),
         };
       },

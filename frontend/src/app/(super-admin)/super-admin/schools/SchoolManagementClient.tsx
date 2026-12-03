@@ -513,13 +513,17 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                     {s.phone && (
                       <div className="flex items-center gap-1.5">
                         <Phone className="w-3 h-3 text-muted-foreground shrink-0" />
-                        <span>{s.phone}</span>
+                        <a href={`tel:${s.phone.replace(/[^+\d]/g, "")}`} className="hover:text-primary hover:underline">
+                          {s.phone}
+                        </a>
                       </div>
                     )}
                     {s.email && (
                       <div className="flex items-center gap-1.5 truncate">
                         <Mail className="w-3 h-3 text-muted-foreground shrink-0" />
-                        <span className="truncate">{s.email}</span>
+                        <a href={`mailto:${s.email}`} className="truncate hover:text-primary hover:underline">
+                          {s.email}
+                        </a>
                       </div>
                     )}
                     {s.address && (

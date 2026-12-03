@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   User,
   Plus,
@@ -21,9 +21,12 @@ import {
   toggleDriverStatus,
   deleteDriver,
 } from "./actions";
+import { EmployeeCodeField } from "@/components/ui/FormField";
+import { previewEmployeeCodeAction } from "../hr/actions";
 
 interface DriverItem {
   id: string;
+  employeeCode?: string | null;
   name: string;
   mobile: string;
   licenceNumber: string;
@@ -63,6 +66,23 @@ export default function DriversTab({
   const [licenceNumber, setLicenceNumber] = useState("");
   const [vehicleId, setVehicleId] = useState("");
   const [email, setEmail] = useState("");
+  const [employeeCode, setEmployeeCode] = useState("");
+  const [codePreview, setCodePreview] = useState("DRV-2026-0001");
+  const [allowOverride, setAllowOverride] = useState(true);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    let active = true;
+    previewEmployeeCodeAction("DRIVER").then((res) => {
+      if (active && res.success && res.previewCode) {
+        setCodePreview(res.previewCode);
+        setAllowOverride(res.allowManualOverride ?? true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isModalOpen]);
 
   const resetForm = () => {
     setName("");
@@ -70,6 +90,7 @@ export default function DriversTab({
     setLicenceNumber("");
     setVehicleId("");
     setEmail("");
+    setEmployeeCode("");
     setError(null);
   };
 
@@ -90,6 +111,7 @@ export default function DriversTab({
         licenceNumber,
         vehicleId: vehicleId || undefined,
         email: email || undefined,
+        employeeCode: employeeCode || undefined,
       });
 
       if (!res.success) {
@@ -107,6 +129,7 @@ export default function DriversTab({
       // Update local state
       const newDriver: DriverItem = {
         id: res.driverId || String(Date.now()),
+        employeeCode: res.employeeCode || null,
         name,
         mobile,
         licenceNumber,
@@ -218,8 +241,13 @@ export default function DriversTab({
                           {driver.name.charAt(0).toUpperCase()}
                         </div>
                         <div>
-                          <div className="font-semibold text-gray-900 dark:text-white">
-                            {driver.name}
+                          <div className="font-semibold text-gray-900 dark:text-white flex items-center gap-2">
+                            <span>{driver.name}</span>
+                            {driver.employeeCode && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono text-[10px] font-semibold">
+                                {driver.employeeCode}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-gray-400 dark:text-muted-foreground">
                             Registered on{" "}
@@ -233,7 +261,9 @@ export default function DriversTab({
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-1.5 text-xs text-gray-700 dark:text-muted-foreground">
                           <Phone className="w-3.5 h-3.5 text-gray-400" />
-                          <span>{driver.mobile}</span>
+                          <a href={`tel:${driver.mobile.replace(/[^+\d]/g, "")}`} className="hover:text-primary hover:underline">
+                            {driver.mobile}
+                          </a>
                         </div>
                         <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-muted-foreground">
                           <FileText className="w-3.5 h-3.5 text-gray-400" />
@@ -264,7 +294,9 @@ export default function DriversTab({
                       <div className="space-y-1">
                         <div className="flex items-center gap-1.5 text-xs font-mono text-gray-600 dark:text-muted-foreground">
                           <Mail className="w-3.5 h-3.5 text-gray-400" />
-                          {driver.loginEmail}
+                          <a href={`mailto:${driver.loginEmail}`} className="hover:text-primary hover:underline">
+                            {driver.loginEmail}
+                          </a>
                         </div>
                         {driver.mustChangePassword ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
@@ -450,6 +482,17 @@ export default function DriversTab({
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div>
+                  <EmployeeCodeField
+                    id="driver-employee-code"
+                    label="Employee Code"
+                    value={employeeCode}
+                    onChange={setEmployeeCode}
+                    previewCode={codePreview}
+                    allowManualOverride={allowOverride}
+                  />
                 </div>
 
                 <div>

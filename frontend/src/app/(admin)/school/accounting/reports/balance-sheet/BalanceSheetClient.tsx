@@ -162,7 +162,7 @@ export function BalanceSheetClient({ initialReport, userRole }: BalanceSheetClie
       {/* Two Column Layout: Assets vs Liabilities & Equity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Assets Side */}
-        <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-hidden shadow-sm flex flex-col justify-between">
+        <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-x-auto shadow-sm flex flex-col justify-between">
           <div>
             <div className="p-4 bg-muted/40 border-b border-border/40 flex items-center justify-between">
               <h3 className="font-semibold text-foreground text-sm">
@@ -217,7 +217,7 @@ export function BalanceSheetClient({ initialReport, userRole }: BalanceSheetClie
         {/* Liabilities & Equity Side */}
         <div className="space-y-6">
           {/* Liabilities Table */}
-          <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-hidden shadow-sm">
+          <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-x-auto shadow-sm">
             <div className="p-4 bg-amber-50/60 dark:bg-amber-950/20 border-b border-amber-100 dark:border-amber-900/40 flex items-center justify-between">
               <h3 className="font-semibold text-amber-900 dark:text-amber-200 text-sm">
                 2A. Liabilities & Deposits
@@ -261,7 +261,7 @@ export function BalanceSheetClient({ initialReport, userRole }: BalanceSheetClie
           </div>
 
           {/* Equity & Reserves Table */}
-          <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-hidden shadow-sm">
+          <div className="bg-white dark:bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-x-auto shadow-sm">
             <div className="p-4 bg-violet-50/60 dark:bg-violet-950/20 border-b border-violet-100 dark:border-violet-900/40 flex items-center justify-between">
               <h3 className="font-semibold text-violet-900 dark:text-violet-200 text-sm">
                 2B. Equity & Accumulated Surplus

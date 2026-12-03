@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import React, { useState } from "react";
 import { promoteStudent } from "./actions";
 import { useRouter } from "next/navigation";
@@ -80,10 +82,13 @@ export function PromoteStudentModal({
     });
 
     if (res.success) {
+      toast.success("Student promoted successfully.");
       setIsOpen(false);
       router.refresh();
     } else {
-      setError(res.message || "Failed to promote student");
+      const msg = res.message || "Failed to promote student";
+      setError(msg);
+      toast.error(msg);
     }
     setLoading(false);
   };

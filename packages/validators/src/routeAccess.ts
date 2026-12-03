@@ -279,10 +279,11 @@ export function canRoleAccessRoute(
   ) {
     return false;
   }
-  // Deny-before-allow: SCHOOL_ADMIN cannot directly approve/commit/rollback year transitions
+  // Deny-before-allow: SCHOOL_ADMIN cannot directly approve/commit/rollback year transitions or exam schedules
   if (
     validRole === "SCHOOL_ADMIN" &&
-    cleanPath.startsWith("/principal/rollover-approvals")
+    (cleanPath.startsWith("/principal/rollover-approvals") ||
+      cleanPath.startsWith("/principal/exam-approvals"))
   ) {
     return false;
   }

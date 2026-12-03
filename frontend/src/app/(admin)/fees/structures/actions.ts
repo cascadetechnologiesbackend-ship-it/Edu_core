@@ -319,58 +319,60 @@ export async function savePricingMatrix(payload: {
     // Filter to entries with valid class and head
     const validEntries = entries.filter((e) => e.classId && e.feeHeadId);
 
-    for (const item of validEntries) {
-      const parsedAmount = parseFloat(item.amount || "0");
-      const dueDate = item.dueDate ? new Date(item.dueDate) : new Date();
+    await withTenant(school.id, async (tx) => {
+      for (const item of validEntries) {
+        const parsedAmount = parseFloat(item.amount || "0");
+        const dueDate = item.dueDate ? new Date(item.dueDate) : new Date();
 
-      if (parsedAmount > 0) {
-        // Upsert fee structure using ON CONFLICT on our unique index
-        await db.insert(feeStructures).values({
-          schoolId: school.id,
-          academicYearId,
-          classId: item.classId,
-          feeHeadId: item.feeHeadId,
-          term: item.term || "ANNUAL",
-          amount: parsedAmount.toFixed(2),
-          dueDate,
-          isActive: true,
-        }).onConflictDoUpdate({
-          target: [
-            feeStructures.schoolId,
-            feeStructures.academicYearId,
-            feeStructures.classId,
-            feeStructures.feeHeadId,
-            feeStructures.term,
-          ],
-          targetWhere: sql`"deleted_at" IS NULL`,
-          set: {
+        if (parsedAmount > 0) {
+          // Upsert fee structure using ON CONFLICT on our unique index
+          await tx.insert(feeStructures).values({
+            schoolId: school.id,
+            academicYearId,
+            classId: item.classId,
+            feeHeadId: item.feeHeadId,
+            term: item.term || "ANNUAL",
             amount: parsedAmount.toFixed(2),
             dueDate,
             isActive: true,
-            deletedAt: null,
-            updatedAt: new Date(),
-          },
-        });
-      } else {
-        // If amount is 0 or cleared, deactivate / soft-delete if it already exists
-        await db
-          .update(feeStructures)
-          .set({
-            amount: "0.00",
-            isActive: false,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(feeStructures.schoolId, school.id),
-              eq(feeStructures.academicYearId, academicYearId),
-              eq(feeStructures.classId, item.classId),
-              eq(feeStructures.feeHeadId, item.feeHeadId),
-              eq(feeStructures.term, item.term || "ANNUAL"),
-            ),
-          );
+          }).onConflictDoUpdate({
+            target: [
+              feeStructures.schoolId,
+              feeStructures.academicYearId,
+              feeStructures.classId,
+              feeStructures.feeHeadId,
+              feeStructures.term,
+            ],
+            targetWhere: sql`"deleted_at" IS NULL`,
+            set: {
+              amount: parsedAmount.toFixed(2),
+              dueDate,
+              isActive: true,
+              deletedAt: null,
+              updatedAt: new Date(),
+            },
+          });
+        } else {
+          // If amount is 0 or cleared, deactivate / soft-delete if it already exists
+          await tx
+            .update(feeStructures)
+            .set({
+              amount: "0.00",
+              isActive: false,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(feeStructures.schoolId, school.id),
+                eq(feeStructures.academicYearId, academicYearId),
+                eq(feeStructures.classId, item.classId),
+                eq(feeStructures.feeHeadId, item.feeHeadId),
+                eq(feeStructures.term, item.term || "ANNUAL"),
+              ),
+            );
+        }
       }
-    }
+    });
 
     // Automatically sync/assign fee structures to all enrolled students in affected classes
     const affectedClassIds = Array.from(new Set(validEntries.map((e) => e.classId)));

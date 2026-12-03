@@ -109,7 +109,7 @@ export function Header({
 
   return (
     <header
-      className="h-14 bg-background/80 dark:bg-slate-900/80 supports-[backdrop-filter]:bg-[var(--glass-bg)] backdrop-blur-xl border-b border-[var(--glass-border)] flex items-center px-3 sm:px-4 md:px-6 gap-2 sm:gap-4 flex-shrink-0 sticky top-0 z-40 transition-colors"
+      className="header-fabric h-14 bg-background/80 dark:bg-slate-900/80 supports-[backdrop-filter]:bg-[var(--glass-bg)] backdrop-blur-xl border-b border-[var(--glass-border)] flex items-center px-3 sm:px-4 md:px-6 gap-2 sm:gap-4 flex-shrink-0 sticky top-0 z-40 transition-colors"
       role="banner"
     >
       {/* Mobile Hamburger Drawer Trigger (UX-R21: min 44px tap target) */}
@@ -142,14 +142,18 @@ export function Header({
                 >
                   {crumb.label}
                 </span>
-              ) : (
+              ) : crumb.href ? (
                 <Link
-                  href={(crumb.href || "#") as any}
+                  href={crumb.href as any}
                   prefetch={false}
                   className="text-muted-foreground hover:text-foreground transition-colors truncate font-normal"
                 >
                   {crumb.label}
                 </Link>
+              ) : (
+                <span className="text-muted-foreground truncate font-normal">
+                  {crumb.label}
+                </span>
               )}
             </li>
           ))}

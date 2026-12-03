@@ -204,7 +204,7 @@ export function PrincipalDashboardClient({
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <Link
-              href="/school/fees"
+              href="/school/fees-dashboard"
               className="inline-flex items-center min-h-[38px] px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted font-medium text-foreground transition"
             >
               Concessions Pending: {initialApprovalQueue.pendingFeeConcessionsCount}
@@ -639,7 +639,7 @@ export function PrincipalDashboardClient({
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-4 gap-2 text-[11px]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
             <div className="rounded-lg bg-muted/40 px-2.5 py-2">
               <span className="text-muted-foreground block">0–30d</span>
               <span className="font-semibold text-foreground">

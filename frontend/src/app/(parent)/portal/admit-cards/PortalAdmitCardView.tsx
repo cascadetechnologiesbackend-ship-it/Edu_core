@@ -361,7 +361,7 @@ export function PortalAdmitCardView({
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 print:text-black">
                   Examination Datesheet
                 </h4>
-                <div className="border border-slate-800 print:border-black rounded-xl overflow-hidden">
+                <div className="border border-slate-800 print:border-black rounded-xl overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-950 print:bg-gray-200 text-slate-400 print:text-black font-semibold uppercase text-[10px] border-b border-slate-800 print:border-black">
                       <tr>

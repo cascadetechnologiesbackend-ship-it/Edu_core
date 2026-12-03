@@ -16,6 +16,7 @@ export const metadata: Metadata = {
     default: "Admin Portal",
     template: "%s | Admin | SchoolMitra ERP",
   },
+  description: "SchoolMitra ERP administrative workspace for academics, finance, HR, admissions, and compliance.",
 };
 
 export default async function AdminLayout({
