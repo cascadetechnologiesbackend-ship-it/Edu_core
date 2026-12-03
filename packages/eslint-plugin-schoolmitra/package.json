@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "eslint-plugin-schoolmitra",
   "version": "11.67.0",
   "description": "Custom ESLint rules for SchoolMitra ERP security and isolation",
