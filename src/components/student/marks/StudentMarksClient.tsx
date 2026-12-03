@@ -148,6 +148,11 @@ export function StudentMarksClient({ data }: { data: StudentMarksData }) {
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
+                          aria-label={isExpanded ? "Collapse exam breakdown" : "Expand exam breakdown"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleExpand(res.examId);
+                          }}
                           className="p-1 rounded-lg text-slate-400 hover:text-white"
                         >
                           {isExpanded ? (

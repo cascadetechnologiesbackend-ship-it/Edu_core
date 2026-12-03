@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/db";
-import { classes, subjects, students } from "@/db/schema";
+import { classes, subjects, students, staff } from "@/db/schema";
 import { eq, and, or, ilike, desc } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { decryptData } from "@/lib/encryption";
@@ -178,6 +178,49 @@ export async function searchEverything(query: string = ""): Promise<SearchResult
           category: "Jump to",
           href: `/students/${s.id}`,
           badge: "Student 360",
+        });
+      }
+
+      // 4. Search Staff (by Employee Code or Name)
+      const staffRows = await db.query.staff.findMany({
+        where: eq(staff.schoolId, school.id),
+        limit: 40,
+        columns: {
+          id: true,
+          employeeCode: true,
+          firstNameEncrypted: true,
+          lastNameEncrypted: true,
+          isActive: true,
+        },
+        with: {
+          designation: { columns: { name: true } },
+        },
+      });
+
+      let staffMatches = 0;
+      for (const st of staffRows) {
+        if (staffMatches >= 6) break;
+        let fullName = st.employeeCode;
+        try {
+          const fn = st.firstNameEncrypted ? decryptData(st.firstNameEncrypted) : "";
+          const ln = st.lastNameEncrypted ? decryptData(st.lastNameEncrypted) : "";
+          fullName = `${fn} ${ln}`.trim() || st.employeeCode;
+        } catch {
+          fullName = st.employeeCode;
+        }
+
+        const codeMatch = st.employeeCode.toLowerCase().includes(trimmed);
+        const nameMatch = fullName.toLowerCase().includes(trimmed);
+        if (!codeMatch && !nameMatch) continue;
+
+        staffMatches++;
+        results.push({
+          id: `staff-${st.id}`,
+          title: fullName,
+          subtitle: `${st.employeeCode}${st.designation?.name ? ` • ${st.designation.name}` : ""}${!st.isActive ? " • Inactive" : ""}`,
+          category: "Jump to",
+          href: `/hr/staff/${st.id}`,
+          badge: st.employeeCode,
         });
       }
     }

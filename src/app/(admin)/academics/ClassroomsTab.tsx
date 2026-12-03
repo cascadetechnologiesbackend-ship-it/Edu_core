@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -78,9 +80,14 @@ export default function ClassroomsTab({
   const handleClassSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(async () => {
-      await saveClassroom(classData as any);
-      setShowClassForm(false);
-      router.refresh();
+      try {
+        await saveClassroom(classData as any);
+        toast.success("Class saved successfully.");
+        setShowClassForm(false);
+        router.refresh();
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to save class.");
+      }
     });
   };
 
@@ -98,11 +105,14 @@ export default function ClassroomsTab({
           roomId: sectionData.roomId || null,
           roomNumber: sectionData.roomNumber || null,
         });
+        toast.success("Section saved successfully.");
         setShowSectionForm(false);
         setEditingSectionId(null);
         router.refresh();
       } catch (err: any) {
-        setSectionError(err?.message || "Failed to save section.");
+        const msg = err?.message || "Failed to save section.";
+        setSectionError(msg);
+        toast.error(msg);
       }
     });
   };

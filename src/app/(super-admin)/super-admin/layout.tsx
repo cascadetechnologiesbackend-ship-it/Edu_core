@@ -74,7 +74,7 @@ export default async function SuperAdminLayout({
         <PlatformHeader userEmail={userEmail} userName={userName} />
 
         {/* Scrollable Viewport with extra bottom padding for mobile bottom bar */}
-        <main className="flex-1 overflow-y-auto" id="platform-main">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden" id="platform-main">
           <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto space-y-6 sm:space-y-8 pb-24 md:pb-8 animate-fade-in">
             {children}
           </div>

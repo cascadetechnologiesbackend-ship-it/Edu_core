@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useState, useEffect, useTransition } from "react";
 import { getLessonPlans, saveLessonPlan } from "./actions";
 import { Plus, RefreshCw, Layers, CheckSquare } from "lucide-react";
@@ -73,17 +75,22 @@ export default function LessonPlansTab({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(async () => {
-      await saveLessonPlan({
-        classSubjectId: selectedSubjectMapping,
-        title: planData.title,
-        chapterName: planData.chapterName,
-        ncertReference: planData.ncertReference || null,
-        objectives: planData.objectives || null,
-        plannedDate: planData.plannedDate || null,
-        status: planData.status,
-      });
-      setShowForm(false);
-      loadPlans();
+      try {
+        await saveLessonPlan({
+          classSubjectId: selectedSubjectMapping,
+          title: planData.title,
+          chapterName: planData.chapterName,
+          ncertReference: planData.ncertReference || null,
+          objectives: planData.objectives || null,
+          plannedDate: planData.plannedDate || null,
+          status: planData.status,
+        });
+        toast.success("Lesson plan saved.");
+        setShowForm(false);
+        loadPlans();
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to save lesson plan.");
+      }
     });
   };
 
@@ -164,7 +171,7 @@ export default function LessonPlansTab({
       </div>
 
       {/* Plans List */}
-      <div className="bg-card rounded-xl shadow border border-gray-200 dark:border-border/40 overflow-hidden">
+      <div className="bg-card rounded-xl shadow border border-gray-200 dark:border-border/40 overflow-x-auto">
         {loading ? (
           <div className="flex justify-center py-20">
             <RefreshCw className="w-8 h-8 animate-spin text-primary" />

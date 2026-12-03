@@ -294,7 +294,7 @@ export function DistributionsAutomationModal({
 
               {/* Proposals Table */}
               <div className="border border-gray-200 dark:border-border/40 rounded-xl overflow-hidden">
-                <div className="max-h-72 overflow-y-auto">
+                <div className="max-h-72 overflow-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-gray-50 dark:bg-muted/40 sticky top-0 text-gray-500 dark:text-muted-foreground uppercase tracking-wider font-semibold border-b border-gray-200 dark:border-border/40">
                       <tr>

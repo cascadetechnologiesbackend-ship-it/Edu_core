@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -143,6 +145,7 @@ export default function LibraryClientTabs({
     try {
       const res = await saveBook(newBook);
       if (res.success) {
+        toast.success("Book added to catalog.");
         setBookModalOpen(false);
         setNewBook({
           title: "",
@@ -155,6 +158,10 @@ export default function LibraryClientTabs({
           copiesCount: 2,
         });
         router.refresh();
+      } else {
+        const msg = (res as any).message || "Failed to save book catalog";
+        setErrorMsg(msg);
+        toast.error(msg);
       }
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to save book catalog");
@@ -170,6 +177,7 @@ export default function LibraryClientTabs({
     try {
       const res = await registerLibraryMember(newMember);
       if (res.success) {
+        toast.success("Library member registered.");
         setMemberModalOpen(false);
         setNewMember({
           memberType: "STUDENT",
@@ -196,6 +204,7 @@ export default function LibraryClientTabs({
     try {
       const res = await issueBook(checkoutData);
       if (res.success) {
+        toast.success("Book issued successfully.");
         setCheckoutData({ barcodeNumber: "", memberCardNumber: "" });
         router.refresh();
       } else {
@@ -215,6 +224,7 @@ export default function LibraryClientTabs({
     try {
       const res = await returnBook(returnValues);
       if (res.success) {
+        toast.success("Book returned successfully.");
         setReturnValues({ issueId: "", fineAmount: 0, condition: "GOOD" });
         router.refresh();
       } else {
@@ -464,7 +474,7 @@ export default function LibraryClientTabs({
             </button>
           </div>
 
-          <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+          <div className="bg-card border border-border rounded-xl overflow-x-auto shadow-sm">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-muted/40 border-b border-border text-xs text-muted-foreground font-semibold">
@@ -560,7 +570,7 @@ export default function LibraryClientTabs({
             </button>
           </div>
 
-          <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+          <div className="bg-card border border-border rounded-xl overflow-x-auto shadow-sm">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-muted/40 border-b border-border text-xs text-muted-foreground font-semibold">

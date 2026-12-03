@@ -17,6 +17,7 @@ import {
   roles,
   userRoles,
   persons,
+  staff,
 } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
@@ -28,6 +29,7 @@ import { normalizeProfessionalTaxState } from "@/lib/reference/indiaReferenceDat
 import { recordJourneyCompletion } from "@/lib/northStarTelemetry";
 import { checkRateLimit } from "@/lib/rateLimiter";
 import { getClientRequestContext } from "@/lib/requestContext";
+import { generateEmployeeCode } from "@/lib/sequenceGenerator";
 
 export interface ClassSetupItem {
   gradeLevel: string;
@@ -427,7 +429,7 @@ export async function registerSchoolTenant(payload: ComprehensiveOnboardPayload)
 
       const standardDesignations = [
         { name: "Principal", deptKey: "ADMIN", isTeaching: false, mappedRole: "PRINCIPAL" },
-        { name: "Vice Principal", deptKey: "ADMIN", isTeaching: false, mappedRole: "PRINCIPAL" },
+        { name: "Vice Principal", deptKey: "ADMIN", isTeaching: true, mappedRole: "TEACHER" },
         { name: "Academic Coordinator", deptKey: "ADMIN", isTeaching: true, mappedRole: "TEACHER" },
         { name: "Head of Department (HoD)", deptKey: "ADMIN", isTeaching: true, mappedRole: "TEACHER" },
         { name: "Pre-Primary Teacher (PRT)", deptKey: "PRE_PRI", isTeaching: true, mappedRole: "TEACHER" },
@@ -436,23 +438,31 @@ export async function registerSchoolTenant(payload: ComprehensiveOnboardPayload)
         { name: "Trained Graduate Teacher (TGT) - Mathematics", deptKey: "MID", isTeaching: true, mappedRole: "TEACHER" },
         { name: "High School Teacher (TGT) - Physics", deptKey: "HIGH", isTeaching: true, mappedRole: "TEACHER" },
         { name: "Chief Accountant / Bursar", deptKey: "FIN", isTeaching: false, mappedRole: "ACCOUNTANT" },
-        { name: "HR Manager / Executive", deptKey: "HR", isTeaching: false, mappedRole: "SCHOOL_ADMIN" },
+        { name: "HR Manager / Executive", deptKey: "HR", isTeaching: false, mappedRole: "HR_MANAGER" },
         { name: "Head Librarian", deptKey: "LIB", isTeaching: false, mappedRole: "LIBRARIAN" },
         { name: "Transport Operations Manager", deptKey: "TRN", isTeaching: false, mappedRole: "TRANSPORT_MANAGER" },
         { name: "System Administrator / IT Support", deptKey: "IT", isTeaching: false, mappedRole: "SCHOOL_ADMIN" },
       ];
 
+      let adminDesigId: string | undefined;
       for (const des of standardDesignations) {
         const deptId = deptMap[des.deptKey] || createdDepts[0]?.id;
         if (deptId) {
-          await tx.insert(designations).values({
-            schoolId: newSchool.id,
-            departmentId: deptId,
-            name: des.name,
-            mappedRole: des.mappedRole,
-            isTeaching: des.isTeaching,
-            isActive: true,
-          }).onConflictDoNothing();
+          const [insertedDesig] = await tx
+            .insert(designations)
+            .values({
+              schoolId: newSchool.id,
+              departmentId: deptId,
+              name: des.name,
+              mappedRole: des.mappedRole,
+              isTeaching: des.isTeaching,
+              isActive: true,
+            })
+            .onConflictDoNothing()
+            .returning({ id: designations.id });
+          if (des.mappedRole === "SCHOOL_ADMIN" && insertedDesig) {
+            adminDesigId = insertedDesig.id;
+          }
         }
       }
 
@@ -482,7 +492,6 @@ export async function registerSchoolTenant(payload: ComprehensiveOnboardPayload)
 
       // 8. Seed System Roles for the new School
       const systemRoles = [
-        { name: "SUPER_ADMIN", displayName: "Super Admin", isSystemRole: true },
         { name: "SCHOOL_ADMIN", displayName: "School Administrator", isSystemRole: true },
         { name: "PRINCIPAL", displayName: "Principal", isSystemRole: true },
         { name: "HR_MANAGER", displayName: "HR & Payroll Manager", isSystemRole: true },
@@ -546,6 +555,33 @@ export async function registerSchoolTenant(payload: ComprehensiveOnboardPayload)
             userId: adminUser.id,
             roleId: schoolAdminRole.id,
             schoolId: newSchool.id,
+          });
+        }
+
+        const adminDeptId = deptMap["ADMIN"] || deptMap["IT"] || createdDepts[0]?.id;
+        if (adminDeptId && adminDesigId) {
+          const adminEmpCode = await generateEmployeeCode(
+            newSchool.id,
+            "SCHOOL_ADMIN",
+            {},
+            tx,
+          );
+          await tx.insert(staff).values({
+            schoolId: newSchool.id,
+            userId: adminUser.id,
+            employeeCode: adminEmpCode,
+            departmentId: adminDeptId,
+            designationId: adminDesigId,
+            contractType: "PERMANENT",
+            joiningDate: new Date(),
+            firstNameEncrypted: encryptData(adminFirstName),
+            lastNameEncrypted: encryptData(adminLastName),
+            dateOfBirthEncrypted: encryptData("1985-01-01"),
+            genderEncrypted: encryptData("OTHER"),
+            mobileEncrypted: encryptData(phone || "0000000000"),
+            emailEncrypted: encryptData(adminEmail.toLowerCase().trim()),
+            isActive: true,
+            legalHold: false,
           });
         }
 

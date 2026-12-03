@@ -77,7 +77,7 @@ export default async function StudentLayout({
 
   return (
     <SessionProvider session={session} basePath={authBasePath}>
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans pb-20 md:pb-6">
+      <div className="min-h-screen overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col font-sans pb-20 md:pb-6">
         {/* Mobile-First Student PWA Top Bar */}
         <PwaHeader
           role="STUDENT"

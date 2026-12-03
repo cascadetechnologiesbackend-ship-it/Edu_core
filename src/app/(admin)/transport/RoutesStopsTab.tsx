@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveRoute, saveRouteStop } from "./actions";
@@ -62,39 +64,49 @@ export default function RoutesStopsTab({
   const handleRouteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(async () => {
-      await saveRoute({
-        routeName: routeData.routeName,
-        routeCode: routeData.routeCode,
-        ...(routeData.vehicleId ? { vehicleId: routeData.vehicleId } : {}),
-      });
-      setShowRouteForm(false);
-      setRouteData({ routeName: "", routeCode: "", vehicleId: "" });
-      router.refresh();
+      try {
+        await saveRoute({
+          routeName: routeData.routeName,
+          routeCode: routeData.routeCode,
+          ...(routeData.vehicleId ? { vehicleId: routeData.vehicleId } : {}),
+        });
+        toast.success("Route saved successfully.");
+        setShowRouteForm(false);
+        setRouteData({ routeName: "", routeCode: "", vehicleId: "" });
+        router.refresh();
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to save route.");
+      }
     });
   };
 
   const handleStopSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(async () => {
-      await saveRouteStop({
-        routeId: selectedRouteId,
-        stopName: stopData.stopName,
-        stopOrder: stopData.stopOrder,
-        estimatedArrivalTime: stopData.estimatedArrivalTime,
-        ...(stopData.gpsLatitude ? { gpsLatitude: stopData.gpsLatitude } : {}),
-        ...(stopData.gpsLongitude
-          ? { gpsLongitude: stopData.gpsLongitude }
-          : {}),
-      });
-      setShowStopForm(false);
-      setStopData({
-        stopName: "",
-        stopOrder: 1,
-        gpsLatitude: "",
-        gpsLongitude: "",
-        estimatedArrivalTime: "07:30",
-      });
-      router.refresh();
+      try {
+        await saveRouteStop({
+          routeId: selectedRouteId,
+          stopName: stopData.stopName,
+          stopOrder: stopData.stopOrder,
+          estimatedArrivalTime: stopData.estimatedArrivalTime,
+          ...(stopData.gpsLatitude ? { gpsLatitude: stopData.gpsLatitude } : {}),
+          ...(stopData.gpsLongitude
+            ? { gpsLongitude: stopData.gpsLongitude }
+            : {}),
+        });
+        toast.success("Stop added to route.");
+        setShowStopForm(false);
+        setStopData({
+          stopName: "",
+          stopOrder: 1,
+          gpsLatitude: "",
+          gpsLongitude: "",
+          estimatedArrivalTime: "07:30",
+        });
+        router.refresh();
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to add stop.");
+      }
     });
   };
 

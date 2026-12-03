@@ -5,6 +5,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Exam Types Settings | SchoolMitra ERP",
+  description: "Configure institutional exam types, assessment categories, and grading rules.",
 };
 
 export default async function ExamTypesSettingsPage() {

@@ -16,6 +16,7 @@ export const metadata: Metadata = {
     default: "Parent Portal",
     template: "%s | Parent | SchoolMitra ERP",
   },
+  description: "Parent companion portal for attendance, fees, report cards, homework, and school transport tracking.",
 };
 
 const PARENT_NAV_ITEMS = [
@@ -63,7 +64,7 @@ export default async function ParentLayout({
 
   return (
     <SessionProvider session={session} basePath={authBasePath}>
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans pb-20 md:pb-6">
+      <div className="min-h-screen overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col font-sans pb-20 md:pb-6">
         {/* Mobile-First Parent PWA Top Bar */}
         <PwaHeader
           role="PARENT"

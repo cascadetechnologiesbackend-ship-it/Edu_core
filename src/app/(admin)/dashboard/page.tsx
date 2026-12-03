@@ -263,6 +263,7 @@ function DashboardPulseFallback() {
 
 export const metadata: Metadata = {
   title: "Dashboard",
+  description: "SchoolMitra ERP institutional command center for attendance, fees, exams, and daily operations.",
 };
 
 // ─── Metric Card ─────────────────────────────────────────────────────────────
@@ -754,7 +755,7 @@ export default async function DashboardPage() {
   const summary: AdminDashboardSummary = await withDataPhaseTiming("/dashboard", async () => {
     if (!schoolId) {
       return {
-        activeYearLabel: "2025-26",
+        activeYearLabel: "2026-27",
         totalStudents: 0,
         attendancePercent: "Not Marked",
         attendanceSubtext: "No attendance recorded today",
@@ -995,7 +996,7 @@ export default async function DashboardPage() {
     });
 
     const calculatedSummary: AdminDashboardSummary = {
-      activeYearLabel: activeYear?.label || "2025-26",
+      activeYearLabel: activeYear?.label || "2026-27",
       totalStudents,
       attendancePercent,
       attendanceSubtext,

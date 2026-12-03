@@ -6,6 +6,7 @@ import { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "New Exam | SchoolMitra ERP",
+  description: "Schedule a new school examination for the active academic year.",
 };
 
 export default async function NewExamPage() {
@@ -37,7 +38,7 @@ export default async function NewExamPage() {
             <input
               name="name"
               required
-              placeholder="e.g., Unit Test 1 — July 2025"
+              placeholder="e.g., Unit Test 1 — July 2026"
               className="w-full rounded-md border border-gray-300 dark:border-border/40 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>

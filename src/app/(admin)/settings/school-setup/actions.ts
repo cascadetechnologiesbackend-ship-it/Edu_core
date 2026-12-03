@@ -632,7 +632,7 @@ export async function getSchoolConfigurationHealthAction(): Promise<Configuratio
       key: "academic-calendar",
       title: "Academic Calendar & Terms",
       description: "Active academic session, term boundaries, and calendar schedule.",
-      href: "/settings/calendar",
+      href: "/academics/setup/calendar",
       status: hasActiveYear ? ("COMPLETE" as const) : ("NOT_STARTED" as const),
       metric: hasActiveYear ? "Active Session Set" : "Session Missing",
     },
@@ -640,7 +640,7 @@ export async function getSchoolConfigurationHealthAction(): Promise<Configuratio
       key: "classes-sections",
       title: "Classes & Sections",
       description: "Grade hierarchy, class names, and active sections.",
-      href: "/settings/classes",
+      href: "/academics",
       status:
         classesCount > 0
           ? totalActiveSections > 0
@@ -653,7 +653,7 @@ export async function getSchoolConfigurationHealthAction(): Promise<Configuratio
       key: "curriculum-subjects",
       title: "Curriculum & Subjects",
       description: "Class-wise theory, practical, language, and co-scholastic subjects.",
-      href: "/settings/subjects",
+      href: "/academics/subjects",
       status: subjectsCount > 0 ? ("COMPLETE" as const) : ("NOT_STARTED" as const),
       metric: `${subjectsCount} Subjects Configured`,
     },
@@ -669,15 +669,15 @@ export async function getSchoolConfigurationHealthAction(): Promise<Configuratio
         : ("NOT_STARTED" as const),
       metric: `${pricedFeeHeadsCount}/${totalActiveFeeHeads} Heads Priced (${unpricedFeeHeadsCount} Unpriced)`,
       nextBestAction: {
-        label: "Configure Pricing at /finance/fees",
-        href: "/finance/fees",
+        label: "Configure Pricing at /school/fee-structures",
+        href: "/school/fee-structures",
       },
     },
     {
       key: "timetable-bell-schedule",
       title: "Timetable & Bell Schedule",
       description: "Daily bell schedule period slots and section timetable published coverage.",
-      href: "/academics/timetable",
+      href: "/academics/timetable/generator",
       status:
         isBellScheduleComplete && isSectionsWithTimetableComplete
           ? ("COMPLETE" as const)
@@ -687,7 +687,7 @@ export async function getSchoolConfigurationHealthAction(): Promise<Configuratio
       metric: `${bellScheduleCount} Periods • ${sectionsWithTimetableCount}/${totalActiveSections} Timetables`,
       nextBestAction: {
         label: "Open Timetable Builder",
-        href: "/academics/timetable",
+        href: "/academics/timetable/generator",
       },
     },
     {
@@ -713,7 +713,7 @@ export async function getSchoolConfigurationHealthAction(): Promise<Configuratio
       key: "hr-payroll",
       title: "HR Salary Grades",
       description: "Salary templates, standard allowances, and deductions.",
-      href: "/settings/hr/salary-grades",
+      href: "/hr",
       status: salaryTemplatesCount > 0 ? ("COMPLETE" as const) : ("NOT_STARTED" as const),
       metric: `${salaryTemplatesCount} Templates Defined`,
     },
@@ -721,7 +721,7 @@ export async function getSchoolConfigurationHealthAction(): Promise<Configuratio
       key: "calendar-holidays",
       title: "Holidays & Closures",
       description: "National, gazetted, and school-specific holiday schedule.",
-      href: "/settings/calendar",
+      href: "/academics/setup/calendar",
       status: holidaysCount > 0 ? ("COMPLETE" as const) : ("NOT_STARTED" as const),
       metric: `${holidaysCount} Holidays Scheduled`,
     },

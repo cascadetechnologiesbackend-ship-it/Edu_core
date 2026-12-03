@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search, PlusCircle, Trash2, Award } from "lucide-react";
 import { toast } from "sonner";
 import { AppModal } from "@/components/ui/AppModal";
+import { AppleSelect } from "../../admissions/new/components/AppleSelect";
 import { Combobox, type ComboboxOption } from "@/components/forms/Combobox";
 import {
   createDesignation,
@@ -268,7 +269,7 @@ export function DesignationsTab({
 
       {/* Table */}
       <div className="bg-white dark:bg-card rounded-2xl border border-gray-200 dark:border-border/40 overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-gray-100 dark:border-border/40 bg-gray-50/70 dark:bg-muted/30">
+        <div className="p-4 border-b border-gray-100 dark:border-border/40 bg-[#F5F5F7] dark:bg-[#1C1C1E] dark:bg-muted/30">
           <h3 className="font-bold text-xs uppercase tracking-wider text-gray-700 dark:text-gray-300">
             School Designations ({filteredDesignations.length})
           </h3>
@@ -283,7 +284,7 @@ export function DesignationsTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-gray-100 dark:border-border/40 bg-gray-50/50 dark:bg-muted/60/10 text-gray-400 font-bold uppercase text-[10px] tracking-wider">
+                <tr className="border-b border-gray-100 dark:border-border/40 bg-[#F5F5F7] dark:bg-[#1C1C1E] text-gray-400 font-bold uppercase text-[10px] tracking-wider">
                   <th className="p-4">Designation Name</th>
                   <th className="p-4">Department</th>
                   <th className="p-4">Classification</th>
@@ -297,7 +298,7 @@ export function DesignationsTab({
                 {filteredDesignations.map((d) => {
                   const staffCount = d.staff?.length ?? 0;
                   return (
-                    <tr key={d.id} className="hover:bg-gray-50/60 dark:hover:bg-muted/20 transition-colors">
+                    <tr key={d.id} className="hover:bg-[#F5F5F7] dark:bg-[#1C1C1E] dark:hover:bg-muted/20 transition-colors">
                       <td className="p-4 font-bold text-gray-900 dark:text-white">
                         {d.name}
                       </td>
@@ -306,11 +307,11 @@ export function DesignationsTab({
                       </td>
                       <td className="p-4">
                         {d.isTeaching ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400 border border-blue-200 dark:border-blue-800">
+                          <span className="inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400 border border-blue-200 dark:border-blue-800">
                             Teaching Faculty
                           </span>
                         ) : (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600 dark:bg-muted/60 dark:text-gray-400 border border-gray-200 dark:border-border/40">
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F5F5F7] dark:bg-[#1C1C1E] text-gray-600 dark:bg-muted/60 dark:text-gray-400 border border-gray-200 dark:border-border/40">
                             Non-Teaching
                           </span>
                         )}
@@ -327,7 +328,7 @@ export function DesignationsTab({
                             Active
                           </span>
                         ) : (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600 dark:bg-muted/60 dark:text-gray-400 border border-gray-200 dark:border-border/40">
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F5F5F7] dark:bg-[#1C1C1E] text-gray-600 dark:bg-muted/60 dark:text-gray-400 border border-gray-200 dark:border-border/40">
                             Archived
                           </span>
                         )}
@@ -347,7 +348,7 @@ export function DesignationsTab({
                                 });
                                 setModalType("edit");
                               }}
-                              className="px-2.5 py-1 text-xs font-semibold rounded-lg border border-gray-300 dark:border-border/40 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-muted/60"
+                              className="px-2.5 py-1 text-xs font-semibold rounded-lg border border-gray-300 dark:border-border/40 text-gray-700 dark:text-gray-300 hover:bg-[#F5F5F7] dark:bg-[#1C1C1E] dark:hover:bg-muted/60"
                             >
                               Edit
                             </button>
@@ -419,7 +420,7 @@ export function DesignationsTab({
             />
           </div>
 
-          <div className="p-3 bg-gray-50 dark:bg-muted/30 rounded-xl space-y-2 border border-gray-200 dark:border-border/40">
+          <div className="p-3 bg-[#F5F5F7] dark:bg-[#1C1C1E] dark:bg-muted/30 rounded-xl space-y-2 border border-gray-200 dark:border-border/40">
             <label className="flex items-center gap-2 font-bold text-gray-900 dark:text-white cursor-pointer">
               <input
                 type="checkbox"
@@ -439,19 +440,19 @@ export function DesignationsTab({
               <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">
                 System Role Mapping
               </label>
-              <select
-                value={desigForm.mappedRole || "STAFF"}
-                onChange={(e) => setDesigForm({ ...desigForm, mappedRole: e.target.value })}
-                className="w-full h-10 px-3 rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden"
-              >
-                <option value="STAFF">Standard Staff (STAFF)</option>
-                <option value="ACCOUNTANT">Accountant / Bursar (ACCOUNTANT)</option>
-                <option value="LIBRARIAN">Librarian (LIBRARIAN)</option>
-                <option value="TRANSPORT_MANAGER">Transport Manager (TRANSPORT_MANAGER)</option>
-                <option value="EXAM_COORDINATOR">Exam Coordinator (EXAM_COORDINATOR)</option>
-                <option value="SCHOOL_ADMIN">School Admin / HR (SCHOOL_ADMIN)</option>
-                <option value="PRINCIPAL">Principal / Head (PRINCIPAL)</option>
-              </select>
+              <AppleSelect
+                value={desigForm.mappedRole || "ACCOUNTANT"}
+                onChange={(val) => setDesigForm({ ...desigForm, mappedRole: val })}
+                options={[
+                  { value: "HR_MANAGER", label: "HR & Payroll Manager (HR_MANAGER)" },
+                  { value: "PRINCIPAL", label: "Principal / Head (PRINCIPAL)" },
+                  { value: "ACCOUNTANT", label: "Accountant / Bursar (ACCOUNTANT)" },
+                  { value: "LIBRARIAN", label: "Librarian (LIBRARIAN)" },
+                  { value: "TRANSPORT_MANAGER", label: "Transport Manager (TRANSPORT_MANAGER)" },
+                  { value: "EXAM_COORDINATOR", label: "Exam Coordinator (EXAM_COORDINATOR)" },
+                  { value: "SCHOOL_ADMIN", label: "School Administrator (SCHOOL_ADMIN)" },
+                ]}
+              />
             </div>
           )}
 

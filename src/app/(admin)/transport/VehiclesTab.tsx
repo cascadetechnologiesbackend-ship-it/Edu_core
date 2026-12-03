@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveVehicle } from "./actions";
@@ -44,20 +46,25 @@ export default function VehiclesTab({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(async () => {
-      await saveVehicle(formData);
-      setShowForm(false);
-      // Reset form
-      setFormData({
-        busNumber: "",
-        registrationNumber: "",
-        capacity: 40,
-        make: "",
-        model: "",
-        yearOfManufacture: new Date().getFullYear(),
-        conductorName: "",
-        conductorMobile: "",
-      });
-      router.refresh();
+      try {
+        await saveVehicle(formData);
+        toast.success("Vehicle saved successfully.");
+        setShowForm(false);
+        // Reset form
+        setFormData({
+          busNumber: "",
+          registrationNumber: "",
+          capacity: 40,
+          make: "",
+          model: "",
+          yearOfManufacture: new Date().getFullYear(),
+          conductorName: "",
+          conductorMobile: "",
+        });
+        router.refresh();
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to save vehicle.");
+      }
     });
   };
 

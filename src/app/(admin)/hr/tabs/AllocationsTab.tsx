@@ -249,7 +249,7 @@ export function AllocationsTab({
               <p className="text-xs text-muted-foreground">Set up classes in Academics before assigning class teachers.</p>
             </div>
           ) : (
-            <div className="rounded-2xl border border-border/80 bg-card overflow-hidden shadow-level-1">
+            <div className="rounded-2xl border border-border/80 bg-card overflow-x-auto shadow-level-1">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border/80 bg-muted/40">
@@ -324,7 +324,7 @@ export function AllocationsTab({
               <p className="text-xs text-muted-foreground">Assign subjects to classes in Academics first.</p>
             </div>
           ) : (
-            <div className="rounded-2xl border border-border/80 bg-card overflow-hidden shadow-level-1">
+            <div className="rounded-2xl border border-border/80 bg-card overflow-x-auto shadow-level-1">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border/80 bg-muted/40">

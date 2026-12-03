@@ -377,8 +377,27 @@ export function VerificationClient({
                 <div>
                   <dt className="text-xs text-muted-foreground">Mobile / Login Email</dt>
                   <dd className="font-mono text-xs text-foreground">
-                    {summary.parentClaim.guardianMobile || "-"} &bull;{" "}
-                    {summary.parentClaim.userEmail || summary.parentClaim.guardianEmail || "-"}
+                    {summary.parentClaim.guardianMobile ? (
+                      <a
+                        href={`tel:${summary.parentClaim.guardianMobile.replace(/[^+\d]/g, "")}`}
+                        className="hover:text-primary hover:underline"
+                      >
+                        {summary.parentClaim.guardianMobile}
+                      </a>
+                    ) : (
+                      "-"
+                    )}{" "}
+                    &bull;{" "}
+                    {summary.parentClaim.userEmail || summary.parentClaim.guardianEmail ? (
+                      <a
+                        href={`mailto:${summary.parentClaim.userEmail || summary.parentClaim.guardianEmail}`}
+                        className="hover:text-primary hover:underline"
+                      >
+                        {summary.parentClaim.userEmail || summary.parentClaim.guardianEmail}
+                      </a>
+                    ) : (
+                      "-"
+                    )}
                   </dd>
                 </div>
                 <div>

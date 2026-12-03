@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import {
@@ -146,9 +148,10 @@ export default function BellScheduleClient({
             },
           ]);
         }
+        toast.success(editingPeriod ? "Period updated." : "Period added.");
         setShowModal(false);
       } catch (err: any) {
-        alert(err?.message || "Failed to save period");
+        toast.error(err?.message || "Failed to save period");
       }
     });
   };

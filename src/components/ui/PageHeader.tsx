@@ -25,7 +25,7 @@ export function PageHeader({
   className = "",
 }: PageHeaderProps) {
   return (
-    <header className={`mb-6 pb-4 border-b border-border/40 ${className}`}>
+    <header className={`header-fabric mb-6 pb-4 px-1 border-b border-border/40 rounded-t-xl ${className}`}>
       {breadcrumbs && breadcrumbs.length > 0 && (
         <nav aria-label="Breadcrumb" className="mb-2">
           <ol className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -56,7 +56,7 @@ export function PageHeader({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-2xl sm:text-[34px] sm:leading-[41px] font-bold tracking-tight text-foreground truncate">
+            <h1 className="text-2xl sm:text-[34px] sm:leading-[41px] font-bold tracking-tight text-foreground break-words">
               {title}
             </h1>
             {badge && <div className="flex-shrink-0">{badge}</div>}

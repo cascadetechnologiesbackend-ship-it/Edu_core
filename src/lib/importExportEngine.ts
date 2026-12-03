@@ -88,7 +88,7 @@ export const DATASET_SCHEMAS: Record<ImportDatasetKey, DatasetSchema> = {
     description: "Import employee records, departments, designations, and system roles.",
     uniqueKeyField: "employeeCode",
     columns: [
-      { key: "employeeCode", label: "Employee Code", required: true, type: "string", sampleValue: "EMP-101" },
+      { key: "employeeCode", label: "Employee Code", required: false, type: "string", sampleValue: "TCH-2026-0001" },
       { key: "firstName", label: "First Name", required: true, type: "string", sampleValue: "Priya" },
       { key: "lastName", label: "Last Name", required: true, type: "string", sampleValue: "Verma" },
       { key: "email", label: "Official Email", required: true, type: "string", sampleValue: "priya.verma@schoolmitra.in" },
@@ -104,7 +104,7 @@ export const DATASET_SCHEMAS: Record<ImportDatasetKey, DatasetSchema> = {
     description: "Import and export teaching faculty, departments, qualifications, and assigned subjects.",
     uniqueKeyField: "employeeCode",
     columns: [
-      { key: "employeeCode", label: "Employee Code", required: true, type: "string", sampleValue: "EMP-101" },
+      { key: "employeeCode", label: "Employee Code", required: false, type: "string", sampleValue: "TCH-2026-0001" },
       { key: "firstName", label: "First Name", required: true, type: "string", sampleValue: "Priya" },
       { key: "lastName", label: "Last Name", required: true, type: "string", sampleValue: "Verma" },
       { key: "email", label: "Official Email", required: true, type: "string", sampleValue: "priya.verma@schoolmitra.in" },

@@ -3,8 +3,9 @@ import {
   students,
   classes,
   sections,
+  studentDocuments,
 } from "@/db/schema";
-import { desc, eq, and, sql } from "drizzle-orm";
+import { desc, eq, and, sql, inArray } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { decryptData } from "@/lib/encryption";
 import { redirect } from "next/navigation";
@@ -52,7 +53,7 @@ export default async function StudentsDirectoryPage() {
 
           // Run classes, sections, and initial students sequentially within withTenant
           // to satisfy RLS without issuing concurrent queries on one pg transaction client.
-          const { classesList, allSections, initialStudentRows } = await withTenant(school.id, async (tx) => {
+          const { classesList, allSections, initialStudentRows, photoMap } = await withTenant(school.id, async (tx) => {
             const classesList = await tx.query.classes.findMany({
               where: and(
                 eq(classes.schoolId, school.id),
@@ -81,7 +82,20 @@ export default async function StudentsDirectoryPage() {
               limit: INITIAL_PAGE_SIZE + 1, // +1 for cursor computation
             });
 
-            return { classesList, allSections, initialStudentRows };
+            const studentIds = initialStudentRows.map((s) => s.id);
+            const photoDocs = studentIds.length > 0
+              ? await tx.query.studentDocuments.findMany({
+                  where: and(
+                    eq(studentDocuments.schoolId, school.id),
+                    eq(studentDocuments.documentType, "PASSPORT_PHOTO"),
+                    inArray(studentDocuments.studentId, studentIds),
+                  ),
+                  columns: { studentId: true, s3Key: true },
+                })
+              : [];
+            const photoMap = new Map(photoDocs.map((d) => [d.studentId, d.s3Key]));
+
+            return { classesList, allSections, initialStudentRows, photoMap };
           });
 
           const hasNextPage = initialStudentRows.length > INITIAL_PAGE_SIZE;
@@ -103,6 +117,7 @@ export default async function StudentsDirectoryPage() {
               admissionNumber: s.admissionNumber,
               fullName,
               gender: s.gender,
+              photoUrl: photoMap.get(s.id) ? `/api/files?key=${encodeURIComponent(photoMap.get(s.id)!)}` : null,
               className: sec?.class?.displayName || "",
               sectionName: sec?.name || "",
               classId: s.currentClassId || null,

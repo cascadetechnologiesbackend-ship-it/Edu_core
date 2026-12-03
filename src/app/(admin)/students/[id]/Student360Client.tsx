@@ -396,6 +396,12 @@ export function Student360Client({
   const [generatingInvoices, setGeneratingInvoices] = useState(false);
   const [invoiceMessage, setInvoiceMessage] = useState("");
   const [verifyingDocId, setVerifyingDocId] = useState<string | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{
+    url: string;
+    title: string;
+    fileName: string;
+    isPdf: boolean;
+  } | null>(null);
 
   const handleVerifyStudentDoc = async (docId: string) => {
     setVerifyingDocId(docId);
@@ -499,7 +505,7 @@ export function Student360Client({
 
   const attentionItemsCount =
     (isAttendanceLow ? 1 : 0) +
-    (totalOutstanding > 0 && data.canViewFees ? 1 : 0) +
+    (pendingInvoices.some((inv) => inv.dueDate && new Date(inv.dueDate) < new Date()) && data.canViewFees ? 1 : 0) +
     (unverifiedDocs.length > 0 ? 1 : 0) +
     (lateHomework.length > 0 ? 1 : 0) +
     (!data.isNameRecorded ? 1 : 0);
@@ -627,7 +633,7 @@ export function Student360Client({
                   <strong className="text-foreground">
                     {data.attendanceSummary.percentage !== null
                       ? `${data.attendanceSummary.percentage}%`
-                      : "UNKNOWN"}
+                      : "No Records"}
                   </strong>
                 </span>
                 {data.canViewFees && (
@@ -675,7 +681,7 @@ export function Student360Client({
         >
           <MetricCard
             title="Attendance"
-            value={data.attendanceSummary.percentage !== null ? `${data.attendanceSummary.percentage}%` : "UNKNOWN"}
+            value={data.attendanceSummary.percentage !== null ? `${data.attendanceSummary.percentage}%` : "No Records"}
             subtext={
               data.attendanceSummary.total > 0
                 ? `${data.attendanceSummary.present} / ${data.attendanceSummary.total} days (${data.attendanceSummary.scopeLabel || "term"})`
@@ -803,41 +809,6 @@ export function Student360Client({
       {/* ─── TAB 1: OVERVIEW (The Story - Law L11, F1-F10) ────────────────── */}
       {activeTab === "OVERVIEW" && (
         <div className="space-y-6">
-          {/* Today Strip */}
-          <div className="bg-card p-4 sm:p-5 rounded-2xl border border-border/40 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
-                <Sparkles className="w-3.5 h-3.5 text-primary" />
-                <span>Today • {todayDateString}</span>
-              </div>
-              <p className="text-sm font-semibold text-foreground mt-1">
-                {humanStorySentence}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-white dark:bg-muted/60 border border-gray-200 dark:border-border/40 text-muted-foreground font-mono">
-                Adm #{data.admissionNumber}
-              </span>
-              <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-white dark:bg-muted/60 border border-gray-200 dark:border-border/40 text-muted-foreground">
-                Roll #{data.rollNumber || "Pending"} ({data.rollNumberStatus || "PROVISIONAL"})
-              </span>
-              {data.studentIdentifier && (
-                <span className="text-xs px-2.5 py-1 rounded-full font-bold font-mono bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300">
-                  {data.studentIdentifier}
-                </span>
-              )}
-              {data.classId && (
-                <Link
-                  href={`/academics/classes/${data.classId}?tab=roster`}
-                  className="bg-muted/60 hover:bg-muted text-foreground border border-border/40 font-semibold px-3 py-1.5 rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <span>Class Hub Roster</span>
-                  <ArrowRight className="w-3 h-3" />
-                </Link>
-              )}
-            </div>
-          </div>
-
           {/* Needs Attention Cards Row */}
           {attentionItemsCount > 0 && (
             <div className="space-y-2">
@@ -855,16 +826,25 @@ export function Student360Client({
                     badge="Critical"
                   />
                 )}
-                {totalOutstanding > 0 && data.canViewFees && (
-                  <NeedsAttentionCard
-                    severity={totalOutstanding > 10000 ? "rose" : "amber"}
-                    title="Outstanding Fee Invoices"
-                    description={`₹${totalOutstanding.toFixed(0)} overdue across ${pendingInvoices.length} bill(s).`}
-                    actionLabel="View Fee Ledger"
-                    onAction={() => switchTab("FEES")}
-                    badge="Payment"
-                  />
-                )}
+                {(() => {
+                  const overdueInvoices = pendingInvoices.filter(
+                    (inv) => inv.dueDate && new Date(inv.dueDate) < new Date()
+                  );
+                  const overdueTotal = overdueInvoices.reduce(
+                    (sum, inv) => sum + Math.max(0, Number(inv.balanceAmount || 0)),
+                    0
+                  );
+                  return overdueTotal > 0 && data.canViewFees ? (
+                    <NeedsAttentionCard
+                      severity={overdueTotal > 10000 ? "rose" : "amber"}
+                      title="Outstanding Fee Invoices"
+                      description={`₹${overdueTotal.toFixed(0)} overdue across ${overdueInvoices.length} bill(s).`}
+                      actionLabel="View Fee Ledger"
+                      onAction={() => switchTab("FEES")}
+                      badge="Payment"
+                    />
+                  ) : null;
+                })()}
                 {lateHomework.length > 0 && (
                   <NeedsAttentionCard
                     severity="amber"
@@ -1144,30 +1124,6 @@ export function Student360Client({
             </div>
           )}
 
-          {/* Chronological Activity Feed (Law L11, F2) */}
-          <div className="bg-card rounded-2xl p-5 border border-border/40 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-border/40 pb-3">
-              <div>
-                <h3 className="font-extrabold text-foreground text-sm">
-                  Recent Activity & Milestones
-                </h3>
-                <p className="text-xs text-gray-500">
-                  Chronological progression of academic events, submissions, and status changes
-                </p>
-              </div>
-              <button
-                onClick={() => switchTab("TIMELINE")}
-                className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1"
-              >
-                <span>Full Timeline</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
-            </div>
-            <ActivityFeed
-              events={overviewActivityEvents}
-              emptyMessage="No recent activity logged for this student."
-            />
-          </div>
         </div>
       )}
 
@@ -1213,7 +1169,7 @@ export function Student360Client({
               data.subjects.map((sub) => (
                 <div
                   key={sub.id}
-                  className="p-4 rounded-xl border border-border/40 bg-gray-50/50 dark:bg-muted/60/40 space-y-2 transition-colors hover:border-primary/40"
+                  className="p-4 rounded-xl border border-border/40 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60/40 space-y-2 transition-colors hover:border-primary/40"
                 >
                   <div className="flex justify-between items-start">
                     <h4 className="font-bold text-foreground text-sm">
@@ -1267,7 +1223,7 @@ export function Student360Client({
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-gray-50 dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
+              <thead className="bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
                 <tr>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3 text-center">Status</th>
@@ -1413,7 +1369,7 @@ export function Student360Client({
                 </h4>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
-                    <thead className="bg-gray-50 dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
+                    <thead className="bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
                       <tr>
                         <th className="px-4 py-3">Fee Type</th>
                         <th className="px-4 py-3">Term</th>
@@ -1489,7 +1445,7 @@ export function Student360Client({
           ) : (
             <>
               {/* Header KPI Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-gray-50/50 dark:bg-muted/60/40 p-4 rounded-xl border border-border/40">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60/40 p-4 rounded-xl border border-border/40">
                 <div>
                   <span className="text-[11px] font-bold uppercase text-gray-400 tracking-wider block">
                     Average Score
@@ -1593,7 +1549,7 @@ export function Student360Client({
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
-                    <thead className="bg-gray-50 dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
+                    <thead className="bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
                       <tr>
                         <th className="px-4 py-3">Examination</th>
                         <th className="px-4 py-3">Subject</th>
@@ -1636,7 +1592,7 @@ export function Student360Client({
                                 {entry.subjectName}
                               </span>
                               {entry.subjectCode && (
-                                <span className="ml-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-gray-100 dark:bg-muted/60 text-muted-foreground">
+                                <span className="ml-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-muted-foreground">
                                   {entry.subjectCode}
                                 </span>
                               )}
@@ -1729,7 +1685,7 @@ export function Student360Client({
           </div>
 
           {/* Quick Metrics Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-gray-50/50 dark:bg-muted/60/40 p-4 rounded-xl border border-border/40">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60/40 p-4 rounded-xl border border-border/40">
             <div>
               <span className="text-[11px] font-bold uppercase text-gray-400 tracking-wider block">
                 Total Submissions
@@ -1772,7 +1728,7 @@ export function Student360Client({
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-gray-50 dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
+              <thead className="bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
                 <tr>
                   <th className="px-4 py-3">Assignment Title</th>
                   <th className="px-4 py-3">Subject</th>
@@ -1823,7 +1779,7 @@ export function Student360Client({
                           {sub.subjectName}
                         </span>
                         {sub.subjectCode && (
-                          <span className="ml-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-gray-100 dark:bg-muted/60 text-muted-foreground">
+                          <span className="ml-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-muted-foreground">
                             {sub.subjectCode}
                           </span>
                         )}
@@ -1887,7 +1843,7 @@ export function Student360Client({
               data.familyMembers.map((fm) => (
                 <div
                   key={fm.id}
-                  className="p-5 rounded-xl border border-border/40 bg-gray-50/50 dark:bg-muted/60/30 space-y-3"
+                  className="p-5 rounded-xl border border-border/40 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60/30 space-y-3"
                 >
                   <div className="flex justify-between items-start">
                     <div>
@@ -1938,7 +1894,7 @@ export function Student360Client({
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-gray-50 dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
+              <thead className="bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-muted-foreground uppercase font-bold text-[11px]">
                 <tr>
                   <th className="px-4 py-3">Document Type</th>
                   <th className="px-4 py-3">File Name</th>
@@ -1982,6 +1938,24 @@ export function Student360Client({
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {(doc as any).s3Key && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewDoc({
+                                  url: (doc as any).s3Key.startsWith("http") || (doc as any).s3Key.startsWith("/")
+                                    ? (doc as any).s3Key
+                                    : `/api/files?key=${encodeURIComponent((doc as any).s3Key)}`,
+                                  title: doc.documentType.replace(/_/g, " "),
+                                  fileName: doc.originalFileName,
+                                  isPdf: /\.pdf$/i.test(doc.originalFileName || ""),
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded border border-border/60 bg-muted/40 hover:bg-muted text-foreground transition cursor-pointer"
+                            >
+                              Preview
+                            </button>
+                          )}
                           {!doc.isVerified && (
                             <button
                               type="button"
@@ -2048,7 +2022,7 @@ export function Student360Client({
               data.classHistory.map((h, idx) => (
                 <div
                   key={h.id}
-                  className="flex items-center p-4 rounded-xl border border-border/40 bg-gray-50/50 dark:bg-muted/60/30 justify-between"
+                  className="flex items-center p-4 rounded-xl border border-border/40 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60/30 justify-between"
                 >
                   <div className="flex items-center gap-3.5">
                     <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-extrabold text-xs">

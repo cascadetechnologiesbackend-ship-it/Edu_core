@@ -217,7 +217,7 @@ export default function TimetableGeneratorClient({
       )}
 
       {/* Stepper */}
-      <div className="grid grid-cols-4 gap-2 text-xs font-semibold">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-semibold">
         {[
           { n: 1, label: "1. Config" },
           { n: 2, label: "2. Run" },

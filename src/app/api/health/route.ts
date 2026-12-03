@@ -109,6 +109,7 @@ export async function GET(req?: Request) {
       redis: redisStatus,
       valkey: redisStatus,
       version: process.env.NEXT_PUBLIC_APP_VERSION || "11.0.0",
+      buildId: process.env.NEXT_PUBLIC_BUILD_ID || process.env.VERCEL_GIT_COMMIT_SHA || String(startTime),
       uptime: uptimeSeconds,
       timestamp: new Date().toISOString(),
       durationMs,

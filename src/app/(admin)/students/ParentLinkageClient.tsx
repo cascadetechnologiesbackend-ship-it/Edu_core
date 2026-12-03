@@ -311,13 +311,17 @@ export function ParentLinkageClient({
                       {student.guardianEmail ? (
                         <div className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
                           <Mail className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                          <span>{student.guardianEmail}</span>
+                          <a href={`mailto:${student.guardianEmail}`} className="hover:text-primary hover:underline">
+                            {student.guardianEmail}
+                          </a>
                         </div>
                       ) : null}
                       {student.guardianMobile ? (
                         <div className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
                           <Phone className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                          <span>{student.guardianMobile}</span>
+                          <a href={`tel:${student.guardianMobile.replace(/[^+\d]/g, "")}`} className="hover:text-primary hover:underline">
+                            {student.guardianMobile}
+                          </a>
                         </div>
                       ) : null}
                       {!student.guardianEmail && !student.guardianMobile && (

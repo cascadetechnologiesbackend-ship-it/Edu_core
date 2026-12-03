@@ -6,6 +6,11 @@ import PublicApplyClient from "./PublicApplyClient";
 
 export const dynamic = "force-dynamic";
 
+export const metadata = {
+  title: "Online Admission Application | SchoolMitra ERP",
+  description: "Submit an online student admission application securely via SchoolMitra ERP.",
+};
+
 export default async function PublicApplyPage({
   params,
 }: {

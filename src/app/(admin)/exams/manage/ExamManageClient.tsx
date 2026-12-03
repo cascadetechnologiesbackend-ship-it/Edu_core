@@ -480,7 +480,7 @@ export function ExamManageClient({
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Mid-Term Assessment 2025"
+                  placeholder="e.g. Mid-Term Assessment 2026"
                   value={examName}
                   onChange={(e) => setExamName(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl border border-gray-300 dark:border-border/40 bg-card text-sm focus:ring-2 focus:ring-indigo-500 dark:text-white"

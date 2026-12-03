@@ -14,14 +14,18 @@ import {
   roles,
   userRoles,
   persons,
+  staff,
+  departments,
+  designations,
 } from "@/db/schema";
-import { eq, and, isNull, desc } from "drizzle-orm";
+import { eq, and, isNull, desc, sql } from "drizzle-orm";
 import { encryptData, decryptData, computeSearchHash } from "@/lib/encryption";
 import { assertConsent } from "@/server/middleware/consent";
 import { logAuditEvent } from "@/lib/auditLogger";
 import bcrypt from "bcryptjs";
 import { sendSMS } from "@/lib/sms";
 import { generateRoleTempPassword } from "@/lib/tempPassword";
+import { generateEmployeeCode, normalizeEmployeeCode } from "@/lib/sequenceGenerator";
 
 import { getClientRequestContext } from "@/lib/requestContext";
 
@@ -478,6 +482,7 @@ export async function createDriver(data: {
   licenceNumber: string;
   vehicleId?: string | undefined;
   email?: string | undefined;
+  employeeCode?: string | undefined;
 }) {
   const { ctx, school } = await checkAuth();
   const schoolId = school.id;
@@ -502,7 +507,7 @@ export async function createDriver(data: {
   const defaultPassword = generateRoleTempPassword("DRIVER", rawMobile);
   const passwordHash = await bcrypt.hash(defaultPassword, 12);
 
-  const { newDriver } = await withTenant(schoolId, async (tx) => {
+  const { newDriver, resolvedEmployeeCode, generationMode } = await withTenant(schoolId, async (tx) => {
     const [newUser] = await tx
       .insert(users)
       .values({
@@ -547,6 +552,85 @@ export async function createDriver(data: {
       });
     }
 
+    // Ensure Transport department & Driver designation exist for linked staff record
+    let transportDept = await tx.query.departments.findFirst({
+      where: and(eq(departments.schoolId, schoolId), eq(departments.name, "Transport & Fleet")),
+    });
+    if (!transportDept) {
+      const [createdDept] = await tx
+        .insert(departments)
+        .values({ schoolId, name: "Transport & Fleet", isActive: true })
+        .returning();
+      transportDept = createdDept;
+    }
+
+    let driverDesig = await tx.query.designations.findFirst({
+      where: and(eq(designations.schoolId, schoolId), eq(designations.mappedRole, "DRIVER")),
+    });
+    if (!driverDesig && transportDept) {
+      const [createdDesig] = await tx
+        .insert(designations)
+        .values({
+          schoolId,
+          departmentId: transportDept.id,
+          name: "Bus Driver",
+          mappedRole: "DRIVER",
+          isTeaching: false,
+          isActive: true,
+        })
+        .returning();
+      driverDesig = createdDesig;
+    }
+
+    const manualCode = data.employeeCode?.trim()
+      ? normalizeEmployeeCode(data.employeeCode)
+      : "";
+    const genMode: "AUTO" | "MANUAL" = manualCode ? "MANUAL" : "AUTO";
+    let empCode = manualCode;
+    if (empCode) {
+      const dup = await tx.query.staff.findFirst({
+        where: and(
+          eq(staff.schoolId, schoolId),
+          sql`LOWER(${staff.employeeCode}) = LOWER(${empCode})`,
+        ),
+        columns: { id: true },
+      });
+      if (dup) {
+        throw new Error(`Employee code "${empCode}" is already assigned.`);
+      }
+    } else {
+      empCode = await generateEmployeeCode(schoolId, "DRIVER", {}, tx);
+    }
+
+    const nameParts = data.name.trim().split(/\s+/);
+    const firstName = nameParts[0] || "Driver";
+    const lastName = nameParts.slice(1).join(" ") || "-";
+
+    let createdStaffId: string | null = null;
+    if (transportDept && driverDesig) {
+      const [createdStaff] = await tx
+        .insert(staff)
+        .values({
+          schoolId,
+          userId: newUser.id,
+          employeeCode: empCode,
+          departmentId: transportDept.id,
+          designationId: driverDesig.id,
+          contractType: "PERMANENT",
+          joiningDate: new Date(),
+          firstNameEncrypted: encryptData(firstName),
+          lastNameEncrypted: encryptData(lastName),
+          dateOfBirthEncrypted: encryptData("1985-01-01"),
+          genderEncrypted: encryptData("MALE"),
+          mobileEncrypted: encryptData(rawMobile.slice(-10)),
+          emailEncrypted: encryptData(loginEmail),
+          isActive: true,
+          legalHold: false,
+        })
+        .returning({ id: staff.id });
+      createdStaffId = createdStaff?.id || null;
+    }
+
     // Create driver entity
     const [createdDriver] = await tx
       .insert(drivers)
@@ -554,6 +638,7 @@ export async function createDriver(data: {
         schoolId,
         vehicleId: data.vehicleId || null,
         userId: newUser.id,
+        staffId: createdStaffId,
         nameEncrypted: encryptData(data.name.trim()),
         mobileEncrypted: encryptData(data.mobile.trim()),
         licenceEncrypted: encryptData(data.licenceNumber.trim()),
@@ -576,7 +661,7 @@ export async function createDriver(data: {
         .where(and(eq(vehicles.id, data.vehicleId), eq(vehicles.schoolId, schoolId)));
     }
 
-    return { newDriver: createdDriver };
+    return { newDriver: createdDriver, resolvedEmployeeCode: empCode, generationMode: genMode };
   });
 
   // Send credentials via SMS/WhatsApp
@@ -599,10 +684,21 @@ export async function createDriver(data: {
     recordId: newDriver?.id || "",
     purposeId: "transport",
     schoolId,
-    metadata: { name: data.name, vehicleId: data.vehicleId },
+    metadata: {
+      name: data.name,
+      vehicleId: data.vehicleId,
+      employeeCode: resolvedEmployeeCode,
+      generationMode,
+    },
   });
 
-  return { success: true, driverId: newDriver?.id, loginEmail, defaultPassword };
+  return {
+    success: true,
+    driverId: newDriver?.id,
+    loginEmail,
+    defaultPassword,
+    employeeCode: resolvedEmployeeCode,
+  };
 }
 
 export async function getDrivers() {
@@ -614,12 +710,14 @@ export async function getDrivers() {
     with: {
       vehicle: true,
       user: true,
+      staff: { columns: { employeeCode: true } },
     },
     orderBy: [desc(drivers.createdAt)],
   });
 
   return list.map((d) => ({
     id: d.id,
+    employeeCode: d.staff?.employeeCode || null,
     name: decryptData(d.nameEncrypted) || "Unknown",
     mobile: decryptData(d.mobileEncrypted) || "",
     licenceNumber: decryptData(d.licenceEncrypted) || "",

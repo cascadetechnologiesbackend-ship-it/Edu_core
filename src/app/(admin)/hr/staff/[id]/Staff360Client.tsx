@@ -50,6 +50,7 @@ import {
   reactivateStaff,
   toggleStaffLegalHold,
   revealStaffPii,
+  exportStaffIdCardPdfAction,
 } from "../../actions";
 
 function formatDisplayDate(val: string | Date | null | undefined): string {
@@ -507,6 +508,29 @@ export function Staff360Client({
 
           {/* Action Row — Law: Sole primary filled button per action zone */}
           <div className="flex items-center gap-2 flex-wrap">
+            {canMutate && (
+              <button
+                onClick={async () => {
+                  const res = await exportStaffIdCardPdfAction(profile.id);
+                  if (res.success && res.pdfBase64) {
+                    const bytes = Uint8Array.from(atob(res.pdfBase64), (c) => c.charCodeAt(0));
+                    const blob = new Blob([bytes], { type: "application/pdf" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = res.filename || `id-card-${profile.employeeCode}.pdf`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  } else {
+                    toast.error(res.message || "Unable to generate ID Card PDF.");
+                  }
+                }}
+                className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-card text-foreground border border-border/40 hover:bg-muted transition"
+              >
+                ID Card PDF
+              </button>
+            )}
+
             {canMutate && (
               <button
                 onClick={() => setShowEditModal(true)}
@@ -1260,19 +1284,37 @@ export function Staff360Client({
               <div className="p-3 bg-muted/40 rounded-xl border border-border/40 space-y-0.5 col-span-2">
                 <span className="text-muted-foreground block text-[11px]">Official Email</span>
                 <span className="font-semibold text-foreground break-all">
-                  {profile.email || "—"}
+                  {profile.email ? (
+                    <a href={`mailto:${profile.email}`} className="hover:text-primary hover:underline">
+                      {profile.email}
+                    </a>
+                  ) : (
+                    "—"
+                  )}
                 </span>
               </div>
               <div className="p-3 bg-muted/40 rounded-xl border border-border/40 space-y-0.5">
                 <span className="text-muted-foreground block text-[11px]">Mobile Number</span>
                 <span className="font-semibold text-foreground">
-                  {profile.mobile || "—"}
+                  {profile.mobile ? (
+                    <a href={`tel:${profile.mobile.replace(/[^+\d]/g, "")}`} className="hover:text-primary hover:underline">
+                      {profile.mobile}
+                    </a>
+                  ) : (
+                    "—"
+                  )}
                 </span>
               </div>
               <div className="p-3 bg-muted/40 rounded-xl border border-border/40 space-y-0.5">
                 <span className="text-muted-foreground block text-[11px]">Emergency Contact</span>
                 <span className="font-semibold text-foreground">
-                  {profile.emergencyContact || "—"}
+                  {profile.emergencyContact ? (
+                    <a href={`tel:${profile.emergencyContact.replace(/[^+\d]/g, "")}`} className="hover:text-primary hover:underline">
+                      {profile.emergencyContact}
+                    </a>
+                  ) : (
+                    "—"
+                  )}
                 </span>
               </div>
             </div>

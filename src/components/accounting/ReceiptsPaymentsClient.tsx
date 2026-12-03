@@ -95,7 +95,7 @@ export function ReceiptsPaymentsClient({ basePath, schoolName, report }: Props) 
       {/* T-Account Side-by-Side Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Receipts (Dr) Side */}
-        <div className="bg-card rounded-2xl border border-border/40 overflow-hidden shadow-xs">
+        <div className="bg-card rounded-2xl border border-border/40 overflow-x-auto shadow-xs">
           <div className="px-4 py-3 bg-emerald-500/10 border-b border-border/40 flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[#00875A] dark:text-[#63E6BE]">
               Dr • Receipts (Inflows & Opening Balance)
@@ -150,7 +150,7 @@ export function ReceiptsPaymentsClient({ basePath, schoolName, report }: Props) 
         </div>
 
         {/* Payments (Cr) Side */}
-        <div className="bg-card rounded-2xl border border-border/40 overflow-hidden shadow-xs">
+        <div className="bg-card rounded-2xl border border-border/40 overflow-x-auto shadow-xs">
           <div className="px-4 py-3 bg-rose-500/10 border-b border-border/40 flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
               Cr • Payments (Outflows & Closing Balance)

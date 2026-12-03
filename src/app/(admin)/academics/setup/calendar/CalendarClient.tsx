@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import {
@@ -216,9 +218,10 @@ export default function CalendarClient({
             },
           ]);
         }
+        toast.success(editingEvent ? "Calendar event updated." : "Calendar event created.");
         setShowEventModal(false);
       } catch (err: any) {
-        alert(err?.message || "Failed to save event");
+        toast.error(err?.message || "Failed to save event");
       }
     });
   };
@@ -283,9 +286,10 @@ export default function CalendarClient({
             },
           ]);
         }
+        toast.success(editingTerm ? "Academic term updated." : "Academic term created.");
         setShowTermModal(false);
       } catch (err: any) {
-        alert(err?.message || "Failed to save term");
+        toast.error(err?.message || "Failed to save term");
       }
     });
   };
@@ -423,6 +427,8 @@ export default function CalendarClient({
           </div>
         </div>
 
+        <div className="overflow-x-auto">
+        <div className="min-w-[640px]">
         {/* Days of Week Header */}
         <div className="grid grid-cols-7 border-b border-gray-100 dark:border-border/40 text-center text-[11px] font-bold uppercase text-gray-400 bg-gray-50/50 dark:bg-muted/20 py-2.5">
           <span>Sun</span>
@@ -505,6 +511,8 @@ export default function CalendarClient({
               </div>
             );
           })}
+        </div>
+        </div>
         </div>
       </div>
 

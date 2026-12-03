@@ -90,7 +90,6 @@ import { Providers } from "@/components/providers/Providers";
 import { Suspense } from "react";
 import { TopProgressBar } from "@/components/layout/TopProgressBar";
 import { ClarityScript } from "@/components/analytics/ClarityScript";
-import { DemoTopBanner } from "@/components/demo/DemoTopBanner";
 
 const PwaManager = dynamic(
   () => import("@/components/pwa/PwaManager").then((m) => m.PwaManager),
@@ -106,13 +105,12 @@ export default function RootLayout({
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <body className="h-dvh flex flex-col overflow-hidden bg-background antialiased font-sans">
         <Providers>
-          <DemoTopBanner />
           <Suspense fallback={null}>
             <TopProgressBar />
             <ClarityScript />
           </Suspense>
           <PwaManager />
-          <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
+          <div className="flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden">
             {children}
           </div>
         </Providers>

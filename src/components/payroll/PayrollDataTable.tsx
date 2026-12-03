@@ -11,7 +11,10 @@ import {
   Building2,
   Users,
   CheckCircle2,
+  Download,
+  Loader2,
 } from "lucide-react";
+import { downloadPayslipPdfAction } from "@/app/(admin)/hr/actions";
 
 interface PayrollDataTableProps {
   records: ProcessedPayrollRecord[];
@@ -211,5 +214,44 @@ export function PayrollDataTable({
         </div>
       </div>
     </div>
+  );
+}
+
+export function PayslipReceiptButton({ payslipId }: { payslipId: string }) {
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const res = await downloadPayslipPdfAction(payslipId);
+      if (res.success && res.pdfBase64) {
+        const bytes = Uint8Array.from(atob(res.pdfBase64), (c) => c.charCodeAt(0));
+        const blob = new Blob([bytes], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = res.filename || `payslip-${payslipId}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      disabled={downloading}
+      onClick={handleDownload}
+      className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 disabled:opacity-50"
+    >
+      {downloading ? (
+        <Loader2 className="w-3 h-3 animate-spin" />
+      ) : (
+        <Download className="w-3 h-3" />
+      )}
+      Receipt
+    </button>
   );
 }

@@ -5,18 +5,18 @@
 
 @layer base {
   :root {
-    --font-inter: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans Devanagari', sans-serif;
+    --font-inter: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', system-ui, 'Segoe UI', Roboto, 'Noto Sans Devanagari', sans-serif;
 
     /* ── Apple HIG Neutral Surface System (Light) ────────────────────────── */
-    --background: 240 5% 96%;            /* #F2F2F7 - systemGroupedBackground canvas */
-    --foreground: 0 0% 0%;               /* #000000 - label primary text */
-    --card: 0 0% 100%;                   /* #FFFFFF - pure white grouped card */
-    --card-foreground: 0 0% 0%;          /* #000000 - card label text */
+    --background: 240 11% 95%;           /* #F0F0F5 - soft warm Apple canvas */
+    --foreground: 240 4% 12%;            /* #1D1D1F - Apple label primary text */
+    --card: 240 20% 99%;                 /* #FAFAFC - glare-free elevated card */
+    --card-foreground: 240 4% 12%;       /* #1D1D1F - card label text */
     --card-elevated: 0 0% 100%;          /* #FFFFFF - elevated surface */
     --popover: 0 0% 100%;                /* #FFFFFF - sheet/popover surface */
-    --popover-foreground: 0 0% 0%;       /* #000000 - popover text */
+    --popover-foreground: 240 4% 12%;    /* #1D1D1F - popover text */
     --muted: 240 11% 91%;                /* #E5E5EA - systemGray-5 neutral fill */
-    --muted-foreground: 240 2% 45%;      /* #737378 - secondaryLabel (passes 4.5:1 on white) */
+    --muted-foreground: 240 2% 33%;      /* #515154 - high-contrast Apple secondaryLabel */
     --accent: 240 11% 91%;               /* #E5E5EA - neutral hover fill */
     --accent-foreground: 0 0% 0%;        /* #000000 - accent hover text */
     --border: 240 2% 78%;                /* #C6C6C8 - separator hairline */
@@ -220,11 +220,21 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-feature-settings: "rlig" 1, "calt" 1;
+    overflow-x: hidden;
   }
 
   /* Smooth scrolling */
   html {
     scroll-behavior: smooth;
+    overflow-x: hidden;
+  }
+
+  /* Subtle Apple-grade micro-weave fabric texture for fixed/sticky headers */
+  .header-fabric {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6'%3E%3Cpath d='M0 0h1v1H0V0zm3 3h1v1H3V3zm2-2h1v1H5V1zM1 4h1v1H1V4z' fill='%23000000' fill-opacity='0.025'/%3E%3C/svg%3E");
+  }
+  .dark .header-fabric {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6'%3E%3Cpath d='M0 0h1v1H0V0zm3 3h1v1H3V3zm2-2h1v1H5V1zM1 4h1v1H1V4z' fill='%23ffffff' fill-opacity='0.035'/%3E%3C/svg%3E");
   }
 
   /* Apple-style minimalist scrollbars */

@@ -621,7 +621,7 @@ export function JournalVouchersClient({
             </div>
 
             {/* Line Items Table */}
-            <div className="border border-border/40 rounded-xl overflow-hidden">
+            <div className="border border-border/40 rounded-xl overflow-x-auto">
               <table className="w-full text-left text-sm border-collapse">
                 <thead>
                   <tr className="bg-muted/40 text-xs font-semibold text-gray-500">

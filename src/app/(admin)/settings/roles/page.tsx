@@ -36,8 +36,11 @@ export default async function RolesManagementPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <RolesManagementClient
+        schoolName={result.schoolName || "School"}
         initialRoles={result.roles || []}
         initialUsers={result.users || []}
+        initialStewardSeats={result.stewardSeats || []}
+        initialStaffCandidates={result.staffCandidates || []}
         currentUserRole={result.currentUserRole || "SCHOOL_ADMIN"}
         isSuperAdmin={result.isSuperAdmin || false}
       />

@@ -1017,7 +1017,7 @@ ADM-2026-003,3250,2026-12-01`;
               </div>
             </div>
 
-            <div className="max-h-72 overflow-y-auto rounded-xl border border-border/40">
+            <div className="max-h-72 overflow-auto rounded-xl border border-border/40">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-muted/40/80 sticky top-0 text-muted-foreground font-semibold border-b border-border/40">
                   <tr>

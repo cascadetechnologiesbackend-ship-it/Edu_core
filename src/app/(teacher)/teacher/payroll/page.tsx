@@ -4,6 +4,7 @@ import { staff, salaryComponents, payslips, departments, designations } from "@/
 import { eq, and, desc } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { computeSalaryBreakdown } from "@/lib/salaryCalculator";
+import { PayslipReceiptButton } from "@/components/payroll/PayrollDataTable";
 import Link from "next/link";
 import {
   Receipt,
@@ -426,13 +427,7 @@ export default async function TeacherPayrollPage() {
                   <div className="font-bold text-slate-100">
                     ₹{Number(slip.netPay).toLocaleString("en-IN")}
                   </div>
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400 hover:text-emerald-300"
-                  >
-                    <Download className="w-3 h-3" />
-                    Receipt
-                  </button>
+                  <PayslipReceiptButton payslipId={slip.id} />
                 </div>
               </div>
             ))}

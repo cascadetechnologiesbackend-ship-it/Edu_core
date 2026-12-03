@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { AppleSelect } from "./components/AppleSelect";
+import { AppleDobPicker } from "./components/AppleDobPicker";
 import {
   submitAdmissionApplication,
   getIntakeGradeSectionsAction,
@@ -44,7 +45,6 @@ export function AdmissionsWizard({
   schoolName?: string | undefined;
   schoolUdiseCode?: string | null | undefined;
 }) {
-  const router = useRouter();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -339,7 +339,7 @@ export function AdmissionsWizard({
       alert(
         `Application submitted successfully! Application No: ${res.applicationNumber}`,
       );
-      router.push(res.applicationId ? `/admissions/${res.applicationId}` : "/admissions");
+      window.location.href = "/admissions/new";
     } else {
       setError(res.message || "Submission failed");
     }
@@ -569,89 +569,85 @@ export function AdmissionsWizard({
                 <label className="block text-sm font-medium mb-1">
                   Date of Birth
                 </label>
-                <input
-                  type="date"
+                <AppleDobPicker
                   value={basicInfo.dateOfBirth}
-                  onChange={(e) =>
-                    setBasicInfo({ ...basicInfo, dateOfBirth: e.target.value })
+                  onChange={(val) =>
+                    setBasicInfo({ ...basicInfo, dateOfBirth: val })
                   }
-                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 dark:focus:ring-[#0A84FF]/30 focus:border-[#007AFF] dark:focus:border-[#0A84FF] min-h-[44px]"
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-medium mb-1">Gender</label>
-                <select
+                <AppleSelect
                   value={basicInfo.gender}
-                  onChange={(e) =>
-                    setBasicInfo({ ...basicInfo, gender: e.target.value })
+                  onChange={(val) =>
+                    setBasicInfo({ ...basicInfo, gender: val })
                   }
-                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 dark:focus:ring-[#0A84FF]/30 focus:border-[#007AFF] dark:focus:border-[#0A84FF] min-h-[44px]"
-                >
-                  <option value="MALE">Male</option>
-                  <option value="FEMALE">Female</option>
-                  <option value="OTHER">Other</option>
-                </select>
+                  options={[
+                    { value: "MALE", label: "Male" },
+                    { value: "FEMALE", label: "Female" },
+                    { value: "OTHER", label: "Other" },
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="block text-sm font-medium mb-1">
                   Blood Group
                 </label>
-                <select
+                <AppleSelect
                   value={basicInfo.bloodGroup}
-                  onChange={(e) =>
-                    setBasicInfo({ ...basicInfo, bloodGroup: e.target.value })
+                  onChange={(val) =>
+                    setBasicInfo({ ...basicInfo, bloodGroup: val })
                   }
-                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 dark:focus:ring-[#0A84FF]/30 focus:border-[#007AFF] dark:focus:border-[#0A84FF] min-h-[44px]"
-                >
-                  <option value="">Select Blood Group</option>
-                  <option value="A_POSITIVE">A+ (A Positive)</option>
-                  <option value="A_NEGATIVE">A- (A Negative)</option>
-                  <option value="B_POSITIVE">B+ (B Positive)</option>
-                  <option value="B_NEGATIVE">B- (B Negative)</option>
-                  <option value="AB_POSITIVE">AB+ (AB Positive)</option>
-                  <option value="AB_NEGATIVE">AB- (AB Negative)</option>
-                  <option value="O_POSITIVE">O+ (O Positive)</option>
-                  <option value="O_NEGATIVE">O- (O Negative)</option>
-                </select>
+                  placeholder="Select Blood Group"
+                  options={[
+                    { value: "", label: "Select Blood Group" },
+                    { value: "A_POSITIVE", label: "A+ (A Positive)" },
+                    { value: "A_NEGATIVE", label: "A- (A Negative)" },
+                    { value: "B_POSITIVE", label: "B+ (B Positive)" },
+                    { value: "B_NEGATIVE", label: "B- (B Negative)" },
+                    { value: "AB_POSITIVE", label: "AB+ (AB Positive)" },
+                    { value: "AB_NEGATIVE", label: "AB- (AB Negative)" },
+                    { value: "O_POSITIVE", label: "O+ (O Positive)" },
+                    { value: "O_NEGATIVE", label: "O- (O Negative)" },
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="block text-sm font-medium mb-1">
                   Grade Applied For
                 </label>
-                <select
+                <AppleSelect
                   value={basicInfo.gradeAppliedFor}
-                  onChange={(e) => {
-                    void handleGradeChange(e.target.value);
+                  onChange={(val) => {
+                    void handleGradeChange(val);
                   }}
-                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 dark:focus:ring-[#0A84FF]/30 focus:border-[#007AFF] dark:focus:border-[#0A84FF] min-h-[44px]"
-                >
-                  {availableGrades.length > 0 ? (
-                    availableGrades.map((g) => (
-                      <option key={g.grade} value={g.grade}>
-                        {g.displayName}
-                      </option>
-                    ))
-                  ) : (
-                    <>
-                      <option value="NURSERY">Nursery</option>
-                      <option value="LKG">LKG</option>
-                      <option value="UKG">UKG</option>
-                      <option value="CLASS_1">Class 1</option>
-                      <option value="CLASS_2">Class 2</option>
-                      <option value="CLASS_3">Class 3</option>
-                      <option value="CLASS_4">Class 4</option>
-                      <option value="CLASS_5">Class 5</option>
-                      <option value="CLASS_6">Class 6</option>
-                      <option value="CLASS_7">Class 7</option>
-                      <option value="CLASS_8">Class 8</option>
-                      <option value="CLASS_9">Class 9</option>
-                      <option value="CLASS_10">Class 10</option>
-                    </>
-                  )}
-                </select>
+                  options={
+                    availableGrades.length > 0
+                      ? availableGrades.map((g) => ({
+                          value: g.grade,
+                          label: g.displayName,
+                        }))
+                      : [
+                          { value: "NURSERY", label: "Nursery" },
+                          { value: "LKG", label: "LKG" },
+                          { value: "UKG", label: "UKG" },
+                          { value: "CLASS_1", label: "Class 1" },
+                          { value: "CLASS_2", label: "Class 2" },
+                          { value: "CLASS_3", label: "Class 3" },
+                          { value: "CLASS_4", label: "Class 4" },
+                          { value: "CLASS_5", label: "Class 5" },
+                          { value: "CLASS_6", label: "Class 6" },
+                          { value: "CLASS_7", label: "Class 7" },
+                          { value: "CLASS_8", label: "Class 8" },
+                          { value: "CLASS_9", label: "Class 9" },
+                          { value: "CLASS_10", label: "Class 10" },
+                        ]
+                  }
+                />
               </div>
 
               <div>
@@ -674,11 +670,10 @@ export function AdmissionsWizard({
                 <label className="block text-sm font-medium mb-1">
                   Preferred Class <span className="text-xs text-muted-foreground">(Advisory)</span>
                 </label>
-                <select
+                <AppleSelect
                   value={basicInfo.preferredClassId}
                   disabled={loadingSeats}
-                  onChange={(e) => {
-                    const clsId = e.target.value;
+                  onChange={(clsId) => {
                     const clsObj = seatSummary?.classes.find((c) => c.classId === clsId);
                     setBasicInfo((prev) => ({
                       ...prev,
@@ -686,43 +681,41 @@ export function AdmissionsWizard({
                       preferredSectionId: clsObj?.sections[0]?.sectionId || "",
                     }));
                   }}
-                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 min-h-[44px]"
-                >
-                  <option value="">Auto-assign from Grade</option>
-                  {(seatSummary?.classes || []).map((c) => (
-                    <option key={c.classId} value={c.classId}>
-                      {c.className}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: "", label: "Auto-assign from Grade" },
+                    ...(seatSummary?.classes || []).map((c) => ({
+                      value: c.classId,
+                      label: c.className,
+                    })),
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="block text-sm font-medium mb-1">
                   Preferred Section <span className="text-xs text-muted-foreground">(Live Seat Availability)</span>
                 </label>
-                <select
+                <AppleSelect
                   value={basicInfo.preferredSectionId}
                   disabled={loadingSeats || !basicInfo.preferredClassId}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setBasicInfo((prev) => ({
                       ...prev,
-                      preferredSectionId: e.target.value,
+                      preferredSectionId: val,
                     }))
                   }
-                  className="w-full rounded-xl border border-border bg-muted/20 dark:bg-muted/30 text-foreground px-4 py-2.5 min-h-[44px]"
-                >
-                  <option value="">Auto-select open section</option>
-                  {(
-                    seatSummary?.classes.find(
-                      (c) => c.classId === basicInfo.preferredClassId,
-                    )?.sections || []
-                  ).map((s) => (
-                    <option key={s.sectionId} value={s.sectionId}>
-                      Section {s.sectionName} — {s.seatsUsed}/{s.capacity} used ({s.seatsRemaining} open)
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: "", label: "Auto-select open section" },
+                    ...(
+                      seatSummary?.classes.find(
+                        (c) => c.classId === basicInfo.preferredClassId,
+                      )?.sections || []
+                    ).map((s) => ({
+                      value: s.sectionId,
+                      label: `Section ${s.sectionName} — ${s.seatsUsed}/${s.capacity} used (${s.seatsRemaining} open)`,
+                    })),
+                  ]}
+                />
                 {loadingSeats && (
                   <p className="text-[11px] text-muted-foreground mt-1">
                     Loading live section seat counts...
@@ -934,23 +927,23 @@ export function AdmissionsWizard({
                     <label className="block text-xs font-medium text-muted-foreground mb-1">
                       Impairment / Support Category
                     </label>
-                    <select
+                    <AppleSelect
                       value={basicInfo.cwsnImpairmentCode}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setBasicInfo({
                           ...basicInfo,
-                          cwsnImpairmentCode: e.target.value,
+                          cwsnImpairmentCode: val,
                         })
                       }
-                      className="w-full rounded-xl border border-border bg-background text-foreground px-4 py-2.5 text-sm min-h-[44px]"
-                    >
-                      <option value="">Select Category (Optional)</option>
-                      {CWSN_IMPAIRMENT_CODES.map((code) => (
-                        <option key={code} value={code}>
-                          {code.replace(/_/g, " ")}
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="Select Category (Optional)"
+                      options={[
+                        { value: "", label: "Select Category (Optional)" },
+                        ...CWSN_IMPAIRMENT_CODES.map((code) => ({
+                          value: code,
+                          label: code.replace(/_/g, " "),
+                        })),
+                      ]}
+                    />
                   </div>
                 )}
               </div>
@@ -1287,6 +1280,30 @@ export function AdmissionsWizard({
                     <dt className="text-sm text-muted-foreground">Grade Applied</dt>
                     <dd className="font-medium text-foreground">{basicInfo.gradeAppliedFor.replace("_", " ")}</dd>
                   </div>
+                  <div>
+                    <dt className="text-sm text-muted-foreground">Preferred Class / Section</dt>
+                    <dd className="font-medium text-foreground">
+                      {seatSummary?.classes.find((c) => c.classId === basicInfo.preferredClassId)?.className || "Auto-assign"}
+                      {basicInfo.preferredSectionId
+                        ? ` · Sec ${
+                            seatSummary?.classes
+                              .find((c) => c.classId === basicInfo.preferredClassId)
+                              ?.sections.find((s) => s.sectionId === basicInfo.preferredSectionId)
+                              ?.sectionName || ""
+                          }`
+                        : ""}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-muted-foreground">Sub-Caste</dt>
+                    <dd className="font-medium text-foreground">{demographics.subCaste || "-"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-muted-foreground">Entrance / Interview Score</dt>
+                    <dd className="font-medium text-foreground font-mono">
+                      {basicInfo.entranceScore || "-"} / {basicInfo.interviewScore || "-"}
+                    </dd>
+                  </div>
                   <div className="col-span-2">
                     <dt className="text-sm text-muted-foreground">Previous School</dt>
                     <dd className="font-medium text-foreground">{basicInfo.previousSchool || "-"}</dd>
@@ -1330,71 +1347,45 @@ export function AdmissionsWizard({
             <div className="bg-muted/20 rounded-2xl p-6 border border-border/40">
               <h3 className="text-lg font-semibold mb-4 border-b border-border/40 pb-2 text-foreground">Document Previews</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                <div>
-                  <dt className="text-sm font-medium text-muted-foreground mb-2">Birth Certificate</dt>
-                  <dd>
-                    {documents.birthCertificate ? (
-                      <div className="p-3 border border-border/40 rounded-xl bg-card text-sm break-all flex items-center shadow-xs">
-                        <span className="text-xl mr-2">📄</span>
-                        <span className="font-medium text-foreground line-clamp-1">{documents.birthCertificate.name}</span>
-                      </div>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-full bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border border-yellow-500/25">
-                        Pending (Parent App)
-                      </span>
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-sm font-medium text-muted-foreground mb-2">Aadhaar (Masked)</dt>
-                  <dd>
-                    {documents.aadhaar ? (
-                      <div className="p-3 border border-border/40 rounded-xl bg-card text-sm break-all flex items-center shadow-xs">
-                        <span className="text-xl mr-2">📄</span>
-                        <span className="font-medium text-foreground line-clamp-1">{documents.aadhaar.name}</span>
-                      </div>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-full bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border border-yellow-500/25">
-                        Pending (Parent App)
-                      </span>
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-sm font-medium text-muted-foreground mb-2">Student Photo</dt>
-                  <dd>
-                    {documents.photo ? (
-                      <div className="p-2 border border-border/40 rounded-xl bg-card flex flex-col items-center shadow-xs">
-                        {documents.photo.type.startsWith("image/") ? (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img src={URL.createObjectURL(documents.photo)} alt="Student Photo" className="h-24 w-24 object-cover rounded-xl mb-1 shadow-sm border border-border/40" />
-                        ) : (
-                          <div className="h-24 flex items-center justify-center text-4xl mb-1">📄</div>
-                        )}
-                        <span className="text-xs text-center break-all w-full font-medium text-foreground line-clamp-1" title={documents.photo.name}>{documents.photo.name}</span>
-                      </div>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-full bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border border-yellow-500/25">
-                        Pending (Parent App)
-                      </span>
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-sm font-medium text-muted-foreground mb-2">Transfer Cert. (TC)</dt>
-                  <dd>
-                    {documents.transferCertificate ? (
-                      <div className="p-3 border border-border/40 rounded-xl bg-card text-sm break-all flex items-center shadow-xs">
-                        <span className="text-xl mr-2">📄</span>
-                        <span className="font-medium text-foreground line-clamp-1">{documents.transferCertificate.name}</span>
-                      </div>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-full bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border border-yellow-500/25">
-                        Pending (Parent App)
-                      </span>
-                    )}
-                  </dd>
-                </div>
+                {(
+                  [
+                    { label: "Birth Certificate", file: documents.birthCertificate },
+                    { label: "Aadhaar (Masked)", file: documents.aadhaar },
+                    { label: "Student Photo", file: documents.photo },
+                    { label: "Transfer Cert. (TC)", file: documents.transferCertificate },
+                    { label: "APAAR Consent Form", file: documents.apaarConsentForm },
+                  ] as const
+                ).map(({ label, file }) => (
+                  <div key={label}>
+                    <dt className="text-sm font-medium text-muted-foreground mb-2">{label}</dt>
+                    <dd>
+                      {file ? (
+                        <div className="p-2 border border-border/40 rounded-xl bg-card flex flex-col items-center shadow-xs">
+                          {file.type.startsWith("image/") ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={URL.createObjectURL(file)}
+                              alt={label}
+                              className="h-24 w-full object-cover rounded-lg mb-1.5 shadow-sm border border-border/40"
+                            />
+                          ) : (
+                            <div className="h-24 flex items-center justify-center text-4xl mb-1.5">📄</div>
+                          )}
+                          <span
+                            className="text-xs text-center break-all w-full font-medium text-foreground line-clamp-1"
+                            title={file.name}
+                          >
+                            {file.name}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-full bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border border-yellow-500/25">
+                          Pending (Parent App)
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                ))}
               </div>
               <div className="mt-4 pt-3 border-t border-border/40 flex flex-wrap gap-3 text-xs text-muted-foreground">
                 <span>

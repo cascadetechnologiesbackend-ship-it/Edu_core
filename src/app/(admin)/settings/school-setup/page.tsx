@@ -246,7 +246,7 @@ export default function SchoolSetupPage() {
       key: "academic-calendar",
       title: "Academic Calendar & Terms",
       description: "Active academic session, term boundaries, and calendar schedule.",
-      href: "/settings/calendar",
+      href: "/academics/setup/calendar",
       status: hasActiveYear ? "COMPLETE" : "NOT_STARTED",
       metric: hasActiveYear ? "Active Session Set" : "Session Missing",
     },
@@ -255,7 +255,7 @@ export default function SchoolSetupPage() {
       key: "classes-sections",
       title: "Classes & Sections",
       description: "Grade hierarchy, class names, and active sections.",
-      href: "/settings/classes",
+      href: "/academics",
       status: classesCount > 0 ? (sectionsCount > 0 ? "COMPLETE" : "PARTIAL") : "NOT_STARTED",
       metric: `${classesCount} Classes • ${sectionsCount} Sections`,
     },
@@ -264,7 +264,7 @@ export default function SchoolSetupPage() {
       key: "curriculum-subjects",
       title: "Curriculum & Subjects",
       description: "Class-wise theory, practical, language, and co-scholastic subjects.",
-      href: "/settings/subjects",
+      href: "/academics/subjects",
       status: subjectsCount > 0 ? "COMPLETE" : "NOT_STARTED",
       metric: `${subjectsCount} Subjects Configured`,
     },
@@ -273,7 +273,7 @@ export default function SchoolSetupPage() {
       key: "timetable-bell-schedule",
       title: "Timetable & Bell Schedule",
       description: "Bell period timings, master schedule matrix, and section timetable coverage.",
-      href: "/academics/timetable",
+      href: "/academics/timetable/generator",
       status:
         isBellScheduleComplete && isTimetableComplete
           ? ("COMPLETE" as const)
@@ -314,8 +314,8 @@ export default function SchoolSetupPage() {
       nextBestAction:
         unpricedFeeHeadsCount > 0
           ? {
-              label: "Configure Pricing at /finance/fees",
-              href: "/finance/fees",
+              label: "Configure Pricing at /school/fee-structures",
+              href: "/school/fee-structures",
             }
           : undefined,
     },
@@ -324,7 +324,7 @@ export default function SchoolSetupPage() {
       key: "hr-payroll",
       title: "HR Salary Grades",
       description: "Salary templates, standard allowances, and deductions.",
-      href: "/settings/hr/salary-grades",
+      href: "/hr",
       status: salaryTemplatesCount > 0 ? "COMPLETE" : "NOT_STARTED",
       metric: `${salaryTemplatesCount} Templates Defined`,
     },
@@ -333,7 +333,7 @@ export default function SchoolSetupPage() {
       key: "calendar-holidays",
       title: "Holidays & Closures",
       description: "National, gazetted, and school-specific holiday schedule.",
-      href: "/settings/calendar",
+      href: "/academics/setup/calendar",
       status: holidaysCount > 0 ? "COMPLETE" : "NOT_STARTED",
       metric: `${holidaysCount} Holidays Scheduled`,
     },
@@ -728,10 +728,10 @@ export default function SchoolSetupPage() {
               </div>
               <div className="flex items-center shrink-0">
                 <Link
-                  href="/finance/fees"
+                  href="/school/fee-structures"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[38px] rounded-xl bg-amber-600 hover:bg-amber-500 active:scale-95 text-white font-semibold text-xs shadow-sm transition"
                 >
-                  <span>Set Pricing at /finance/fees</span>
+                  <span>Set Pricing at /school/fee-structures</span>
                   <ArrowUpRight className="w-4 h-4" />
                 </Link>
               </div>
@@ -801,10 +801,10 @@ export default function SchoolSetupPage() {
                   {/* Contextual Next-Best-Action on Card (Fee Structures) */}
                   {cat.key === "fee-structures" && unpricedFeeHeadsCount > 0 && (
                     <Link
-                      href="/finance/fees"
+                      href="/school/fee-structures"
                       className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 min-h-[38px] transition"
                     >
-                      <span>Configure Pricing at /finance/fees</span>
+                      <span>Configure Pricing at /school/fee-structures</span>
                       <ArrowUpRight className="w-4 h-4" />
                     </Link>
                   )}
