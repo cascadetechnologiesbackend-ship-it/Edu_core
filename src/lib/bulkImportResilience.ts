@@ -11,6 +11,7 @@
  */
 
 import { db, type Db } from "@/db";
+import { generateEmployeeCode, normalizeEmployeeCode } from "./sequenceGenerator";
 import {
   classes,
   sections,
@@ -968,10 +969,10 @@ export async function validateStaffImportRows(
       const errors: string[] = [];
       const fixes: string[] = [];
 
-      // 1. Employee Code
-      if (!extracted.employeeCode) {
-        errors.push("Missing employee code.");
-        fixes.push("Provide unique employee code (e.g. EMP-101) in 'Employee Code' column.");
+      // 1. Employee Code (optional: blank values auto-generate atomically on commit)
+      if (extracted.employeeCode && extracted.employeeCode.trim().length < 2) {
+        errors.push(`Employee code '${extracted.employeeCode}' is too short.`);
+        fixes.push("Provide at least 2 characters or leave blank to auto-generate.");
       }
 
       // 2. Name
@@ -1300,13 +1301,17 @@ export async function executeStaffImportBatch(
           }
         }
 
+        const resolvedEmpCode = norm.employeeCode?.trim()
+          ? normalizeEmployeeCode(norm.employeeCode)
+          : await generateEmployeeCode(schoolId, norm.role || "STAFF", {}, tx);
+
         // 6. Staff Profile Record
         const [newStaff] = await tx
           .insert(staff)
           .values({
             schoolId,
             userId: user.id,
-            employeeCode: norm.employeeCode,
+            employeeCode: resolvedEmpCode,
             departmentId: targetDeptId,
             designationId: targetDesigId,
             contractType: "PERMANENT",
@@ -1339,7 +1344,8 @@ export async function executeStaffImportBatch(
           ipAddress: context.ipAddress || "0.0.0.0",
           userAgent: context.userAgent || "SchoolMitra Importer",
           metadata: {
-            employeeCode: norm.employeeCode,
+            employeeCode: resolvedEmpCode,
+            generationMode: norm.employeeCode?.trim() ? "MANUAL" : "AUTO",
             departmentId: targetDeptId,
             designationId: targetDesigId,
             role: norm.role,

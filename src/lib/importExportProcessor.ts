@@ -6,6 +6,7 @@ import { withTenant } from "./tenant";
 import { uploadBufferToS3, downloadBufferFromS3 } from "./storage";
 import { decryptData, encryptData, computeSearchHash } from "./encryption";
 import { generateRoleTempPassword } from "./tempPassword";
+import { generateEmployeeCode, normalizeEmployeeCode } from "./sequenceGenerator";
 import { SchoolDocumentHeader, type SchoolInfo } from "./pdf/components/SchoolDocumentHeader";
 import { SchoolDocumentFooter } from "./pdf/components/SchoolDocumentFooter";
 import { SchoolPDFTable, type PDFTableColumn } from "./pdf/components/SchoolPDFTable";
@@ -1714,7 +1715,6 @@ async function handleImport(payload: ImportExportJobPayload): Promise<{
                 ? "TEACHER"
                 : (pickField(row, "role", "System Role").toUpperCase() || "STAFF");
 
-              if (!employeeCode) throw new Error("employeeCode is required");
               if (!firstName) throw new Error("firstName is required");
               if (!email) throw new Error("email is required");
               if (!PERMITTED_STAFF_ROLES.has(roleRaw)) {
@@ -1723,9 +1723,11 @@ async function handleImport(payload: ImportExportJobPayload): Promise<{
                 );
               }
 
-              const dedupKey = employeeCode.toLowerCase();
-              if (seenKeys.has(dedupKey)) throw new Error(`Duplicate employeeCode '${employeeCode}' in batch`);
-              seenKeys.add(dedupKey);
+              if (employeeCode) {
+                const dedupKey = employeeCode.toLowerCase();
+                if (seenKeys.has(dedupKey)) throw new Error(`Duplicate employeeCode '${employeeCode}' in batch`);
+                seenKeys.add(dedupKey);
+              }
 
               let dept = await sp.query.departments.findFirst({
                 where: and(eq(departments.schoolId, schoolId), eq(departments.name, deptName)),
@@ -1848,10 +1850,14 @@ async function handleImport(payload: ImportExportJobPayload): Promise<{
                   }
                 }
 
+                const resolvedEmpCode = employeeCode?.trim()
+                  ? normalizeEmployeeCode(employeeCode)
+                  : await generateEmployeeCode(schoolId, roleRaw, {}, sp);
+
                 await sp.insert(staff).values({
                   schoolId,
                   userId: user!.id,
-                  employeeCode,
+                  employeeCode: resolvedEmpCode,
                   departmentId: dept!.id,
                   designationId: desig!.id,
                   contractType: "PERMANENT",
