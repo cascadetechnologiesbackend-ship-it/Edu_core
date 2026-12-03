@@ -57,6 +57,15 @@ export const auditActionEnum = pgEnum("audit_action", [
 
 // ─── schools ─────────────────────────────────────────────────────────────────
 
+export interface EmployeeCodeConfig {
+  formatTemplate: "PREFIX_YEAR_SEQ" | "PREFIX_SEQ" | "SCHOOL_PREFIX_SEQ";
+  schoolCodePrefix: string;
+  sequencePadding: number;
+  yearlyReset: boolean;
+  rolePrefixes: Record<string, string>;
+  allowManualOverride: boolean;
+}
+
 export const schools = pgTable(
   "schools",
   {
@@ -71,6 +80,7 @@ export const schools = pgTable(
     phone: text("phone").notNull(),
     email: text("email").notNull(),
     principalName: text("principal_name").notNull(),
+    principalUserId: uuid("principal_user_id"),
     logoS3Key: text("logo_s3_key"),
     establishedYear: integer("established_year").notNull(),
     website: text("website"),
@@ -80,6 +90,7 @@ export const schools = pgTable(
     themeColors: jsonb("theme_colors").default({ light: "#4f46e5", dark: "#6366f1" }),
     isActive: boolean("is_active").notNull().default(true),
     featureFlags: jsonb("feature_flags").default({}).notNull(),
+    employeeCodeConfig: jsonb("employee_code_config").$type<EmployeeCodeConfig>(),
     // Subscription
     subscriptionTier: text("subscription_tier").default("STANDARD").notNull(),
     subscriptionExpiresAt: timestamp("subscription_expires_at", {
@@ -235,6 +246,7 @@ export const users = pgTable(
     mustChangePassword: boolean("must_change_password").notNull().default(false),
     // Password policy
     passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
+    sessionVersion: integer("session_version").notNull().default(1),
     failedLoginAttempts: integer("failed_login_attempts").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
@@ -289,6 +301,47 @@ export const userRoles = pgTable(
     unique: unique("user_roles_unique").on(t.userId, t.roleId, t.schoolId),
     userIdx: index("user_roles_user_idx").on(t.userId),
     schoolIdx: index("user_roles_school_idx").on(t.schoolId),
+  }),
+);
+
+// ─── school_stewardships (Delegated Governance Seats & Succession) ────────────
+
+export const schoolStewardships = pgTable(
+  "school_stewardships",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "restrict" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    seatRole: roleNameEnum("seat_role").notNull(), // PRINCIPAL | HR_MANAGER | etc.
+    isActing: boolean("is_acting").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
+    appointedById: uuid("appointed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    handoverFromUserId: uuid("handover_from_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reason: text("reason"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedById: uuid("revoked_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    revocationReason: text("revocation_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    schoolIdx: index("school_stewardships_school_idx").on(t.schoolId),
+    userIdx: index("school_stewardships_user_idx").on(t.userId),
   }),
 );
 
