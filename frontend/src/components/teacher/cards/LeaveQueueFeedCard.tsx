@@ -51,14 +51,14 @@ export function LeaveQueueFeedCard({
             <div
               key={req.id}
               onClick={() => router.push("/teacher/attendance?tab=leaves")}
-              className="min-h-[38px] p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between cursor-pointer hover:border-slate-700 transition text-xs"
+              className="min-h-[38px] p-2.5 rounded-xl bg-muted/40 border border-border flex items-center justify-between cursor-pointer hover:border-border transition text-xs"
             >
               <div>
-                <span className="font-semibold text-white">{req.studentName}</span>
-                <span className="text-slate-400 ml-1.5">
+                <span className="font-semibold text-foreground">{req.studentName}</span>
+                <span className="text-muted-foreground ml-1.5">
                   ({req.className}-{req.sectionName}) · {req.leaveType}
                 </span>
-                <p className="text-[11px] text-slate-400 italic truncate max-w-xs mt-0.5">
+                <p className="text-[11px] text-muted-foreground italic truncate max-w-xs mt-0.5">
                   &ldquo;{req.reason}&rdquo;
                 </p>
               </div>

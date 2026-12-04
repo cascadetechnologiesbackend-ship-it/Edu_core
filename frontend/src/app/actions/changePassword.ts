@@ -82,9 +82,10 @@ export async function forceChangePassword(newPassword: string, confirmPassword: 
 
     return {
       success: true,
+      email: ctx.email,
       message: requiresTotpPrompt
         ? "Password updated! Next, protect your leadership seat with an Authenticator app."
-        : "Password changed successfully! Redirecting to your dashboard...",
+        : "Password changed successfully! Redirecting to your workspace...",
       redirectUrl: roleConfig.defaultDashboard,
       requiresTotpPrompt,
     };

@@ -178,7 +178,7 @@ export function TeacherFeedContainer({
       {isNight && (
         <div
           data-testid="night-staleness-note"
-          className="rounded-2xl border border-slate-700/60 bg-slate-800/40 p-3.5 text-xs text-slate-300 flex items-center justify-between backdrop-blur-sm shadow-sm"
+          className="rounded-2xl border border-border bg-muted p-3.5 text-xs text-foreground/80 flex items-center justify-between backdrop-blur-sm shadow-sm"
         >
           <div className="flex items-center gap-2.5">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -188,7 +188,7 @@ export function TeacherFeedContainer({
                 : "Quiet hours active (21:30 - 06:30) • Feed paused until morning"}
             </span>
           </div>
-          <span className="text-[10px] text-slate-400 font-medium shrink-0 ml-2">
+          <span className="text-[10px] text-muted-foreground font-medium shrink-0 ml-2">
             {locale === "hi" ? "स्थिर फ़ीड" : "Updates paused"}
           </span>
         </div>

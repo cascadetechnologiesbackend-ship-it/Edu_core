@@ -86,12 +86,12 @@ export function TeacherFeedCard({
       className={cn(
         "rounded-2xl p-4 sm:p-5 transition-all relative overflow-hidden backdrop-blur-sm border shadow-md",
         isRose
-          ? "bg-rose-950/20 border-rose-500/40 text-slate-100 shadow-rose-950/20"
+          ? "bg-rose-950/20 border-rose-500/40 text-foreground shadow-rose-950/20"
           : isAmber
-          ? "bg-amber-950/20 border-amber-500/40 text-slate-100 shadow-amber-950/20"
+          ? "bg-amber-950/20 border-amber-500/40 text-foreground shadow-amber-950/20"
           : isT1
-          ? "bg-slate-900/90 border-amber-500/30 text-slate-100"
-          : "bg-slate-900/80 border-slate-800 text-slate-200",
+          ? "glass-surface border-amber-500/30 text-foreground"
+          : "glass-surface border-border text-foreground/90",
         className
       )}
     >
@@ -129,10 +129,10 @@ export function TeacherFeedCard({
               )}
             </div>
 
-            <h2 className="text-base font-bold text-white tracking-tight leading-snug">
+            <h2 className="text-base font-bold text-foreground tracking-tight leading-snug">
               {title}
             </h2>
-            <p className="text-xs text-slate-300 mt-1 leading-relaxed">{summary}</p>
+            <p className="text-xs text-foreground/80 mt-1 leading-relaxed">{summary}</p>
           </div>
         </div>
       </div>
@@ -142,14 +142,14 @@ export function TeacherFeedCard({
 
       {/* Optional Micro-progress bar */}
       {microProgress && (
-        <div className="mt-4 pt-3 border-t border-slate-800/80">
-          <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+        <div className="mt-4 pt-3 border-t border-border">
+          <div className="flex items-center justify-between text-xs text-muted-foreground mb-1.5">
             <span>{microProgress.label || "Progress"}</span>
-            <span className="font-semibold text-slate-200">
+            <span className="font-semibold text-foreground/90">
               {microProgress.current} / {microProgress.total}
             </span>
           </div>
-          <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
             <div
               className="h-full bg-emerald-500 rounded-full transition-all duration-500"
               style={{
@@ -165,11 +165,11 @@ export function TeacherFeedCard({
 
       {/* Actions Strip */}
       {(primaryAction || secondaryAction) && (
-        <div className="mt-4 pt-3.5 border-t border-slate-800/80 flex items-center justify-end gap-2.5">
+        <div className="mt-4 pt-3.5 border-t border-border flex items-center justify-end gap-2.5">
           {secondaryAction && (
             <button
               onClick={secondaryAction.onClick}
-              className="min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 transition flex items-center justify-center"
+              className="min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold text-foreground/80 hover:text-foreground bg-muted hover:bg-slate-700 transition flex items-center justify-center"
             >
               {secondaryAction.label}
             </button>
@@ -181,10 +181,10 @@ export function TeacherFeedCard({
               className={cn(
                 "min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-md active:scale-95",
                 isRose
-                  ? "bg-rose-600 hover:bg-rose-500 text-white shadow-rose-900/30"
+                  ? "bg-rose-600 hover:bg-rose-500 text-foreground shadow-rose-900/30"
                   : isAmber
-                  ? "bg-amber-600 hover:bg-amber-500 text-white shadow-amber-900/30"
-                  : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-900/30"
+                  ? "bg-amber-600 hover:bg-amber-500 text-foreground shadow-amber-900/30"
+                  : "bg-semantic-interactive hover:bg-emerald-500 text-foreground shadow-emerald-900/30"
               )}
             >
               <span>{primaryAction.label}</span>

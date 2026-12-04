@@ -1,7 +1,11 @@
 "use client";
 
 import { useState, useEffect, useTransition, useMemo } from "react";
-import { getSectionTimetable, getTeacherLeaveStatusForDate } from "./actions/timetable.actions";
+import {
+  getSectionTimetable,
+  getTeacherLeaveStatusForDate,
+  getBellScheduleWithMeta,
+} from "./actions/timetable.actions";
 import { Calendar, RefreshCw, Loader2, AlertTriangle } from "lucide-react";
 import { QuickTimetable, TimetableRecord, type RoomOption } from "@/components/academics/QuickTimetable";
 
@@ -41,6 +45,9 @@ export default function TimetableTab({
 }) {
   const [selectedSection, setSelectedSection] = useState("");
   const [timetable, setTimetable] = useState<TimetableRecord[]>([]);
+  const [bellPeriods, setBellPeriods] = useState<any[]>([]);
+  const [saturdayBellPeriods, setSaturdayBellPeriods] = useState<any[]>([]);
+  const [bellScheduleSource, setBellScheduleSource] = useState<"CLASS_CUSTOM" | "SCHOOL_DEFAULT">("SCHOOL_DEFAULT");
   const [loading, setLoading] = useState(false);
   const [leaveMap, setLeaveMap] = useState<Record<string, { isOnLeave: boolean; leaveEndDate?: string }>>({});
 
@@ -100,6 +107,20 @@ export default function TimetableTab({
       c.sections.some((s) => s.id === selectedSection),
     );
   }, [classrooms, selectedSection]);
+
+  useEffect(() => {
+    if (!currentClass?.id) return;
+    Promise.all([
+      getBellScheduleWithMeta({ classId: currentClass.id, dayPattern: "WEEKDAY" }),
+      getBellScheduleWithMeta({ classId: currentClass.id, dayPattern: "SATURDAY" }),
+    ])
+      .then(([wk, sat]) => {
+        setBellPeriods(Array.isArray(wk?.periods) ? wk.periods : []);
+        setSaturdayBellPeriods(Array.isArray(sat?.periods) ? sat.periods : []);
+        setBellScheduleSource(wk?.source || "SCHOOL_DEFAULT");
+      })
+      .catch(() => {});
+  }, [currentClass?.id]);
 
   const allSectionsInClass = useMemo(() => {
     return currentClass?.sections || [];
@@ -174,13 +195,16 @@ export default function TimetableTab({
           classSubjects={classSubjectsFormatted}
           teachers={teachersWithLeave}
           rooms={rooms}
+          bellPeriods={bellPeriods}
+          saturdayBellPeriods={saturdayBellPeriods}
+          bellScheduleSource={bellScheduleSource}
           timetable={timetable}
           isAdmin={isAdmin}
           onSectionChange={(newSecId) => setSelectedSection(newSecId)}
           onTimetableChanged={() => fetchTimetable(selectedSection)}
         />
       ) : (
-        <div className="py-12 text-center text-xs text-gray-500 bg-card border border-gray-200 dark:border-border/40 rounded-2xl">
+        <div className="py-12 text-center text-xs text-muted-foreground bg-card border border-border/50 rounded-2xl">
           No classroom or section available.
         </div>
       )}

@@ -93,10 +93,10 @@ export default function BottomNav({ items }: { items: NavItem[] }) {
   return (
     <nav
       aria-label="Bottom Navigation"
-      className={`fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--glass-border)] shadow-level-3 pb-safe ${
+      className={`fixed bottom-2 left-3 right-3 z-40 rounded-2xl pb-safe ${
         isLowTier
-          ? "bg-slate-900/98 dark:bg-slate-950/98"
-          : "bg-slate-900/85 dark:bg-slate-950/85 supports-[backdrop-filter]:bg-[var(--glass-bg)] backdrop-blur-xl"
+          ? "bg-background/95 dark:bg-card/95 border border-border shadow-level-3"
+          : "glass-dock"
       }`}
     >
       <div className="max-w-3xl mx-auto grid grid-flow-col auto-cols-fr items-center h-14 px-2">
@@ -124,14 +124,14 @@ export default function BottomNav({ items }: { items: NavItem[] }) {
               onFocus={intentHandlers.onFocus}
               onBlur={intentHandlers.onBlur}
               onTouchStart={intentHandlers.onTouchStart}
-              className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all relative min-h-[44px] select-none ${
+              className={`app-press flex flex-col items-center justify-center py-1 px-1 rounded-xl relative min-h-[44px] select-none ${
                 isActive
-                  ? "text-blue-400 dark:text-blue-400 font-semibold"
-                  : "text-slate-400 dark:text-slate-400 hover:text-white dark:hover:text-white font-medium"
+                  ? "text-semantic-interactive font-semibold"
+                  : "text-muted-foreground hover:text-foreground font-medium"
               }`}
             >
               {isActive && (
-                <span className="absolute top-0 w-6 h-1 bg-blue-500 rounded-full animate-tab-pill" />
+                <span className="absolute top-0 w-6 h-1 bg-semantic-interactive rounded-full animate-tab-pill" />
               )}
               <Icon className="w-5 h-5 mb-0.5" />
               <span className="text-[10px] tracking-tight truncate max-w-[64px]">{item.label}</span>

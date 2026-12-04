@@ -45,7 +45,7 @@ export function InsightFeedCard({
       {/* 1. Sparkline Visualization for Attendance Trend */}
       {model === "section_attendance_trend" && sparklineData.length > 0 && (
         <div className="pt-2 space-y-2" data-testid="insight-attendance-sparkline">
-          <div className="flex items-center justify-between text-[11px] text-slate-400">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
             <span className="flex items-center gap-1 font-medium">
               <TrendingDown className="w-3 h-3 text-amber-400" />
               {isHi ? "30-दिवसीय दैनिक उपस्थिति दर" : "30-day Daily Attendance Rate"}
@@ -56,7 +56,7 @@ export function InsightFeedCard({
           </div>
 
           {/* Sparkline Bar Chart */}
-          <div className="flex items-end gap-1 h-10 p-1.5 bg-slate-950/70 border border-slate-800 rounded-xl">
+          <div className="flex items-end gap-1 h-10 p-1.5 bg-muted/40 border border-border rounded-xl">
             {sparklineData.map((rate, idx) => {
               const heightPct = Math.max(10, Math.min(100, rate));
               const isLow = rate < 85;
@@ -79,7 +79,7 @@ export function InsightFeedCard({
       {/* 2. Neglected Homework Student List */}
       {model === "homework_neglect_list" && students.length > 0 && (
         <div className="pt-2 space-y-1.5" data-testid="insight-homework-neglect-list">
-          <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+          <div className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
             <BookOpen className="w-3 h-3 text-amber-400" />
             <span>{isHi ? "गृहकार्य में पिछड़ रहे विद्यार्थी:" : "Students needing homework support:"}</span>
           </div>
@@ -96,7 +96,7 @@ export function InsightFeedCard({
               </span>
             ))}
             {students.length > 5 && (
-              <span className="text-[11px] text-slate-400 self-center font-bold">
+              <span className="text-[11px] text-muted-foreground self-center font-bold">
                 +{students.length - 5} {isHi ? "और" : "more"}
               </span>
             )}
@@ -107,9 +107,9 @@ export function InsightFeedCard({
       {/* 3. Pre-publish Marks Outliers Check */}
       {model === "pre_publish_distribution" && (
         <div className="pt-2 flex items-center justify-between text-xs" data-testid="insight-marks-outliers">
-          <span className="text-slate-400 font-medium">
+          <span className="text-muted-foreground font-medium">
             {isHi ? "कक्षा औसत:" : "Class Average:"}{" "}
-            <strong className="text-white">{payload.mean} / {payload.maxMarks}</strong>
+            <strong className="text-foreground">{payload.mean} / {payload.maxMarks}</strong>
           </span>
           {payload.outliersCount && (
             <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/30 text-amber-300 font-bold text-[11px]">

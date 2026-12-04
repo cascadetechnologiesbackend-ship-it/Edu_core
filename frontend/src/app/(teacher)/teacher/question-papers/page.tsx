@@ -235,7 +235,7 @@ export default function TeacherQuestionPapersPage() {
           <button
             type="submit"
             disabled={isPending}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="rounded-lg bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
           >
             Save Blueprint
           </button>
@@ -317,7 +317,7 @@ export default function TeacherQuestionPapersPage() {
           <button
             type="submit"
             disabled={isPending}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="rounded-lg bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
           >
             Assemble Paper
           </button>
@@ -359,7 +359,7 @@ export default function TeacherQuestionPapersPage() {
                     <button
                       type="button"
                       onClick={() => handleSubmitModeration(p.id)}
-                      className="rounded bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700"
+                      className="rounded bg-semantic-interactive text-semantic-interactive-foreground px-3 py-1 text-xs font-medium text-foreground hover:bg-indigo-700"
                     >
                       Submit for Moderation
                     </button>

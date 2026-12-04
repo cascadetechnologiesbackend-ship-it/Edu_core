@@ -1,4 +1,5 @@
 import { withTenant } from "@/db";
+import type { BellPeriodType } from "./examBoardBlueprints";
 import {
   bellSchedule,
   classes,
@@ -31,7 +32,7 @@ import type {
 import { DEFAULT_TIMETABLE_CONSTRAINTS } from "@schoolmitra/validators";
 
 export const MAX_SOLVER_STEPS = 25_000;
-const NON_INSTRUCTIONAL_TYPES = new Set(["BREAK", "LUNCH", "ASSEMBLY"]);
+const NON_INSTRUCTIONAL_TYPES = new Set(["BREAK", "LUNCH", "ASSEMBLY", "SNACK_BREAK"]);
 
 export interface SolverBellPeriod {
   periodNumber: number;
@@ -81,7 +82,7 @@ export interface DraftSlot {
   periodNumber: number;
   startTime: string;
   endTime: string;
-  periodType: "REGULAR" | "LAB";
+  periodType: BellPeriodType;
   subjectId: string;
   subjectName: string;
   subjectCode: string;
@@ -312,10 +313,20 @@ export function solveTimetable(input: SolverInput): SolverOutput {
     );
   });
 
+  function hhmmToMin(t: string): number {
+    const [h = 0, m = 0] = String(t).slice(0, 5).split(":").map(Number);
+    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+  }
+  function hhmmOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
+    return hhmmToMin(aStart) < hhmmToMin(bEnd) && hhmmToMin(bStart) < hhmmToMin(aEnd);
+  }
+
   // State tracking
   // Key: `${day}:${periodNumber}`
   const teacherBusy = new Set<string>(); // `${teacherId}:${day}:${period}`
   const roomBusy = new Set<string>(); // `${roomId}:${day}:${period}`
+  const teacherIntervals = new Map<string, Array<{ startTime: string; endTime: string }>>(); // `${teacherId}:${day}`
+  const roomIntervals = new Map<string, Array<{ startTime: string; endTime: string }>>(); // `${roomId}:${day}`
   // Section slot -> Set of electiveBlockGroups (null serialized as "__CORE__")
   const sectionSlotGroups = new Map<string, Set<string>>();
   const sectionSlotSubjects = new Map<string, Map<string, string>>(); // `${sectionId}:${day}:${period}` -> subjectId
@@ -350,6 +361,10 @@ export function solveTimetable(input: SolverInput): SolverOutput {
     if (!req.teacherId) return false;
     const tKey = `${req.teacherId}:${day}:${period.periodNumber}`;
     if (teacherBusy.has(tKey)) return false;
+    const tInt = teacherIntervals.get(`${req.teacherId}:${day}`);
+    if (tInt?.some((iv) => hhmmOverlap(iv.startTime, iv.endTime, period.startTime, period.endTime))) {
+      return false;
+    }
 
     const tDay = teacherDayCount.get(`${req.teacherId}:${day}`) ?? 0;
     if (tDay >= input.constraints.maxPeriodsPerTeacherDay) return false;
@@ -360,6 +375,10 @@ export function solveTimetable(input: SolverInput): SolverOutput {
     if (room) {
       const rKey = `${room.id}:${day}:${period.periodNumber}`;
       if (roomBusy.has(rKey)) return false;
+      const rInt = roomIntervals.get(`${room.id}:${day}`);
+      if (rInt?.some((iv) => hhmmOverlap(iv.startTime, iv.endTime, period.startTime, period.endTime))) {
+        return false;
+      }
     }
 
     const secKey = `${req.sectionId}:${day}:${period.periodNumber}`;
@@ -452,7 +471,17 @@ export function solveTimetable(input: SolverInput): SolverOutput {
     room: SolverRoom | null,
   ) {
     teacherBusy.add(`${req.teacherId}:${day}:${period.periodNumber}`);
-    if (room) roomBusy.add(`${room.id}:${day}:${period.periodNumber}`);
+    const tIntKey = `${req.teacherId}:${day}`;
+    const tIntArr = teacherIntervals.get(tIntKey) ?? [];
+    tIntArr.push({ startTime: period.startTime, endTime: period.endTime });
+    teacherIntervals.set(tIntKey, tIntArr);
+    if (room) {
+      roomBusy.add(`${room.id}:${day}:${period.periodNumber}`);
+      const rIntKey = `${room.id}:${day}`;
+      const rIntArr = roomIntervals.get(rIntKey) ?? [];
+      rIntArr.push({ startTime: period.startTime, endTime: period.endTime });
+      roomIntervals.set(rIntKey, rIntArr);
+    }
 
     const secKey = `${req.sectionId}:${day}:${period.periodNumber}`;
     const groups = sectionSlotGroups.get(secKey) ?? new Set<string>();
@@ -715,6 +744,8 @@ export async function generateTimetable(
             where: and(
               eq(bellSchedule.schoolId, schoolId),
               eq(bellSchedule.isActive, true),
+              isNull(bellSchedule.classId),
+              eq(bellSchedule.dayPattern, "WEEKDAY"),
             ),
             orderBy: [asc(bellSchedule.periodNumber)],
           }),
@@ -1013,7 +1044,7 @@ export async function publishTimetableRun(
       throw new Error("CONFLICT: Draft contains zero slots for target sections.");
     }
 
-    // If publishing a subset of sections, verify no teacher/room collision against remaining active sections
+    // If publishing a subset of sections, verify no teacher/room collision against remaining active sections (time-interval overlap)
     if (options?.sectionIds?.length) {
       const activeOthers = await tx.query.timetablePeriods.findMany({
         where: and(
@@ -1025,33 +1056,53 @@ export async function publishTimetableRun(
           sectionId: true,
           dayOfWeek: true,
           periodNumber: true,
+          startTime: true,
+          endTime: true,
           teacherId: true,
           roomId: true,
         },
       });
 
-      const otherTeacherBusy = new Set<string>();
-      const otherRoomBusy = new Set<string>();
-      for (const row of activeOthers) {
-        if (targetSectionIds.includes(row.sectionId)) continue;
-        if (row.teacherId) {
-          otherTeacherBusy.add(`${row.teacherId}:${row.dayOfWeek}:${row.periodNumber}`);
+      const toMin = (t: string) => {
+        const [h = 0, m = 0] = String(t).slice(0, 5).split(":").map(Number);
+        return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+      };
+      const slotOverlaps = (
+        a: { startTime?: string | null; endTime?: string | null; periodNumber: number },
+        b: { startTime?: string | null; endTime?: string | null; periodNumber: number },
+      ) => {
+        if (a.startTime && a.endTime && b.startTime && b.endTime) {
+          return toMin(a.startTime) < toMin(b.endTime) && toMin(b.startTime) < toMin(a.endTime);
         }
-        if (row.roomId) {
-          otherRoomBusy.add(`${row.roomId}:${row.dayOfWeek}:${row.periodNumber}`);
-        }
-      }
+        return a.periodNumber === b.periodNumber;
+      };
+
+      const remainingOthers = activeOthers.filter((row) => !targetSectionIds.includes(row.sectionId));
 
       for (const s of slotsToPublish) {
-        if (otherTeacherBusy.has(`${s.teacherId}:${s.dayOfWeek}:${s.periodNumber}`)) {
+        const tClash = remainingOthers.find(
+          (row) =>
+            row.dayOfWeek === s.dayOfWeek &&
+            row.teacherId === s.teacherId &&
+            slotOverlaps(row, s),
+        );
+        if (tClash) {
           throw new Error(
             `CONFLICT: Subset publish collides with teacher ${s.teacherName} on ${s.dayOfWeek} P${s.periodNumber}.`,
           );
         }
-        if (s.roomId && otherRoomBusy.has(`${s.roomId}:${s.dayOfWeek}:${s.periodNumber}`)) {
-          throw new Error(
-            `CONFLICT: Subset publish collides with room ${s.roomNumber || s.roomId} on ${s.dayOfWeek} P${s.periodNumber}.`,
+        if (s.roomId) {
+          const rClash = remainingOthers.find(
+            (row) =>
+              row.dayOfWeek === s.dayOfWeek &&
+              row.roomId === s.roomId &&
+              slotOverlaps(row, s),
           );
+          if (rClash) {
+            throw new Error(
+              `CONFLICT: Subset publish collides with room ${s.roomNumber || s.roomId} on ${s.dayOfWeek} P${s.periodNumber}.`,
+            );
+          }
         }
       }
     }

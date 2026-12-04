@@ -60,11 +60,11 @@ export function TeacherTodayStrip({
             </div>
 
             <div>
-              <div className="text-xs font-medium text-slate-400">
+              <div className="text-xs font-medium text-muted-foreground">
                 {weekday}, {dateFormatted}
               </div>
 
-              <div className="text-sm font-semibold tracking-tight text-white flex items-center gap-1.5 mt-0.5">
+              <div className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-1.5 mt-0.5">
                 <span className="text-indigo-200 font-bold">
                   {holidayTitle
                     ? `${holidayTitle} • ${locale === "hi" ? "अवकाश" : "School Closed"}`
@@ -72,7 +72,7 @@ export function TeacherTodayStrip({
                       ? "रविवार • विद्यालय बंद"
                       : "Sunday • Rest Day"}
                 </span>
-                <span className="text-xs text-slate-400 hidden sm:inline">
+                <span className="text-xs text-muted-foreground hidden sm:inline">
                   — {locale === "hi" ? "आज कोई शैक्षणिक सत्र नहीं है" : "No instructional sessions scheduled today"}
                 </span>
               </div>
@@ -107,11 +107,11 @@ export function TeacherTodayStrip({
             </div>
 
             <div>
-              <div className="text-xs font-medium text-slate-400">
+              <div className="text-xs font-medium text-muted-foreground">
                 {weekday}, {dateFormatted}
               </div>
 
-              <div className="text-sm font-semibold tracking-tight text-white flex items-center gap-1.5 mt-0.5">
+              <div className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-1.5 mt-0.5">
                 <span className="text-amber-300 font-bold">
                   {locale === "hi"
                     ? "समय सारिणी अप्रकाशित है — व्यवस्थापक से संपर्क करें"
@@ -142,7 +142,7 @@ export function TeacherTodayStrip({
         "rounded-2xl p-4 transition-all border",
         isCalm
           ? "bg-gradient-to-r from-emerald-950/40 via-slate-900 to-teal-950/40 border-emerald-500/40 text-emerald-300 shadow-lg shadow-emerald-950/30"
-          : "bg-slate-900/80 border-slate-800 text-slate-200 shadow-sm",
+          : "glass-surface border-border text-foreground/90 shadow-sm",
         className
       )}
     >
@@ -164,11 +164,11 @@ export function TeacherTodayStrip({
           </div>
 
           <div>
-            <div className="text-xs font-medium text-slate-400">
+            <div className="text-xs font-medium text-muted-foreground">
               {weekday}, {dateFormatted}
             </div>
 
-            <div className="text-sm font-semibold tracking-tight text-white flex items-center gap-1.5 mt-0.5">
+            <div className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-1.5 mt-0.5">
               {isCalm ? (
                 <>
                   <span className="text-emerald-300 font-bold">

@@ -102,7 +102,7 @@ const STATUS_CONFIG: Record<
     label: { en: "Holiday", hi: "छुट्टी" },
     short: "Hl",
     bg: "bg-slate-500/20",
-    text: "text-slate-400",
+    text: "text-muted-foreground",
     border: "border-slate-500/40",
     ring: "ring-slate-500/50",
   },
@@ -479,7 +479,7 @@ export function AttendanceWorkbench({
       {/* ─── 0b. Offline Mode Notice ───────────────────────────────────── */}
       {isOffline && (
         <div
-          className="flex items-center gap-2 p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-xs shadow-xs"
+          className="flex items-center gap-2 p-2 rounded-xl bg-card border border-border text-foreground/80 text-xs shadow-xs"
           data-testid="offline-mode-indicator"
         >
           <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -493,7 +493,7 @@ export function AttendanceWorkbench({
 
       {isUsingCached && !isOffline && (
         <div
-          className="flex items-center gap-2 p-1.5 px-2.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 text-[11px]"
+          className="flex items-center gap-2 p-1.5 px-2.5 rounded-lg bg-card border border-border text-muted-foreground text-[11px]"
           data-testid="cached-roster-notice"
         >
           <span>
@@ -503,14 +503,14 @@ export function AttendanceWorkbench({
       )}
 
       {/* ─── 1. Controls Header ─────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3.5 bg-slate-900/90 rounded-2xl border border-slate-800 shadow-sm shrink-0">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3.5 glass-surface rounded-2xl border border-border shadow-sm shrink-0">
         <div className="flex items-center gap-2.5 flex-1 min-w-0">
           {/* Section Dropdown */}
           <div className="relative flex-1 sm:max-w-xs">
             <select
               value={selectedSectionId}
               onChange={(e) => setSelectedSectionId(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-3 py-2 text-xs font-bold appearance-none pr-8 focus:outline-none focus:border-emerald-500 shadow-xs"
+              className="w-full bg-background border border-border text-foreground rounded-xl px-3 py-2 text-xs font-bold appearance-none pr-8 focus:outline-none focus:border-emerald-500 shadow-xs"
               data-testid="section-select"
             >
               {sectionsList.map((sec) => (
@@ -519,7 +519,7 @@ export function AttendanceWorkbench({
                 </option>
               ))}
             </select>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground absolute right-2.5 top-2.5 pointer-events-none" />
           </div>
 
           {/* Date Input */}
@@ -528,7 +528,7 @@ export function AttendanceWorkbench({
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="bg-slate-950 border border-slate-800 text-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-emerald-500 shadow-xs"
+              className="bg-background border border-border text-foreground/90 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-emerald-500 shadow-xs"
               data-testid="date-picker"
             />
           </div>
@@ -553,13 +553,13 @@ export function AttendanceWorkbench({
           className={cn(
             "p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between shadow-xs",
             filter === "ALL"
-              ? "bg-slate-800 border-slate-600 text-white ring-1 ring-slate-500/50"
-              : "bg-slate-900/60 border-slate-800/80 text-slate-300 hover:bg-slate-800/60"
+              ? "bg-muted border-slate-600 text-foreground ring-1 ring-slate-500/50"
+              : "glass-surface border-border text-foreground/80 hover:bg-muted"
           )}
           data-testid="counter-total"
         >
           <div className="flex items-center gap-1.5 text-xs">
-            <Users className="w-3.5 h-3.5 text-slate-400" />
+            <Users className="w-3.5 h-3.5 text-muted-foreground" />
             <span className="font-semibold">{isHi ? "कुल" : "Total"}</span>
           </div>
           <span className="text-sm font-black">{totalStudents}</span>
@@ -644,7 +644,7 @@ export function AttendanceWorkbench({
               "text-xs px-2.5 py-1 rounded-lg font-bold transition-all shrink-0",
               filter === "ALL"
                 ? "bg-white text-slate-900"
-                : "text-slate-400 hover:text-white bg-slate-900/80"
+                : "text-muted-foreground hover:text-foreground glass-surface"
             )}
           >
             {isHi ? "सभी" : "All"} ({totalStudents})
@@ -669,7 +669,7 @@ export function AttendanceWorkbench({
           placeholder={isHi ? "नाम या रोल नंबर खोजें..." : "Search name or roll..."}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="bg-slate-950 border border-slate-800 text-xs text-white rounded-xl px-3 py-1.5 w-36 sm:w-48 focus:outline-none focus:border-emerald-500 placeholder:text-slate-500 shadow-xs"
+          className="bg-background border border-border text-xs text-foreground rounded-xl px-3 py-1.5 w-36 sm:w-48 focus:outline-none focus:border-emerald-500 placeholder:text-slate-500 shadow-xs"
         />
       </div>
 
@@ -678,12 +678,12 @@ export function AttendanceWorkbench({
         {loading ? (
           <div className="flex flex-col items-center justify-center py-16 space-y-3">
             <Loader2 className="w-7 h-7 text-emerald-400 animate-spin" />
-            <p className="text-xs text-slate-400 font-medium">
+            <p className="text-xs text-muted-foreground font-medium">
               {isHi ? "रोस्टर लोड हो रहा है..." : "Loading student roster..."}
             </p>
           </div>
         ) : filteredStudents.length === 0 ? (
-          <div className="text-center py-12 text-slate-400 text-xs">
+          <div className="text-center py-12 text-muted-foreground text-xs">
             {isHi ? "कोई विद्यार्थी नहीं मिला।" : "No students found matching filter."}
           </div>
         ) : (
@@ -708,16 +708,16 @@ export function AttendanceWorkbench({
                 >
                   {/* Left: Avatar & Info */}
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-slate-800/90 border border-slate-700/80 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-lg bg-muted border border-border text-foreground font-bold text-xs flex items-center justify-center shrink-0">
                       {initials}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-white truncate">
+                        <span className="text-xs font-bold text-foreground truncate">
                           {student.firstName} {student.lastName}
                         </span>
                         {student.rollNumber && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 shrink-0">
+                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-muted text-foreground/80 shrink-0">
                             #{student.rollNumber}
                           </span>
                         )}
@@ -753,7 +753,7 @@ export function AttendanceWorkbench({
                               "w-7 h-7 rounded-lg text-xs font-black transition-all flex items-center justify-center",
                               isSelected
                                 ? `${stCfg.bg} ${stCfg.text} border ${stCfg.border} ring-1 ${stCfg.ring} shadow-xs scale-105`
-                                : "bg-slate-950/50 text-slate-500 hover:text-slate-300 border border-slate-800/60"
+                                : "bg-muted/40 text-slate-500 hover:text-foreground/80 border border-border"
                             )}
                             data-testid={`student-${student.studentId}-chip-${st}`}
                           >
@@ -771,9 +771,9 @@ export function AttendanceWorkbench({
       </div>
 
       {/* ─── 5. Sticky Footer / Save Bar ─────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-slate-800/80 shrink-0">
-        <div className="text-xs text-slate-400 font-medium">
-          {sectionTitle && <span className="text-white font-bold">{sectionTitle}</span>}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-border shrink-0">
+        <div className="text-xs text-muted-foreground font-medium">
+          {sectionTitle && <span className="text-foreground font-bold">{sectionTitle}</span>}
           <span className="mx-2">•</span>
           <span>
             {isHi
@@ -802,7 +802,7 @@ export function AttendanceWorkbench({
               type="button"
               onClick={onClose}
               disabled={isSaving}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 transition-colors"
+              className="px-4 py-2 rounded-xl text-xs font-bold text-foreground/80 hover:text-foreground bg-muted hover:bg-slate-700 transition-colors"
             >
               {isHi ? "रद्द करें" : "Cancel"}
             </button>
@@ -812,7 +812,7 @@ export function AttendanceWorkbench({
             type="button"
             onClick={handleSave}
             disabled={isSaving || loading || totalStudents === 0}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black text-white bg-emerald-600 hover:bg-emerald-500 active:scale-95 disabled:opacity-50 disabled:pointer-events-none transition-all shadow-md shadow-emerald-950/40"
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black text-foreground bg-semantic-interactive hover:bg-emerald-500 active:scale-95 disabled:opacity-50 disabled:pointer-events-none transition-all shadow-md shadow-emerald-950/40"
             data-testid="save-attendance-btn"
           >
             {isSaving ? (
@@ -846,7 +846,7 @@ export function AttendanceWorkbench({
             <div className="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30">
               <CheckCircle2 className="w-4 h-4" />
             </div>
-            <span className="font-bold text-white text-base">
+            <span className="font-bold text-foreground text-base">
               {isHi ? "दैनिक उपस्थिति रजिस्टर" : "Daily Attendance Workbench"}
             </span>
           </div>
@@ -864,7 +864,7 @@ export function AttendanceWorkbench({
 
   // Rendered embedded/inline
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/95 p-4 sm:p-5 shadow-lg">
+    <div className="rounded-2xl border border-border glass-surface p-4 sm:p-5 shadow-lg">
       {content}
     </div>
   );

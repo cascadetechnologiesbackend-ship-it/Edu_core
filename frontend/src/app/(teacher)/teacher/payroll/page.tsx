@@ -120,7 +120,7 @@ export default async function TeacherPayrollPage() {
       <div className="flex items-center justify-between">
         <Link
           href="/teacher/dashboard"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-slate-200 transition-colors p-1.5 -ml-1.5 rounded-lg active:scale-95"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground/90 transition-colors p-1.5 -ml-1.5 rounded-lg active:scale-95"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Hub</span>
@@ -132,18 +132,18 @@ export default async function TeacherPayrollPage() {
       </div>
 
       {/* Staff Identity Card */}
-      <div className="bg-slate-900/80 border border-slate-800/80 rounded-2xl p-4 shadow-lg backdrop-blur-sm">
+      <div className="glass-surface/80 rounded-2xl p-4 shadow-lg backdrop-blur-sm">
         <div className="flex items-start justify-between">
           <div className="space-y-1">
-            <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+            <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
               <span>{teacherName}</span>
               {staffMember?.employeeCode && (
-                <span className="text-xs font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                <span className="text-xs font-medium px-2 py-0.5 rounded bg-muted text-foreground/80 border border-border">
                   {staffMember.employeeCode}
                 </span>
               )}
             </h1>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted-foreground">
               {staffMember?.designation?.name || "Teaching Faculty"} •{" "}
               {staffMember?.department?.name || "Academic Department"}
             </p>
@@ -176,19 +176,19 @@ export default async function TeacherPayrollPage() {
               <span className="text-3xl sm:text-4xl font-black tracking-tight text-emerald-300">
                 ₹{breakdown.netMonthlyPay.toLocaleString("en-IN")}
               </span>
-              <span className="text-xs text-slate-400 font-medium">/ month (Net)</span>
+              <span className="text-xs text-muted-foreground font-medium">/ month (Net)</span>
             </div>
 
             {/* Quick Metrics Bar */}
-            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-800/80">
-              <div className="bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
-                <span className="text-[11px] text-slate-400 block mb-0.5">Gross Pay (CTC)</span>
-                <span className="text-base font-bold text-slate-100">
+            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-border">
+              <div className="glass-surface p-2.5 rounded-xl border border-border">
+                <span className="text-[11px] text-muted-foreground block mb-0.5">Gross Pay (CTC)</span>
+                <span className="text-base font-bold text-foreground">
                   ₹{breakdown.grossEarnings.toLocaleString("en-IN")}
                 </span>
               </div>
-              <div className="bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
-                <span className="text-[11px] text-slate-400 block mb-0.5">Total Deductions</span>
+              <div className="glass-surface p-2.5 rounded-xl border border-border">
+                <span className="text-[11px] text-muted-foreground block mb-0.5">Total Deductions</span>
                 <span className="text-base font-bold text-rose-400">
                   -₹{breakdown.deductionsTotal.toLocaleString("en-IN")}
                 </span>
@@ -197,13 +197,13 @@ export default async function TeacherPayrollPage() {
 
             {/* Proportional breakdown bar */}
             <div className="space-y-1.5 pt-1">
-              <div className="flex justify-between text-[11px] text-slate-400">
+              <div className="flex justify-between text-[11px] text-muted-foreground">
                 <span>Net Pay vs Statutory Deductions</span>
                 <span>
                   ₹{breakdown.netMonthlyPay.toLocaleString("en-IN")} / ₹{breakdown.grossEarnings.toLocaleString("en-IN")}
                 </span>
               </div>
-              <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden flex">
+              <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden flex">
                 <div
                   className="bg-emerald-500 transition-all duration-500"
                   style={{
@@ -223,12 +223,12 @@ export default async function TeacherPayrollPage() {
           </div>
         </div>
       ) : (
-        <div className="bg-slate-900/60 border border-amber-500/20 rounded-2xl p-6 text-center space-y-3">
+        <div className="glass-surface border border-amber-500/20 rounded-2xl p-6 text-center space-y-3">
           <AlertCircle className="w-8 h-8 text-amber-400 mx-auto" />
-          <h2 className="text-base font-semibold text-slate-200">
+          <h2 className="text-base font-semibold text-foreground/90">
             Salary Structure Pending Assignment
           </h2>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">
+          <p className="text-xs text-muted-foreground max-w-sm mx-auto">
             Your compensation components have not yet been assigned by the school HR office. Please contact administration if this requires immediate attention.
           </p>
         </div>
@@ -238,8 +238,8 @@ export default async function TeacherPayrollPage() {
       {breakdown && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Earnings (Allowances) */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+          <div className="glass-surface rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-border">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
                 <TrendingUp className="w-3.5 h-3.5" />
                 Earnings & Allowances
@@ -250,43 +250,43 @@ export default async function TeacherPayrollPage() {
             </div>
 
             <div className="space-y-2.5 text-xs">
-              <div className="flex justify-between items-center py-1 border-b border-slate-800/40">
-                <span className="text-slate-300 font-medium">Basic Salary</span>
-                <span className="font-semibold text-slate-100">
+              <div className="flex justify-between items-center py-1 border-b border-border">
+                <span className="text-foreground/80 font-medium">Basic Salary</span>
+                <span className="font-semibold text-foreground">
                   ₹{breakdown.basicSalary.toLocaleString("en-IN")}
                 </span>
               </div>
-              <div className="flex justify-between items-center py-1 border-b border-slate-800/40">
-                <div className="flex items-center gap-1 text-slate-300 font-medium">
+              <div className="flex justify-between items-center py-1 border-b border-border">
+                <div className="flex items-center gap-1 text-foreground/80 font-medium">
                   <span>Dearness Allowance (DA)</span>
                   <span className="text-[10px] text-slate-500">
                     ({activeSalary?.daPercent ?? 0}%)
                   </span>
                 </div>
-                <span className="font-semibold text-slate-100">
+                <span className="font-semibold text-foreground">
                   +₹{breakdown.daAmount.toLocaleString("en-IN")}
                 </span>
               </div>
-              <div className="flex justify-between items-center py-1 border-b border-slate-800/40">
-                <div className="flex items-center gap-1 text-slate-300 font-medium">
+              <div className="flex justify-between items-center py-1 border-b border-border">
+                <div className="flex items-center gap-1 text-foreground/80 font-medium">
                   <span>House Rent Allowance (HRA)</span>
                   <span className="text-[10px] text-slate-500">
                     ({activeSalary?.hraPercent ?? 0}%)
                   </span>
                 </div>
-                <span className="font-semibold text-slate-100">
+                <span className="font-semibold text-foreground">
                   +₹{breakdown.hraAmount.toLocaleString("en-IN")}
                 </span>
               </div>
               <div className="flex justify-between items-center py-1">
-                <span className="text-slate-300 font-medium">Other Allowances</span>
-                <span className="font-semibold text-slate-100">
+                <span className="text-foreground/80 font-medium">Other Allowances</span>
+                <span className="font-semibold text-foreground">
                   +₹{breakdown.otherAllowancesTotal.toLocaleString("en-IN")}
                 </span>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-800 flex justify-between items-center text-xs font-bold text-slate-200">
+            <div className="pt-2 border-t border-border flex justify-between items-center text-xs font-bold text-foreground/90">
               <span>Total Monthly Gross</span>
               <span className="text-emerald-400 text-sm">
                 ₹{breakdown.grossEarnings.toLocaleString("en-IN")}
@@ -295,8 +295,8 @@ export default async function TeacherPayrollPage() {
           </div>
 
           {/* Statutory Deductions */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+          <div className="glass-surface rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-border">
               <span className="text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1.5">
                 <Percent className="w-3.5 h-3.5" />
                 Statutory Deductions
@@ -307,8 +307,8 @@ export default async function TeacherPayrollPage() {
             </div>
 
             <div className="space-y-2.5 text-xs">
-              <div className="flex justify-between items-center py-1 border-b border-slate-800/40">
-                <div className="flex items-center gap-1 text-slate-300 font-medium">
+              <div className="flex justify-between items-center py-1 border-b border-border">
+                <div className="flex items-center gap-1 text-foreground/80 font-medium">
                   <span>Provident Fund (PF Employee)</span>
                   <span className="text-[10px] text-slate-500">
                     ({activeSalary?.pfEmployeePercent ?? 12}%)
@@ -318,8 +318,8 @@ export default async function TeacherPayrollPage() {
                   -₹{breakdown.pfEmployeeAmount.toLocaleString("en-IN")}
                 </span>
               </div>
-              <div className="flex justify-between items-center py-1 border-b border-slate-800/40">
-                <div className="flex items-center gap-1 text-slate-300 font-medium">
+              <div className="flex justify-between items-center py-1 border-b border-border">
+                <div className="flex items-center gap-1 text-foreground/80 font-medium">
                   <span>Professional Tax (PT)</span>
                   <span className="text-[10px] text-slate-500">
                     ({activeSalary?.professionalTaxState || "State"})
@@ -329,21 +329,21 @@ export default async function TeacherPayrollPage() {
                   -₹{breakdown.ptAmount.toLocaleString("en-IN")}
                 </span>
               </div>
-              <div className="flex justify-between items-center py-1 border-b border-slate-800/40">
-                <span className="text-slate-300 font-medium">TDS / Income Tax</span>
+              <div className="flex justify-between items-center py-1 border-b border-border">
+                <span className="text-foreground/80 font-medium">TDS / Income Tax</span>
                 <span className="font-semibold text-rose-300">
                   -₹{breakdown.tdsAmount.toLocaleString("en-IN")}
                 </span>
               </div>
               <div className="flex justify-between items-center py-1">
-                <span className="text-slate-400 font-medium">Employer PF (12%)</span>
-                <span className="text-slate-400 text-[11px]">
+                <span className="text-muted-foreground font-medium">Employer PF (12%)</span>
+                <span className="text-muted-foreground text-[11px]">
                   ₹{breakdown.pfEmployerAmount.toLocaleString("en-IN")} (School Contrib.)
                 </span>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-800 flex justify-between items-center text-xs font-bold text-slate-200">
+            <div className="pt-2 border-t border-border flex justify-between items-center text-xs font-bold text-foreground/90">
               <span>Total Deductions</span>
               <span className="text-rose-400 text-sm">
                 -₹{breakdown.deductionsTotal.toLocaleString("en-IN")}
@@ -354,9 +354,9 @@ export default async function TeacherPayrollPage() {
       )}
 
       {/* Direct Deposit & Banking Channel Card */}
-      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div className="glass-surface rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-foreground/80 flex items-center gap-1.5">
             <CreditCard className="w-3.5 h-3.5 text-blue-400" />
             Disbursement Channel
           </span>
@@ -367,25 +367,25 @@ export default async function TeacherPayrollPage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-          <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
-            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block mb-0.5">
+          <div className="bg-muted/40 p-3 rounded-xl border border-border">
+            <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider block mb-0.5">
               Bank Name
             </span>
-            <span className="text-xs font-semibold text-slate-200">{bankName}</span>
+            <span className="text-xs font-semibold text-foreground/90">{bankName}</span>
           </div>
-          <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
-            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block mb-0.5">
+          <div className="bg-muted/40 p-3 rounded-xl border border-border">
+            <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider block mb-0.5">
               Account Number
             </span>
-            <span className="text-xs font-mono font-semibold text-slate-200">
+            <span className="text-xs font-mono font-semibold text-foreground/90">
               {maskedAccount}
             </span>
           </div>
-          <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
-            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block mb-0.5">
+          <div className="bg-muted/40 p-3 rounded-xl border border-border">
+            <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider block mb-0.5">
               IFSC Code
             </span>
-            <span className="text-xs font-mono font-semibold text-slate-200">
+            <span className="text-xs font-mono font-semibold text-foreground/90">
               {ifscCode}
             </span>
           </div>
@@ -393,13 +393,13 @@ export default async function TeacherPayrollPage() {
       </div>
 
       {/* Digital Payslips Ledger */}
-      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div className="glass-surface rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-foreground/80 flex items-center gap-1.5">
             <FileText className="w-3.5 h-3.5 text-emerald-400" />
             Disbursed Payslips
           </span>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-muted-foreground">
             {historicalPayslips.length} Record{historicalPayslips.length === 1 ? "" : "s"}
           </span>
         </div>
@@ -412,19 +412,19 @@ export default async function TeacherPayrollPage() {
                 className="py-3 flex items-center justify-between gap-3 text-xs"
               >
                 <div className="space-y-0.5">
-                  <div className="font-semibold text-slate-200 flex items-center gap-2">
+                  <div className="font-semibold text-foreground/90 flex items-center gap-2">
                     <span>{slip.month}</span>
                     <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                       Disbursed
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-muted-foreground">
                     {slip.presentDays} of {slip.workingDays} days attended
                   </p>
                 </div>
 
                 <div className="text-right space-y-0.5">
-                  <div className="font-bold text-slate-100">
+                  <div className="font-bold text-foreground">
                     ₹{Number(slip.netPay).toLocaleString("en-IN")}
                   </div>
                   <PayslipReceiptButton payslipId={slip.id} />
@@ -433,9 +433,9 @@ export default async function TeacherPayrollPage() {
             ))}
           </div>
         ) : (
-          <div className="text-center py-6 px-4 space-y-2 border border-dashed border-slate-800 rounded-xl">
+          <div className="text-center py-6 px-4 space-y-2 border border-dashed border-border rounded-xl">
             <Calendar className="w-7 h-7 text-slate-600 mx-auto" />
-            <p className="text-xs font-medium text-slate-300">
+            <p className="text-xs font-medium text-foreground/80">
               No Finalized Monthly Payslips Yet
             </p>
             <p className="text-[11px] text-slate-500 max-w-sm mx-auto">
@@ -446,10 +446,10 @@ export default async function TeacherPayrollPage() {
       </div>
 
       {/* Human Psychology / Help & Grievance Notice */}
-      <div className="p-3 rounded-xl bg-slate-950/40 border border-slate-800/80 text-[11px] text-slate-400 flex items-start gap-2.5">
-        <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+      <div className="p-3 rounded-xl bg-muted/30 border border-border/80 text-[11px] text-muted-foreground flex items-start gap-2.5">
+        <Info className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
         <div className="space-y-0.5">
-          <span className="font-medium text-slate-300">Compensation Transparency Policy</span>
+          <span className="font-medium text-foreground/80">Compensation Transparency Policy</span>
           <p>
             Your monthly salary calculation follows standardized school payroll policies. Provident Fund contributions are deposited to EPFO under your UAN. For questions regarding deductions or tax certificates (Form 16), reach out to the Accounts desk.
           </p>

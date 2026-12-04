@@ -41,16 +41,16 @@ export function MessagesFeedCard({
             <div
               key={t.threadId}
               onClick={() => router.push(`/teacher/messages?threadId=${t.threadId}`)}
-              className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between cursor-pointer hover:border-slate-700 transition text-xs"
+              className="p-2.5 rounded-xl bg-muted/40 border border-border flex items-center justify-between cursor-pointer hover:border-border transition text-xs"
             >
               <div className="min-w-0 pr-2">
-                <div className="font-semibold text-white truncate">
+                <div className="font-semibold text-foreground truncate">
                   {t.parentName}
-                  <span className="text-slate-400 font-normal ml-1.5">
+                  <span className="text-muted-foreground font-normal ml-1.5">
                     ({t.studentName})
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-300 truncate mt-0.5">
+                <p className="text-[11px] text-foreground/80 truncate mt-0.5">
                   {t.lastMessagePreview}
                 </p>
               </div>

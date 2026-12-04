@@ -13,7 +13,14 @@ export default async function TeacherProfilePage() {
   const result = await getSelfProfileAction();
 
   if (!result.success || !result.profile) {
-    redirect("/login");
+    if (result.error === "Unauthorized") {
+      redirect("/login");
+    }
+    return (
+      <div className="p-6 rounded-md bg-card border border-border text-sm text-muted-foreground">
+        Unable to load profile: {result.error || "Unknown error"}
+      </div>
+    );
   }
 
   return (

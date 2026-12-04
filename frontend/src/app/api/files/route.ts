@@ -14,7 +14,7 @@ const MIME_TYPES: Record<string, string> = {
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth([
+    const ctx = await requireAuth([
       "SUPER_ADMIN",
       "SCHOOL_ADMIN",
       "PRINCIPAL",
@@ -30,6 +30,13 @@ export async function GET(req: NextRequest) {
     const key = req.nextUrl.searchParams.get("key");
     if (!key) {
       return NextResponse.json({ error: "Missing key" }, { status: 400 });
+    }
+
+    const normalizedKey = key.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (ctx.role !== "SUPER_ADMIN") {
+      if (!ctx.schoolId || !normalizedKey.startsWith(`${ctx.schoolId}/`)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
 
     const uploadBase = path.resolve(process.cwd(), "public", "uploads");
@@ -57,12 +64,12 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": contentType,
         "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch (error: any) {
-    return NextResponse.json(
-      { error: error?.message || "Failed to load file" },
-      { status: 500 }
-    );
+    const msg = error?.message || "Failed to load file";
+    const status = msg === "UNAUTHORIZED" ? 401 : msg === "FORBIDDEN" ? 403 : 500;
+    return NextResponse.json({ error: msg }, { status });
   }
 }

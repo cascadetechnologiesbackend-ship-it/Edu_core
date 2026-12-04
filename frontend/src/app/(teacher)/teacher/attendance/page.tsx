@@ -18,10 +18,10 @@ export default async function TeacherAttendancePage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
           Class Attendance Register
         </h1>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <p className="text-xs text-muted-foreground mt-0.5">
           Mark and submit morning roll call for your assigned sections with exceptions-first workflow.
         </p>
       </div>

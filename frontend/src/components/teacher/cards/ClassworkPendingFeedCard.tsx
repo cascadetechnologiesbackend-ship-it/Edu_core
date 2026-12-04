@@ -56,14 +56,14 @@ export function ClassworkPendingFeedCard({
         variant: "outline",
       }}
     >
-      <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between text-xs">
+      <div className="p-2.5 rounded-xl bg-muted/40 border border-border flex items-center justify-between text-xs">
         <div className="flex items-center gap-2">
           <BookOpen className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="font-semibold text-white">
+          <span className="font-semibold text-foreground">
             {subjectName} {className && sectionName ? `(${className}-${sectionName})` : ""}
           </span>
         </div>
-        <span className="text-[11px] text-slate-400 font-mono">
+        <span className="text-[11px] text-muted-foreground font-mono">
           Period {periodNumber}
         </span>
       </div>

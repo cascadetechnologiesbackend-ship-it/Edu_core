@@ -108,10 +108,11 @@ export async function checkSubstitutionClash(
     if (!coveredAway) {
       const pStart = timeStringToMinutes(p.startTime);
       const pEnd = timeStringToMinutes(p.endTime);
-      if (
-        p.periodNumber === subPeriod.periodNumber ||
-        intervalsOverlap(subStart, subEnd, pStart, pEnd)
-      ) {
+      const overlaps =
+        subStart > 0 && subEnd > 0 && pStart > 0 && pEnd > 0
+          ? intervalsOverlap(subStart, subEnd, pStart, pEnd)
+          : p.periodNumber === subPeriod.periodNumber;
+      if (overlaps) {
         const clsName =
           p.section?.class?.displayName || p.section?.class?.name || "Class";
         const secName = p.section?.name || "";
@@ -148,10 +149,11 @@ export async function checkSubstitutionClash(
     if (ocPeriod) {
       const ocStart = timeStringToMinutes(ocPeriod.startTime);
       const ocEnd = timeStringToMinutes(ocPeriod.endTime);
-      if (
-        ocPeriod.periodNumber === subPeriod.periodNumber ||
-        intervalsOverlap(subStart, subEnd, ocStart, ocEnd)
-      ) {
+      const overlaps =
+        subStart > 0 && subEnd > 0 && ocStart > 0 && ocEnd > 0
+          ? intervalsOverlap(subStart, subEnd, ocStart, ocEnd)
+          : ocPeriod.periodNumber === subPeriod.periodNumber;
+      if (overlaps) {
         const clsName =
           ocPeriod.section?.class?.displayName ||
           ocPeriod.section?.class?.name ||

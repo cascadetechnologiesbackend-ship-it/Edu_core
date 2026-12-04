@@ -19,6 +19,7 @@ import {
   DayOfWeek,
 } from "@/app/(student)/student/timetable/timetableActions";
 import { EmptyStateCTA } from "@/components/ui/EmptyStateCTA";
+import { getSubjectColorToken } from "@/components/academics/QuickTimetable";
 
 const DAYS: DayOfWeek[] = [
   "MONDAY",
@@ -84,19 +85,19 @@ export function StudentTimetableClient({
   return (
     <div className="space-y-6 pb-12">
       {/* Student Scope Context Header */}
-      <div className="bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-xl border border-white/[0.12] rounded-2xl p-5 shadow-level-2 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-full blur-2xl pointer-events-none" />
+      <div className="bg-card/95 backdrop-blur-xl border border-border/60 rounded-2xl p-5 shadow-xs relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full blur-2xl pointer-events-none" />
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400">
+              <span className="p-2.5 rounded-xl bg-primary/10 border border-primary/25 text-primary dark:text-[#0A84FF]">
                 <Calendar className="w-5 h-5" />
               </span>
               <div>
-                <h1 className="text-xl font-bold text-white tracking-tight">
+                <h1 className="text-xl font-bold text-foreground tracking-tight">
                   Class Timetable
                 </h1>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-muted-foreground">
                   समय-सारणी • {data.student.className} - {data.student.sectionName}
                 </p>
               </div>
@@ -104,13 +105,13 @@ export function StudentTimetableClient({
           </div>
 
           {/* Tab Switcher */}
-          <div className="flex items-center bg-slate-950/80 p-1 rounded-2xl border border-white/[0.08] self-start sm:self-auto">
+          <div className="flex items-center bg-muted/80 dark:bg-card-elevated p-1 rounded-2xl border border-border/30 self-start sm:self-auto">
             <button
               onClick={() => setActiveTab("today")}
               className={`px-4 py-2 min-h-[38px] rounded-xl text-xs font-semibold active:scale-95 transition-all ${
                 activeTab === "today"
-                  ? "bg-blue-600 text-white shadow-level-1"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-card-elevated dark:bg-[#3A3A3C] text-primary dark:text-[#0A84FF] shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               Today / आज
@@ -119,8 +120,8 @@ export function StudentTimetableClient({
               onClick={() => setActiveTab("weekly")}
               className={`px-4 py-2 min-h-[38px] rounded-xl text-xs font-semibold active:scale-95 transition-all ${
                 activeTab === "weekly"
-                  ? "bg-blue-600 text-white shadow-level-1"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-card-elevated dark:bg-[#3A3A3C] text-primary dark:text-[#0A84FF] shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               Weekly Grid / साप्ताहिक
@@ -173,28 +174,31 @@ export function StudentTimetableClient({
             <div className="space-y-3">
               {todayPeriods.map((period) => {
                 const status = getPeriodStatus(period, true);
+                const palette = getSubjectColorToken(
+                  period.subjectId || period.subjectCode || period.subjectName,
+                );
 
                 return (
                   <div
                     key={period.id}
-                    className={`rounded-2xl border p-4 transition relative overflow-hidden ${
+                    className={`rounded-2xl border p-4 pl-5 transition relative overflow-hidden ${palette.card} ${
                       status === "CURRENT"
-                        ? "bg-indigo-950/30 border-indigo-500/50 shadow-lg shadow-indigo-950/40 ring-1 ring-indigo-500/30"
-                        : "bg-slate-900/90 border-slate-800/80 hover:border-slate-700"
-                    }`}
+                        ? "ring-2 ring-primary/70 dark:ring-[#0A84FF]/80 shadow-sm"
+                        : ""
+                    } ${period.isSubstituted ? "ring-1 ring-[#FF9500]/60 dark:ring-[#FF9F0A]/60" : ""}`}
                   >
-                    {status === "CURRENT" && (
-                      <div className="absolute top-0 right-0 w-24 h-24 bg-indigo-500/10 rounded-full blur-xl pointer-events-none" />
-                    )}
-
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full ${palette.accent}`}
+                    />
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3.5 min-w-0">
                         {/* Period Number Badge */}
                         <div
                           className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
                             status === "CURRENT"
-                              ? "bg-indigo-600 text-white"
-                              : "bg-slate-800 text-slate-300 border border-slate-700/50"
+                              ? "bg-primary dark:bg-[#0A84FF] text-white"
+                              : palette.badge
                           }`}
                         >
                           P{period.periodNumber}
@@ -203,7 +207,7 @@ export function StudentTimetableClient({
                         {/* Period Subject & Details */}
                         <div className="min-w-0 space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="text-sm font-bold text-white truncate">
+                            <h3 className={`text-sm font-bold truncate ${palette.title}`}>
                               {period.subjectName}
                             </h3>
                             {period.subjectCode && (

@@ -1,7 +1,8 @@
 "use server";
 
 import { db } from "@/db";
-import { schools, academicYears } from "@/db/schema";
+import { schools, academicYears, bellSchedule } from "@/db/schema";
+import { buildDefaultBellScheduleRows } from "@/lib/examBoardBlueprints";
 import { eq, and, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -223,6 +224,16 @@ export async function createSchoolAction(data: SchoolFormInput) {
       endDate: new Date(`${currentYear + 1}-03-31`),
       isActive: true,
     });
+
+    const bellRows = buildDefaultBellScheduleRows(
+      createdSchool.id,
+      createdSchool.board,
+      createdSchool.schoolType,
+      [],
+    );
+    if (bellRows.length > 0) {
+      await db.insert(bellSchedule).values(bellRows).onConflictDoNothing();
+    }
 
     await logPlatformAuditEvent({
       superAdminId: authCtx.userId,

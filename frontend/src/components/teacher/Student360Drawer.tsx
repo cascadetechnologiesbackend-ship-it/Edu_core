@@ -34,16 +34,16 @@ export default function Student360Drawer({
       <div className="fixed inset-0 -z-10" onClick={onClose} />
 
       {/* Drawer Panel */}
-      <div className="w-full max-w-lg bg-slate-900 border-l border-slate-800 h-full flex flex-col shadow-2xl overflow-hidden animate-in slide-in-from-right duration-300">
+      <div className="w-full max-w-lg bg-card border-l border-border h-full flex flex-col shadow-2xl overflow-hidden animate-in slide-in-from-right duration-300">
         {/* Header */}
-        <div className="p-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+        <div className="p-4 bg-background border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold text-sm flex items-center justify-center shadow-md">
+            <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 text-foreground font-bold text-sm flex items-center justify-center shadow-md">
               {data.name.charAt(0)}
             </div>
             <div>
-              <h2 className="text-sm font-extrabold text-white">{data.name}</h2>
-              <div className="text-[11px] text-slate-400">
+              <h2 className="text-sm font-extrabold text-foreground">{data.name}</h2>
+              <div className="text-[11px] text-muted-foreground">
                 {data.className} · Section {data.sectionName} · Adm: {data.admissionNumber}{" "}
                 {data.rollNumber ? `· Roll: ${data.rollNumber}` : ""}
               </div>
@@ -53,7 +53,7 @@ export default function Student360Drawer({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
+            className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -63,9 +63,9 @@ export default function Student360Drawer({
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {/* ─── Fee Status Badge & DPDP Notice (AC-T2) ────────────────── */}
           {data.feeStatus ? (
-            <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-1.5">
+            <div className="p-3 rounded-2xl bg-muted/40 border border-border space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-300">
+                <span className="text-xs font-bold text-foreground/80">
                   School Dues Status
                 </span>
                 <span
@@ -85,16 +85,16 @@ export default function Student360Drawer({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
-                <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground pt-1 border-t border-border">
+                <Lock className="w-3 h-3 text-muted-foreground shrink-0" />
                 <span>
                   DPDP Act 2023 Statutory Shield: Fee ledger amounts and family financials are restricted to Finance Administration.
                 </span>
               </div>
             </div>
           ) : data.accessLevel === "RESTRICTED_SUBJECT" ? (
-            <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800 text-xs text-slate-400 flex items-center gap-2">
-              <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+            <div className="p-3 rounded-2xl bg-muted/40 border border-border text-xs text-muted-foreground flex items-center gap-2">
+              <Lock className="w-4 h-4 text-muted-foreground shrink-0" />
               <span>
                 Restricted Subject View: Dues status and cross-subject records are reserved for the designated Class Teacher.
               </span>
@@ -103,9 +103,9 @@ export default function Student360Drawer({
 
           {/* ─── Class Teacher Remarks (Homeroom View) ────────────────── */}
           {data.homeroomRemarks && (
-            <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2">
+            <div className="p-3.5 rounded-2xl bg-muted/40 border border-border space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                   Homeroom Teacher Remarks
                 </span>
@@ -115,16 +115,16 @@ export default function Student360Drawer({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-300 italic bg-slate-900/80 p-2.5 rounded-xl border border-slate-800">
+              <p className="text-xs text-foreground/80 italic glass-surface p-2.5 rounded-xl border border-border">
                 &ldquo;{data.homeroomRemarks.remarks}&rdquo;
               </p>
             </div>
           )}
 
           {/* ─── 30-Day Attendance Snapshot ────────────────────────────── */}
-          <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+          <div className="p-3.5 rounded-2xl bg-muted/40 border border-border space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-emerald-400" />
                 30-Day Attendance
               </span>
@@ -165,30 +165,30 @@ export default function Student360Drawer({
           </div>
 
           {/* ─── Homework & Assignment Evaluation History ──────────────── */}
-          <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2">
-            <span className="text-xs font-bold text-white flex items-center gap-1.5">
+          <div className="p-3.5 rounded-2xl bg-muted/40 border border-border space-y-2">
+            <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-indigo-400" />
               Recent Homework Evaluations
             </span>
 
             {data.assignmentHistory.length === 0 ? (
-              <p className="text-[11px] text-slate-400">No recent submissions recorded.</p>
+              <p className="text-[11px] text-muted-foreground">No recent submissions recorded.</p>
             ) : (
               <div className="space-y-1.5">
                 {data.assignmentHistory.map((asg) => (
                   <div
                     key={asg.assignmentId}
-                    className="p-2 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between text-xs"
+                    className="p-2 rounded-xl bg-card border border-border flex items-center justify-between text-xs"
                   >
                     <div>
-                      <div className="font-semibold text-white truncate max-w-[200px]">
+                      <div className="font-semibold text-foreground truncate max-w-[200px]">
                         {asg.title}
                       </div>
-                      <div className="text-[10px] text-slate-400">Due: {asg.dueDate}</div>
+                      <div className="text-[10px] text-muted-foreground">Due: {asg.dueDate}</div>
                     </div>
 
                     <div className="text-right">
-                      <span className="font-mono font-bold text-white">
+                      <span className="font-mono font-bold text-foreground">
                         {asg.marksAwarded !== null ? `${asg.marksAwarded} / ${asg.maxMarks}` : "Pending"}
                       </span>
                       {asg.isLate && (
@@ -202,24 +202,24 @@ export default function Student360Drawer({
           </div>
 
           {/* ─── Scholastic Examination Marks ──────────────────────────── */}
-          <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2">
-            <span className="text-xs font-bold text-white flex items-center gap-1.5">
+          <div className="p-3.5 rounded-2xl bg-muted/40 border border-border space-y-2">
+            <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
               <Award className="w-3.5 h-3.5 text-teal-400" />
               Examination Records
             </span>
 
             {data.examMarksHistory.length === 0 ? (
-              <p className="text-[11px] text-slate-400">No published examination scores.</p>
+              <p className="text-[11px] text-muted-foreground">No published examination scores.</p>
             ) : (
               <div className="space-y-1.5">
                 {data.examMarksHistory.map((ex, idx) => (
                   <div
                     key={`${ex.examName}-${idx}`}
-                    className="p-2 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between text-xs"
+                    className="p-2 rounded-xl bg-card border border-border flex items-center justify-between text-xs"
                   >
                     <div>
-                      <div className="font-semibold text-white">{ex.examName}</div>
-                      <div className="text-[10px] text-slate-400">{ex.subjectName}</div>
+                      <div className="font-semibold text-foreground">{ex.examName}</div>
+                      <div className="text-[10px] text-muted-foreground">{ex.subjectName}</div>
                     </div>
 
                     <span className="font-mono font-black text-emerald-400">

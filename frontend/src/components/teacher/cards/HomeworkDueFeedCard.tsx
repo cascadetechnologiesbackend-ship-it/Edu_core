@@ -61,14 +61,14 @@ export function HomeworkDueFeedCard({
         variant: "primary",
       }}
     >
-      <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between text-xs">
+      <div className="p-2.5 rounded-xl bg-muted/40 border border-border flex items-center justify-between text-xs">
         <div className="flex items-center gap-2">
           <FileText className="w-4 h-4 text-sky-400 shrink-0" />
-          <span className="font-semibold text-white truncate max-w-[200px]">
+          <span className="font-semibold text-foreground truncate max-w-[200px]">
             {title}
           </span>
         </div>
-        <span className="text-[11px] text-slate-400">
+        <span className="text-[11px] text-muted-foreground">
           {submissionCount}/{totalStudents} submitted
         </span>
       </div>

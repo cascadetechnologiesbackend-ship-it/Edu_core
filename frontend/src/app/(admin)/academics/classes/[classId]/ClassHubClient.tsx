@@ -42,6 +42,7 @@ import { deleteClass } from "../../actions/class-setup.actions";
 import { AppModal } from "@/components/ui/AppModal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { QuickTimetable } from "@/components/academics/QuickTimetable";
+import { groupTeachersForSelect, type SelectableTeacher } from "@/lib/timetableEngine";
 import { IdentityHeader } from "@/components/ui/IdentityHeader";
 import { SetupProgressBar } from "@/components/ui/SetupProgressBar";
 import { EmptyStateCTA } from "@/components/ui/EmptyStateCTA";
@@ -156,6 +157,9 @@ export default function ClassHubClient({
   overview,
   activeYearName,
   bellPeriods,
+  saturdayBellPeriods,
+  bellScheduleSource,
+  isFiveDayBoard = false,
   allSubjects,
   allTeachers,
   rooms = [],
@@ -187,15 +191,11 @@ export default function ClassHubClient({
   };
   activeYearName: string;
   bellPeriods: BellPeriod[];
+  saturdayBellPeriods?: BellPeriod[];
+  bellScheduleSource?: "CLASS_CUSTOM" | "SCHOOL_DEFAULT";
+  isFiveDayBoard?: boolean;
   allSubjects: { id: string; name: string; code: string; subjectType: string }[];
-  allTeachers: Array<{
-    id: string;
-    email: string;
-    name?: string;
-    displayName?: string;
-    employeeCode?: string;
-    designationName?: string;
-  }>;
+  allTeachers: SelectableTeacher[];
   rooms?: RoomOption[] | undefined;
   teachersError?: string | null;
   diagnostics?: {
@@ -254,6 +254,47 @@ export default function ClassHubClient({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const [showAllTeacherDepts, setShowAllTeacherDepts] = useState(false);
+  const groupedClassTeachers = useMemo(
+    () =>
+      groupTeachersForSelect({
+        teachers: allTeachers,
+        gradeLevel: cls.gradeLevel,
+        showAllDepartments: showAllTeacherDepts,
+      }),
+    [allTeachers, cls.gradeLevel, showAllTeacherDepts],
+  );
+
+  const renderGroupedTeacherOptions = () =>
+    groupedClassTeachers.groups.map((grp) => (
+      <optgroup key={grp.label} label={grp.label}>
+        {grp.teachers.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
+            {t.designationName ? ` · ${t.designationName}` : ""}
+          </option>
+        ))}
+      </optgroup>
+    ));
+
+  const renderWingToggle = () =>
+    groupedClassTeachers.hasWingMatches ? (
+      <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
+        <span>
+          {showAllTeacherDepts
+            ? `Showing all ${groupedClassTeachers.totalCount} teachers`
+            : `Filtered to ${groupedClassTeachers.wingLabel}`}
+        </span>
+        <button
+          type="button"
+          onClick={() => setShowAllTeacherDepts((v) => !v)}
+          className="font-semibold text-primary hover:underline"
+        >
+          {showAllTeacherDepts ? "Wing Only" : "Show All Depts"}
+        </button>
+      </div>
+    ) : null;
 
   // Section Modal State
   const [showSectionModal, setShowSectionModal] = useState(false);
@@ -1286,7 +1327,7 @@ export default function ClassHubClient({
                   + Add Substitution
                 </button>
                 <Link
-                  href="/academics/setup/bell-schedule"
+                  href={`/academics/setup/bell-schedule?classId=${cls.id}`}
                   className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-card border border-gray-200 dark:border-border/40 text-gray-700 dark:text-gray-200 min-h-[38px] inline-flex items-center"
                 >
                   Configure Bell Schedule
@@ -1303,6 +1344,10 @@ export default function ClassHubClient({
             teachers={allTeachers}
             rooms={rooms}
             bellPeriods={bellPeriods}
+            saturdayBellPeriods={saturdayBellPeriods}
+            bellScheduleSource={bellScheduleSource}
+            isFiveDayBoard={isFiveDayBoard}
+            gradeLevel={cls.gradeLevel}
             timetable={initialTimetable as any}
             isAdmin={isAdmin}
             onSectionChange={(newSecId) => setSelectedTimetableSection(newSecId)}
@@ -1813,18 +1858,17 @@ export default function ClassHubClient({
                 )}
               </div>
             ) : (
-              <select
-                value={sectionTeacherId}
-                onChange={(e) => setSectionTeacherId(e.target.value)}
-                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
-              >
-                <option value="">None / Assign Later</option>
-                {allTeachers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
-                  </option>
-                ))}
-              </select>
+              <>
+                {renderWingToggle()}
+                <select
+                  value={sectionTeacherId}
+                  onChange={(e) => setSectionTeacherId(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                >
+                  <option value="">None / Assign Later</option>
+                  {renderGroupedTeacherOptions()}
+                </select>
+              </>
             )}
           </div>
 
@@ -1976,23 +2020,22 @@ export default function ClassHubClient({
                   )}
                 </div>
               ) : (
-                <select
-                  value={editingSection.classTeacherId}
-                  onChange={(e) =>
-                    setEditingSection({
-                      ...editingSection,
-                      classTeacherId: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
-                >
-                  <option value="">None / Unassigned</option>
-                  {allTeachers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  {renderWingToggle()}
+                  <select
+                    value={editingSection.classTeacherId}
+                    onChange={(e) =>
+                      setEditingSection({
+                        ...editingSection,
+                        classTeacherId: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                  >
+                    <option value="">None / Unassigned</option>
+                    {renderGroupedTeacherOptions()}
+                  </select>
+                </>
               )}
             </div>
 
@@ -2087,18 +2130,17 @@ export default function ClassHubClient({
                 )}
               </div>
             ) : (
-              <select
-                value={leadTeacherId}
-                onChange={(e) => setLeadTeacherId(e.target.value)}
-                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
-              >
-                <option value="">None / Unassigned</option>
-                {allTeachers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
-                  </option>
-                ))}
-              </select>
+              <>
+                {renderWingToggle()}
+                <select
+                  value={leadTeacherId}
+                  onChange={(e) => setLeadTeacherId(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                >
+                  <option value="">None / Unassigned</option>
+                  {renderGroupedTeacherOptions()}
+                </select>
+              </>
             )}
           </div>
           <p className="text-[11px] text-gray-500">
@@ -2260,18 +2302,17 @@ export default function ClassHubClient({
                 )}
               </div>
             ) : (
-              <select
-                value={assignedTeacherId}
-                onChange={(e) => setAssignedTeacherId(e.target.value)}
-                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
-              >
-                <option value="">None / Unassigned</option>
-                {allTeachers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
-                  </option>
-                ))}
-              </select>
+              <>
+                {renderWingToggle()}
+                <select
+                  value={assignedTeacherId}
+                  onChange={(e) => setAssignedTeacherId(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                >
+                  <option value="">None / Unassigned</option>
+                  {renderGroupedTeacherOptions()}
+                </select>
+              </>
             )}
           </div>
 
