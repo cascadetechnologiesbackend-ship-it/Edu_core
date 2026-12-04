@@ -71,6 +71,8 @@ export function WebVitalsReporter() {
 
     bufferRef.current = [];
 
+    if (process.env.NODE_ENV !== "production") return;
+
     const data = JSON.stringify(payload);
     const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
     const endpoint = `${basePath}/api/telemetry/vitals`;

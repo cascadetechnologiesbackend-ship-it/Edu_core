@@ -107,11 +107,11 @@ export function TeacherSyllabusClient({
       {/* ─── Header & Subject Selector ────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground flex items-center gap-2">
             <BookOpen className="w-6 h-6 text-indigo-400" />
             {isHi ? "पाठ्यक्रम प्रगति एवं ट्रैकर" : "Syllabus & Curriculum Tracker"}
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             {isHi
               ? "दैनिक क्लासवर्क और पाठ योजनाओं से जुड़ी वास्तविक पाठ्यक्रम प्रगति।"
               : "Read-only view of NCERT / Board curriculum coverage derived from completed classwork."}
@@ -132,8 +132,8 @@ export function TeacherSyllabusClient({
                 className={cn(
                   "px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2",
                   isSelected
-                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-900/30"
-                    : "bg-slate-900 text-slate-400 border border-slate-800 hover:text-white hover:border-slate-700"
+                    ? "bg-semantic-interactive text-foreground shadow-md shadow-indigo-900/30"
+                    : "bg-card text-muted-foreground border border-border hover:text-foreground hover:border-border"
                 )}
               >
                 <GraduationCap className="w-3.5 h-3.5" />
@@ -154,13 +154,13 @@ export function TeacherSyllabusClient({
       {/* ─── Overall Progress & Pace Insight Cards ────────────────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Progress Card (Col Span 2) */}
-        <div className="md:col-span-2 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 space-y-4">
+        <div className="md:col-span-2 rounded-2xl border border-border glass-surface p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
                 {isHi ? "पाठ्यक्रम प्रगति" : "Curriculum Progress"}
               </span>
-              <h3 className="text-base font-black text-white mt-0.5">
+              <h3 className="text-base font-black text-foreground mt-0.5">
                 {selectedSubject?.className} · {selectedSubject?.subjectName}
               </h3>
             </div>
@@ -168,14 +168,14 @@ export function TeacherSyllabusClient({
               <span className="text-2xl font-black text-emerald-400 font-mono">
                 {overallProgress.progressPercent}%
               </span>
-              <p className="text-[10px] text-slate-400">
+              <p className="text-[10px] text-muted-foreground">
                 {overallProgress.taughtTopics} of {overallProgress.totalTopics} {isHi ? "विषय पूर्ण" : "Topics Done"}
               </p>
             </div>
           </div>
 
           {/* Progress Bar */}
-          <div className="w-full h-3 rounded-full bg-slate-800 overflow-hidden p-0.5">
+          <div className="w-full h-3 rounded-full bg-muted overflow-hidden p-0.5">
             <div
               className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
               style={{ width: `${overallProgress.progressPercent}%` }}
@@ -183,31 +183,31 @@ export function TeacherSyllabusClient({
           </div>
 
           {/* Metric Badges */}
-          <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/80 text-center">
+          <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border text-center">
             <div className="py-1">
-              <span className="text-xs font-mono font-bold text-white">
+              <span className="text-xs font-mono font-bold text-foreground">
                 {overallProgress.totalUnits}
               </span>
-              <p className="text-[10px] text-slate-400">{isHi ? "इकाइयाँ (Units)" : "Units"}</p>
+              <p className="text-[10px] text-muted-foreground">{isHi ? "इकाइयाँ (Units)" : "Units"}</p>
             </div>
             <div className="py-1">
-              <span className="text-xs font-mono font-bold text-white">
+              <span className="text-xs font-mono font-bold text-foreground">
                 {overallProgress.totalChapters}
               </span>
-              <p className="text-[10px] text-slate-400">{isHi ? "अध्याय (Chapters)" : "Chapters"}</p>
+              <p className="text-[10px] text-muted-foreground">{isHi ? "अध्याय (Chapters)" : "Chapters"}</p>
             </div>
             <div className="py-1">
-              <span className="text-xs font-mono font-bold text-white">
+              <span className="text-xs font-mono font-bold text-foreground">
                 {overallProgress.taughtTopics} / {overallProgress.totalTopics}
               </span>
-              <p className="text-[10px] text-slate-400">{isHi ? "विषय (Topics)" : "Topics Taught"}</p>
+              <p className="text-[10px] text-muted-foreground">{isHi ? "विषय (Topics)" : "Topics Taught"}</p>
             </div>
           </div>
           <div className="pt-2 flex justify-end">
             <button
               type="button"
               onClick={() => setIbPlannerMode((v) => !v)}
-              className="px-3 py-1 rounded-md border border-slate-700 text-xs text-slate-200 hover:bg-slate-800"
+              className="px-3 py-1 rounded-md border border-border text-xs text-foreground/90 hover:bg-muted"
             >
               {ibPlannerMode ? "Standard Syllabus View" : "IB Unit Planner Mode"}
             </button>
@@ -231,7 +231,7 @@ export function TeacherSyllabusClient({
           )}
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border bg-slate-900/60 flex items-center gap-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border glass-surface flex items-center gap-1.5">
               {paceInsight.status === "AHEAD" ? (
                 <>
                   <TrendingUp className="w-3 h-3 text-emerald-400" />
@@ -253,31 +253,31 @@ export function TeacherSyllabusClient({
             <Sparkles className="w-4 h-4 opacity-70" />
           </div>
 
-          <p className="text-xs leading-relaxed text-slate-200">
+          <p className="text-xs leading-relaxed text-foreground/90">
             {isHi ? paceInsight.messageHi : paceInsight.message}
           </p>
 
-          <div className="text-[11px] text-slate-400 flex items-center justify-between pt-2 border-t border-slate-800/40">
+          <div className="text-[11px] text-muted-foreground flex items-center justify-between pt-2 border-t border-border">
             <span>{isHi ? "अपेक्षित गति" : "Target benchmark"}:</span>
-            <span className="font-mono font-bold text-white">~{paceInsight.expectedPercent}%</span>
+            <span className="font-mono font-bold text-foreground">~{paceInsight.expectedPercent}%</span>
           </div>
         </div>
       </div>
 
       {/* ─── Units / Chapters / Topics Tree ───────────────────────────────── */}
       <div className="space-y-4">
-        <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
-          <Layers className="w-4 h-4 text-slate-400" />
+        <h2 className="text-sm font-extrabold text-foreground flex items-center gap-2">
+          <Layers className="w-4 h-4 text-muted-foreground" />
           {isHi ? "इकाइयाँ एवं पाठ्यक्रम विवरण" : "Curriculum Units & Topics Breakdown"}
         </h2>
 
         {unitsState.length === 0 ? (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center space-y-2">
+          <div className="rounded-2xl border border-border glass-surface p-8 text-center space-y-2">
             <BookOpen className="w-8 h-8 text-slate-500 mx-auto" />
-            <h3 className="text-sm font-bold text-white">
+            <h3 className="text-sm font-bold text-foreground">
               {isHi ? "कोई पाठ्यक्रम इकाइयाँ नहीं मिलीं" : "No Curriculum Units Found"}
             </h3>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            <p className="text-xs text-muted-foreground max-w-sm mx-auto">
               {isHi
                 ? "इस विषय के लिए अभी तक कोई पाठ्यक्रम इकाई या अध्याय कॉन्फ़िगर नहीं किया गया है।"
                 : "No syllabus units or chapters have been set up for this subject yet."}
@@ -291,37 +291,37 @@ export function TeacherSyllabusClient({
               return (
                 <div
                   key={unit.id}
-                  className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-hidden transition-all"
+                  className="rounded-2xl border border-border glass-surface overflow-hidden transition-all"
                 >
                   {/* Unit Header Bar */}
                   <button
                     type="button"
                     onClick={() => toggleUnit(unit.id)}
-                    className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-850/50 transition-colors"
+                    className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-muted transition-colors"
                   >
                     <div className="flex items-center gap-3">
                       {isExpanded ? (
-                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                        <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
                       ) : (
-                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
                       )}
                       <div>
-                        <h4 className="text-sm font-bold text-white">{unit.name}</h4>
+                        <h4 className="text-sm font-bold text-foreground">{unit.name}</h4>
                         {unit.description && (
-                          <p className="text-xs text-slate-400 line-clamp-1">{unit.description}</p>
+                          <p className="text-xs text-muted-foreground line-clamp-1">{unit.description}</p>
                         )}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-4 shrink-0">
                       <div className="text-right hidden sm:block">
-                        <span className="text-xs font-mono font-bold text-white">
+                        <span className="text-xs font-mono font-bold text-foreground">
                           {unit.taughtTopics} / {unit.totalTopics}
                         </span>
-                        <p className="text-[10px] text-slate-400">{isHi ? "विषय" : "topics"}</p>
+                        <p className="text-[10px] text-muted-foreground">{isHi ? "विषय" : "topics"}</p>
                       </div>
 
-                      <div className="w-16 h-2 rounded-full bg-slate-800 overflow-hidden hidden sm:block">
+                      <div className="w-16 h-2 rounded-full bg-muted overflow-hidden hidden sm:block">
                         <div
                           className="h-full rounded-full bg-emerald-500"
                           style={{ width: `${unit.progressPercent}%` }}
@@ -335,7 +335,7 @@ export function TeacherSyllabusClient({
                             ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
                             : unit.progressPercent > 0
                             ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"
-                            : "bg-slate-800 text-slate-400 border border-slate-700"
+                            : "bg-muted text-muted-foreground border border-border"
                         )}
                       >
                         {unit.progressPercent}%
@@ -345,11 +345,11 @@ export function TeacherSyllabusClient({
 
                   {/* Unit Content: Chapters */}
                   {isExpanded && (
-                    <div className="px-5 pb-5 pt-1 space-y-4 border-t border-slate-800/80 bg-slate-950/40">
+                    <div className="px-5 pb-5 pt-1 space-y-4 border-t border-border bg-muted/40">
                       {unit.chapters.map((chapter) => (
                         <div
                           key={chapter.id}
-                          className="rounded-xl border border-slate-800/70 bg-slate-900/60 p-4 space-y-3"
+                          className="rounded-xl border border-border glass-surface p-4 space-y-3"
                         >
                           {/* Chapter Header */}
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -358,20 +358,20 @@ export function TeacherSyllabusClient({
                                 <span className="text-xs font-bold text-indigo-400 font-mono">
                                   Ch. {chapter.sortOrder}
                                 </span>
-                                <h5 className="text-xs font-bold text-white">{chapter.name}</h5>
+                                <h5 className="text-xs font-bold text-foreground">{chapter.name}</h5>
                               </div>
                               {chapter.ncertReference && (
-                                <p className="text-[11px] text-slate-400 mt-0.5">
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
                                   NCERT Ref: {chapter.ncertReference}
                                 </p>
                               )}
                             </div>
 
                             <div className="flex items-center gap-2 text-xs">
-                              <span className="text-slate-400 text-[11px]">
+                              <span className="text-muted-foreground text-[11px]">
                                 {chapter.taughtTopics} of {chapter.totalTopics} completed
                               </span>
-                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-muted text-foreground/80 border border-border">
                                 {chapter.progressPercent}%
                               </span>
                             </div>
@@ -385,8 +385,8 @@ export function TeacherSyllabusClient({
                                 className={cn(
                                   "px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-3 transition-colors",
                                   topic.isTaught
-                                    ? "bg-emerald-950/20 border border-emerald-500/20 text-slate-200"
-                                    : "bg-slate-950/30 border border-slate-800/50 text-slate-400"
+                                    ? "bg-emerald-950/20 border border-emerald-500/20 text-foreground/90"
+                                    : "bg-muted/40 border border-border text-muted-foreground"
                                 )}
                               >
                                 <div className="flex items-center gap-2 min-w-0">
@@ -417,7 +417,7 @@ export function TeacherSyllabusClient({
                                       "px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all flex items-center gap-1 cursor-pointer",
                                       topic.isTaught
                                         ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30"
-                                        : "bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700"
+                                        : "bg-muted text-foreground/80 border border-border hover:bg-slate-700"
                                     )}
                                   >
                                     {topic.isTaught ? (
@@ -432,7 +432,7 @@ export function TeacherSyllabusClient({
                                       </>
                                     ) : (
                                       <>
-                                        <Clock className="w-3 h-3 text-slate-400" />
+                                        <Clock className="w-3 h-3 text-muted-foreground" />
                                         <span>{isHi ? "लंबित (पूर्ण करें)" : "Mark Taught"}</span>
                                       </>
                                     )}

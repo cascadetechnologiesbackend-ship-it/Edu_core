@@ -58,11 +58,11 @@ export function GradingQueueFeedCard({
             <div
               key={asg.assignmentId}
               onClick={() => router.push(`/teacher/grading?assignmentId=${asg.assignmentId}`)}
-              className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between cursor-pointer hover:border-slate-700 transition text-xs"
+              className="p-2.5 rounded-xl bg-muted/40 border border-border flex items-center justify-between cursor-pointer hover:border-border transition text-xs"
             >
               <div>
-                <span className="font-semibold text-slate-200">{asg.title}</span>
-                <span className="text-slate-400 ml-1.5">
+                <span className="font-semibold text-foreground/90">{asg.title}</span>
+                <span className="text-muted-foreground ml-1.5">
                   ({asg.className}-{asg.sectionName})
                 </span>
               </div>

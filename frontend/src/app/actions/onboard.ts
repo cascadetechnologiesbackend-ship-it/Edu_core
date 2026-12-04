@@ -18,13 +18,14 @@ import {
   userRoles,
   persons,
   staff,
+  bellSchedule,
 } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { getCanonicalSortOrder } from "@/lib/academicOrdering";
 import { encryptData, computeSearchHash } from "@/lib/encryption";
 import { seedExamBoardDefaults } from "@/lib/examSeeding";
-import { deriveClassGroupsFromClasses, SchoolBoard, GradingScale } from "@/lib/examBoardBlueprints";
+import { deriveClassGroupsFromClasses, buildDefaultBellScheduleRows, SchoolBoard, GradingScale } from "@/lib/examBoardBlueprints";
 import { normalizeProfessionalTaxState } from "@/lib/reference/indiaReferenceData";
 import { recordJourneyCompletion } from "@/lib/northStarTelemetry";
 import { checkRateLimit } from "@/lib/rateLimiter";
@@ -313,6 +314,17 @@ export async function registerSchoolTenant(payload: ComprehensiveOnboardPayload)
         .select({ id: classes.id, displayName: classes.displayName, gradeLevel: classes.gradeLevel })
         .from(classes)
         .where(eq(classes.schoolId, newSchool.id));
+
+      // 4b. Pre-seed class-wise & school-wide Weekday + Saturday Bell Schedules
+      const bellRows = buildDefaultBellScheduleRows(
+        newSchool.id,
+        resolvedBoard,
+        null,
+        createdClassesList,
+      );
+      if (bellRows.length > 0) {
+        await tx.insert(bellSchedule).values(bellRows).onConflictDoNothing();
+      }
       const createdSubjectsList = await tx
         .select({ id: subjects.id, code: subjects.code })
         .from(subjects)

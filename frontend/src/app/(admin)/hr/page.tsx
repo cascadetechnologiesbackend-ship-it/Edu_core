@@ -179,13 +179,32 @@ export default async function HRPage() {
   };
 
   const decryptedStaff = data.allStaff.map((s) => ({
-    ...s,
+    id: s.id,
+    schoolId: s.schoolId,
+    userId: s.userId,
+    employeeCode: s.employeeCode,
+    departmentId: s.departmentId,
+    designationId: s.designationId,
+    department: s.department,
+    designation: s.designation,
+    contractType: s.contractType,
+    joiningDate: s.joiningDate,
+    relievingDate: s.relievingDate,
+    separationType: s.separationType,
+    legalHold: s.legalHold,
+    photoS3Key: s.photoS3Key,
+    qualification: s.qualification,
+    experience: s.experience,
+    aadhaarLast4: s.aadhaarLast4,
+    hasPan: Boolean(s.panEncrypted),
+    hasBankDetails: Boolean(s.bankAccountEncrypted),
+    isActive: s.user?.isActive ?? true,
+    user: s.user ? { id: s.user.id, isActive: s.user.isActive } : null,
     firstName: decryptField(s.firstNameEncrypted),
     lastName: decryptField(s.lastNameEncrypted),
     mobile: decryptField(s.mobileEncrypted),
     // C2: email is MASKED — only raw value is stored server-side; reveal requires gated action
     email: maskEmail(decryptField(s.emailEncrypted) || s.user?.email || null),
-    _emailEncrypted: s.emailEncrypted, // kept for revealStaffEmail action by staffId
   }));
 
   // ── Live allocation census for Overview spoke ─────────────────────────────

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useMemo } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Copy,
@@ -18,11 +19,14 @@ import {
   Plus,
   RefreshCw,
   Users,
+  Coffee,
+  Utensils,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppModal } from "@/components/ui/AppModal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { NextBestAction } from "@/components/ui/NextBestAction";
+import { formatTime12h } from "@/lib/examBoardBlueprints";
 import {
   saveTimetablePeriod,
   deleteTimetablePeriod,
@@ -33,10 +37,12 @@ import {
   commitSectionTimetable,
   type TimetableBatchConflict,
 } from "@/app/(admin)/academics/actions/timetable.actions";
-import type {
-  ScheduleSlot,
-  WorkloadFitResult,
-  TimetableClash,
+import {
+  groupTeachersForSelect,
+  type SelectableTeacher,
+  type ScheduleSlot,
+  type WorkloadFitResult,
+  type TimetableClash,
 } from "@/lib/timetableEngine";
 
 export const DAYS_OF_WEEK = [
@@ -49,6 +55,114 @@ export const DAYS_OF_WEEK = [
 ] as const;
 
 export type DayOfWeek = (typeof DAYS_OF_WEEK)[number];
+
+export const SUBJECT_COLOR_PALETTE = [
+  {
+    key: "blue",
+    card: "bg-[#007AFF]/[0.08] border-[#007AFF]/25 hover:border-[#007AFF]/50 dark:bg-[#0A84FF]/[0.14] dark:border-[#0A84FF]/30 dark:hover:border-[#0A84FF]/60",
+    accent: "bg-[#007AFF] dark:bg-[#0A84FF]",
+    title: "text-[#0056B3] dark:text-[#64B5FF]",
+    badge: "bg-[#007AFF]/12 text-[#0056B3] dark:bg-[#0A84FF]/20 dark:text-[#64B5FF]",
+  },
+  {
+    key: "indigo",
+    card: "bg-[#5856D6]/[0.08] border-[#5856D6]/25 hover:border-[#5856D6]/50 dark:bg-[#5E5CE6]/[0.15] dark:border-[#5E5CE6]/30 dark:hover:border-[#5E5CE6]/60",
+    accent: "bg-[#5856D6] dark:bg-[#5E5CE6]",
+    title: "text-[#3634A3] dark:text-[#A5A3FF]",
+    badge: "bg-[#5856D6]/12 text-[#3634A3] dark:bg-[#5E5CE6]/20 dark:text-[#A5A3FF]",
+  },
+  {
+    key: "teal",
+    card: "bg-[#00A3C4]/[0.08] border-[#00A3C4]/25 hover:border-[#00A3C4]/50 dark:bg-[#5AC8FA]/[0.14] dark:border-[#5AC8FA]/30 dark:hover:border-[#5AC8FA]/60",
+    accent: "bg-[#00A3C4] dark:bg-[#5AC8FA]",
+    title: "text-[#006B80] dark:text-[#70D7FF]",
+    badge: "bg-[#00A3C4]/12 text-[#006B80] dark:bg-[#5AC8FA]/20 dark:text-[#70D7FF]",
+  },
+  {
+    key: "emerald",
+    card: "bg-[#248A3D]/[0.08] border-[#248A3D]/25 hover:border-[#248A3D]/50 dark:bg-[#30D158]/[0.14] dark:border-[#30D158]/30 dark:hover:border-[#30D158]/60",
+    accent: "bg-[#34C759] dark:bg-[#30D158]",
+    title: "text-[#1B6A2E] dark:text-[#5EE07E]",
+    badge: "bg-[#34C759]/15 text-[#1B6A2E] dark:bg-[#30D158]/20 dark:text-[#5EE07E]",
+  },
+  {
+    key: "amber",
+    card: "bg-[#B45309]/[0.08] border-[#B45309]/25 hover:border-[#B45309]/50 dark:bg-[#FFD60A]/[0.13] dark:border-[#FFD60A]/30 dark:hover:border-[#FFD60A]/60",
+    accent: "bg-[#D97706] dark:bg-[#FFD60A]",
+    title: "text-[#785A00] dark:text-[#FFE047]",
+    badge: "bg-[#FFCC00]/20 text-[#785A00] dark:bg-[#FFD60A]/20 dark:text-[#FFE047]",
+  },
+  {
+    key: "orange",
+    card: "bg-[#FF9500]/[0.09] border-[#FF9500]/25 hover:border-[#FF9500]/50 dark:bg-[#FF9F0A]/[0.14] dark:border-[#FF9F0A]/30 dark:hover:border-[#FF9F0A]/60",
+    accent: "bg-[#FF9500] dark:bg-[#FF9F0A]",
+    title: "text-[#9E4400] dark:text-[#FFB340]",
+    badge: "bg-[#FF9500]/15 text-[#9E4400] dark:bg-[#FF9F0A]/20 dark:text-[#FFB340]",
+  },
+  {
+    key: "purple",
+    card: "bg-[#AF52DE]/[0.08] border-[#AF52DE]/25 hover:border-[#AF52DE]/50 dark:bg-[#BF5AF2]/[0.14] dark:border-[#BF5AF2]/30 dark:hover:border-[#BF5AF2]/60",
+    accent: "bg-[#AF52DE] dark:bg-[#BF5AF2]",
+    title: "text-[#7828A3] dark:text-[#D88BFF]",
+    badge: "bg-[#AF52DE]/12 text-[#7828A3] dark:bg-[#BF5AF2]/20 dark:text-[#D88BFF]",
+  },
+  {
+    key: "pink",
+    card: "bg-[#FF2D55]/[0.08] border-[#FF2D55]/25 hover:border-[#FF2D55]/50 dark:bg-[#FF375F]/[0.14] dark:border-[#FF375F]/30 dark:hover:border-[#FF375F]/60",
+    accent: "bg-[#FF2D55] dark:bg-[#FF375F]",
+    title: "text-[#B80D32] dark:text-[#FF708D]",
+    badge: "bg-[#FF2D55]/12 text-[#B80D32] dark:bg-[#FF375F]/20 dark:text-[#FF708D]",
+  },
+  {
+    key: "mint",
+    card: "bg-[#00875A]/[0.08] border-[#00875A]/25 hover:border-[#00875A]/50 dark:bg-[#63E6BE]/[0.13] dark:border-[#63E6BE]/30 dark:hover:border-[#63E6BE]/60",
+    accent: "bg-[#00875A] dark:bg-[#63E6BE]",
+    title: "text-[#006644] dark:text-[#7EF0CE]",
+    badge: "bg-[#00875A]/12 text-[#006644] dark:bg-[#63E6BE]/20 dark:text-[#7EF0CE]",
+  },
+  {
+    key: "cyan",
+    card: "bg-[#32ADE6]/[0.09] border-[#32ADE6]/25 hover:border-[#32ADE6]/50 dark:bg-[#64D2FF]/[0.13] dark:border-[#64D2FF]/30 dark:hover:border-[#64D2FF]/60",
+    accent: "bg-[#0071A4] dark:bg-[#64D2FF]",
+    title: "text-[#00557D] dark:text-[#8CE0FF]",
+    badge: "bg-[#32ADE6]/15 text-[#00557D] dark:bg-[#64D2FF]/20 dark:text-[#8CE0FF]",
+  },
+] as const;
+
+export function getSubjectColorToken(subjectKey?: string | null) {
+  const raw = (subjectKey || "").trim();
+  if (!raw) return SUBJECT_COLOR_PALETTE[0];
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return SUBJECT_COLOR_PALETTE[Math.abs(hash) % SUBJECT_COLOR_PALETTE.length]!;
+}
+
+export function isNonSchedulablePeriod(periodType?: string | null): boolean {
+  const t = (periodType || "").toUpperCase();
+  return t === "BREAK" || t === "LUNCH" || t === "ASSEMBLY" || t === "SNACK_BREAK";
+}
+
+function getTodayDayOfWeek(): DayOfWeek {
+  const map: Record<number, DayOfWeek> = {
+    1: "MONDAY",
+    2: "TUESDAY",
+    3: "WEDNESDAY",
+    4: "THURSDAY",
+    5: "FRIDAY",
+    6: "SATURDAY",
+  };
+  return map[new Date().getDay()] || "MONDAY";
+}
+
+function isCurrentTimeInPeriod(startTime?: string, endTime?: string): boolean {
+  if (!startTime || !endTime) return false;
+  const now = new Date();
+  const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  return hhmm >= startTime.slice(0, 5) && hhmm <= endTime.slice(0, 5);
+}
 
 export interface RoomOption {
   id: string;
@@ -100,8 +214,9 @@ export interface QuickTimetableProps {
     subject: { id: string; name: string; code?: string | undefined; subjectType?: string | undefined };
     teacher?: { id: string; email: string } | null | undefined;
   }>;
-  teachers: Array<{ id: string; email: string; name?: string | undefined }>;
+  teachers: SelectableTeacher[];
   rooms?: RoomOption[] | undefined;
+  gradeLevel?: string | undefined;
   bellPeriods?: Array<{
     id: string;
     periodNumber: number;
@@ -110,6 +225,16 @@ export interface QuickTimetableProps {
     endTime: string;
     periodType?: string | undefined;
   }> | undefined;
+  saturdayBellPeriods?: Array<{
+    id: string;
+    periodNumber: number;
+    name: string;
+    startTime: string;
+    endTime: string;
+    periodType?: string | undefined;
+  }> | undefined;
+  bellScheduleSource?: "CLASS_CUSTOM" | "SCHOOL_DEFAULT" | undefined;
+  isFiveDayBoard?: boolean | undefined;
   timetable: TimetableRecord[];
   isAdmin: boolean;
   onSectionChange?: ((newSectionId: string) => void) | undefined;
@@ -123,7 +248,11 @@ export function QuickTimetable({
   classSubjects,
   teachers,
   rooms = [],
+  gradeLevel,
   bellPeriods,
+  saturdayBellPeriods,
+  bellScheduleSource,
+  isFiveDayBoard = false,
   timetable,
   isAdmin,
   onSectionChange,
@@ -140,6 +269,52 @@ export function QuickTimetable({
     return [];
   }, [bellPeriods]);
 
+  const satBellByPeriod = useMemo(() => {
+    const map = new Map<number, NonNullable<QuickTimetableProps["saturdayBellPeriods"]>[number]>();
+    if (saturdayBellPeriods && saturdayBellPeriods.length > 0) {
+      for (const p of saturdayBellPeriods) {
+        map.set(p.periodNumber, p);
+      }
+    }
+    return map;
+  }, [saturdayBellPeriods]);
+
+  const hasSaturdaySchedule = satBellByPeriod.size > 0;
+  const isSaturdayHalfDay =
+    hasSaturdaySchedule && satBellByPeriod.size < effectivePeriods.length;
+
+  // Mobile active day tab state (Universal Scroll-and-Click Law: 390px zero overflow)
+  const [activeMobileDay, setActiveMobileDay] = useState<DayOfWeek>("MONDAY");
+
+  const mobilePeriods = useMemo(() => {
+    if (activeMobileDay === "SATURDAY" && hasSaturdaySchedule) {
+      return [...(saturdayBellPeriods || [])].sort(
+        (a, b) => a.periodNumber - b.periodNumber,
+      );
+    }
+    return effectivePeriods;
+  }, [activeMobileDay, hasSaturdaySchedule, saturdayBellPeriods, effectivePeriods]);
+
+  const staleTimeSlotCount = useMemo(() => {
+    const wkMap = new Map(effectivePeriods.map((p) => [p.periodNumber, p]));
+    let count = 0;
+    for (const t of timetable) {
+      if (t.sectionId !== sectionId || !t.startTime || !t.endTime) continue;
+      const bell =
+        t.dayOfWeek === "SATURDAY" && hasSaturdaySchedule
+          ? satBellByPeriod.get(t.periodNumber)
+          : wkMap.get(t.periodNumber);
+      if (!bell) continue;
+      if (
+        String(t.startTime).slice(0, 5) !== String(bell.startTime).slice(0, 5) ||
+        String(t.endTime).slice(0, 5) !== String(bell.endTime).slice(0, 5)
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [timetable, sectionId, effectivePeriods, satBellByPeriod, hasSaturdaySchedule]);
+
   // Target section for "Copy to section" tool
   const otherSections = useMemo(
     () => sections.filter((s) => s.id !== sectionId),
@@ -149,14 +324,12 @@ export function QuickTimetable({
     otherSections[0]?.id || "",
   );
 
-  // Mobile active day tab state (Universal Scroll-and-Click Law: 390px zero overflow)
-  const [activeMobileDay, setActiveMobileDay] = useState<DayOfWeek>("MONDAY");
-
   // Modals & confirmation dialog states
   const [slotModalOpen, setSlotModalOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [deleteSlotConfirmOpen, setDeleteSlotConfirmOpen] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showAllTeacherDepts, setShowAllTeacherDepts] = useState(false);
   const [clashError, setClashError] = useState<string | null>(null);
 
   // Timetable Generator Preview Modal states (F13)
@@ -500,28 +673,42 @@ export function QuickTimetable({
   return (
     <div className="space-y-4">
       {/* ─── TOOLBAR & CONTROLS ───────────────────────────────────────────── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white bg-card border border-gray-200 dark:border-border/40 p-3 rounded-2xl shadow-xs">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-card border border-border/50 dark:border-border/60 p-3 rounded-2xl shadow-xs">
         {/* Left: Section switcher */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-bold text-gray-500 uppercase">
-            Section:
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+            Section
           </span>
-          <div className="flex items-center gap-1 bg-gray-100 bg-muted/60 p-1 rounded-xl">
+          <div className="flex items-center gap-1 bg-muted/80 dark:bg-card-elevated p-1 rounded-xl border border-border/30">
             {sections.map((sec) => (
               <button
                 key={sec.id}
                 type="button"
                 onClick={() => onSectionChange?.(sec.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition min-h-[36px] ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition min-h-[36px] ${
                   sectionId === sec.id
-                    ? "bg-white bg-card text-primary shadow-xs"
-                    : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                    ? "bg-card-elevated dark:bg-[#3A3A3C] text-primary dark:text-[#0A84FF] shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Section {sec.name}
               </button>
             ))}
           </div>
+          {bellScheduleSource && (
+            <Link
+              href={`/academics/setup/bell-schedule?classId=${classId}`}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition hover:opacity-85 ${
+                bellScheduleSource === "CLASS_CUSTOM"
+                  ? "bg-primary/10 text-primary border-primary/25"
+                  : "bg-muted/70 text-muted-foreground border-border/50"
+              }`}
+              title="Open Bell Schedule Studio for this class"
+            >
+              <Clock className="w-3 h-3" />
+              {bellScheduleSource === "CLASS_CUSTOM" ? "Custom Bell" : "School Default"}
+            </Link>
+          )}
         </div>
 
         {/* Right: Generation, Copy & Clear tools (Admin only) */}
@@ -530,10 +717,10 @@ export function QuickTimetable({
             {/* Tool: Generate Timetable (F13) */}
             <button
               type="button"
-              disabled={isPending || isPreviewLoading}
+              disabled={isPending || isPreviewLoading || effectivePeriods.length === 0}
               onClick={handleOpenGenerateModal}
               title="Generate deterministic timetable with workload & clash check"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-primary text-white hover:bg-primary/95 transition min-h-[38px] shadow-sm disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-primary dark:bg-[#0A84FF] text-white hover:opacity-95 transition min-h-[38px] shadow-xs disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Generate Timetable</span>
@@ -542,26 +729,26 @@ export function QuickTimetable({
             {/* Tool: Copy Monday */}
             <button
               type="button"
-              disabled={isPending}
+              disabled={isPending || effectivePeriods.length === 0}
               onClick={handleCopyMonday}
               title="Copy Monday's periods to Tue-Sat"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-gray-200 dark:border-border/40 bg-white bg-muted/60 hover:bg-gray-50 dark:hover:bg-muted/60 text-gray-700 dark:text-gray-200 transition min-h-[38px] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-border/60 bg-muted/50 dark:bg-card-elevated hover:bg-muted text-foreground transition min-h-[38px] disabled:opacity-50"
             >
-              <Copy className="w-3.5 h-3.5 text-primary" />
+              <Copy className="w-3.5 h-3.5 text-primary dark:text-[#0A84FF]" />
               <span className="hidden sm:inline">Copy Monday to Week</span>
               <span className="sm:hidden">Copy Mon</span>
             </button>
 
             {/* Tool: Copy to Section */}
             {otherSections.length > 0 && (
-              <div className="inline-flex items-center gap-1 bg-gray-50 dark:bg-muted/40 border border-gray-200 dark:border-border/40 p-1 rounded-xl">
+              <div className="inline-flex items-center gap-1 bg-muted/50 dark:bg-card-elevated border border-border/60 p-1 rounded-xl">
                 <select
                   value={targetSectionId}
                   onChange={(e) => setTargetSectionId(e.target.value)}
-                  className="bg-transparent text-xs font-medium text-gray-700 dark:text-gray-200 px-2 py-1 focus:outline-hidden"
+                  className="bg-transparent text-xs font-medium text-foreground px-2 py-1 focus:outline-hidden"
                 >
                   {otherSections.map((s) => (
-                    <option key={s.id} value={s.id}>
+                    <option key={s.id} value={s.id} className="bg-card text-foreground">
                       To Sec {s.name}
                     </option>
                   ))}
@@ -570,7 +757,7 @@ export function QuickTimetable({
                   type="button"
                   disabled={isPending || !targetSectionId}
                   onClick={handleCopySection}
-                  className="px-2.5 py-1 text-xs font-bold bg-primary text-white rounded-lg hover:bg-primary/95 disabled:opacity-50 transition"
+                  className="px-2.5 py-1 text-xs font-semibold bg-primary dark:bg-[#0A84FF] text-white rounded-lg hover:opacity-95 disabled:opacity-50 transition"
                 >
                   Copy
                 </button>
@@ -591,6 +778,22 @@ export function QuickTimetable({
           </div>
         )}
       </div>
+
+      {/* ─── STALE BELL TIME INDICATOR ────────────────────────────────────── */}
+      {staleTimeSlotCount > 0 && isAdmin && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              <strong>{staleTimeSlotCount}</strong> scheduled slot(s) have older bell times. Re-apply in{" "}
+              <Link href={`/academics/setup/bell-schedule?classId=${classId}`} className="underline font-semibold">
+                Bell Schedule Studio
+              </Link>{" "}
+              or refresh to sync.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* ─── BATCH CONFLICT BANNER (All-or-nothing copy/commit guard) ─────── */}
       {batchConflict && (
@@ -660,224 +863,411 @@ export function QuickTimetable({
         />
       )}
 
-      {/* ─── DESKTOP TIMETABLE GRID (md:block >= 768px) ───────────────────── */}
-      <div className="hidden md:block bg-white bg-card border border-gray-200 dark:border-border/40 rounded-2xl shadow-xs overflow-x-auto">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr className="bg-gray-50/75 dark:bg-muted/30 border-b border-gray-200 dark:border-border/40 text-[11px] font-bold uppercase text-gray-500">
-              <th className="p-3 w-32 sticky left-0 bg-gray-50 dark:bg-muted/60 z-10">
-                Period
-              </th>
-              {DAYS_OF_WEEK.map((d) => (
-                <th key={d} className="p-3 min-w-[140px]">
-                  {d.slice(0, 3)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100 dark:divide-border/40">
-            {effectivePeriods.map((period) => (
-              <tr key={period.periodNumber} className="hover:bg-gray-50/40 dark:hover:bg-muted/20">
-                {/* Period timing column (Sticky Left) */}
-                <td className="p-3 font-semibold text-gray-700 dark:text-gray-300 bg-gray-50/50 dark:bg-muted/20 sticky left-0 z-10 border-r border-gray-100 dark:border-border/40">
-                  <div className="font-bold text-gray-900 dark:text-white">
-                    {period.name}
-                  </div>
-                  <div className="text-[10px] text-gray-400 font-mono mt-0.5">
-                    {period.startTime} - {period.endTime}
-                  </div>
-                  {period.periodType && period.periodType !== "REGULAR" && (
-                    <span className="inline-block mt-1 text-[9px] font-bold px-1.5 py-0.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-md">
-                      {period.periodType}
-                    </span>
-                  )}
-                </td>
-
-                {/* Days of week */}
-                {DAYS_OF_WEEK.map((day) => {
-                  const entry = timetable.find(
-                    (t) =>
-                      t.sectionId === sectionId &&
-                      t.dayOfWeek === day &&
-                      t.periodNumber === period.periodNumber,
-                  );
+      {/* ─── BELL SCHEDULE EMPTY STATE ────────────────────────────────────── */}
+      {effectivePeriods.length === 0 ? (
+        <div className="bg-card border border-border/50 dark:border-border/60 rounded-2xl p-8 text-center shadow-xs max-w-lg mx-auto my-4">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-primary/10 dark:bg-[#0A84FF]/15 text-primary dark:text-[#0A84FF] flex items-center justify-center mb-4">
+            <Clock className="w-6 h-6" />
+          </div>
+          <h3 className="text-base font-semibold text-foreground">
+            Configure your Bell Schedule first
+          </h3>
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-sm mx-auto leading-relaxed">
+            Timetable slots are generated from your school&apos;s period timings, breaks, and assembly blocks.
+          </p>
+          {isAdmin ? (
+            <Link
+              href="/academics/setup/bell-schedule"
+              className="mt-5 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary dark:bg-[#0A84FF] text-white text-xs font-semibold hover:opacity-95 transition min-h-[40px] shadow-xs"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              Configure Bell Schedule
+            </Link>
+          ) : (
+            <p className="mt-4 text-xs font-medium text-muted-foreground">
+              Ask your school administrator to set up the Bell Schedule.
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* ─── DESKTOP TIMETABLE GRID (md:block >= 768px) ───────────────── */}
+          <div className="hidden md:block bg-card border border-border/50 dark:border-border/60 rounded-2xl shadow-xs overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="header-fabric sticky top-0 z-20 bg-card/90 backdrop-blur-md border-b border-border/60 dark:border-border/80 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                  <th className="p-3 w-36 sticky left-0 z-20 bg-card/95 backdrop-blur-md border-r border-border/50 dark:border-border/70 text-foreground/80">
+                    Period
+                  </th>
+                  {DAYS_OF_WEEK.map((d) => {
+                    const isToday = d === getTodayDayOfWeek();
+                    return (
+                      <th
+                        key={d}
+                        className={`p-3 min-w-[148px] border-r border-border/35 dark:border-border/50 last:border-r-0 ${
+                          isToday
+                            ? "bg-primary/[0.08] dark:bg-[#0A84FF]/[0.14] text-primary dark:text-[#0A84FF]"
+                            : ""
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          {d.slice(0, 3)}
+                          {d === "SATURDAY" && isFiveDayBoard && (
+                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground">
+                              Off
+                            </span>
+                          )}
+                          {d === "SATURDAY" && !isFiveDayBoard && isSaturdayHalfDay && (
+                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                              Half-Day
+                            </span>
+                          )}
+                          {isToday && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-primary dark:bg-[#0A84FF]" />
+                          )}
+                        </span>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/35 dark:divide-border/50">
+                {effectivePeriods.map((period) => {
+                  const nonSched = isNonSchedulablePeriod(period.periodType);
+                  const todayDay = getTodayDayOfWeek();
+                  const isLiveNow = isCurrentTimeInPeriod(period.startTime, period.endTime);
 
                   return (
-                    <td
-                      key={day}
-                      onClick={() => handleOpenSlot(day, period)}
-                      className={`p-2 transition align-top ${
-                        isAdmin
-                          ? "cursor-pointer hover:bg-primary/5 group"
-                          : ""
-                      }`}
+                    <tr
+                      key={period.periodNumber}
+                      className={nonSched ? "" : "hover:bg-muted/25 dark:hover:bg-white/[0.02]"}
                     >
-                      {entry ? (
-                        <div
-                          className={`p-2.5 rounded-xl border transition group-hover:border-primary/40 group-hover:shadow-xs ${
-                            entry.isManualOverride
-                              ? "border-purple-300 dark:border-purple-800/60 bg-purple-50/50 dark:bg-purple-950/20"
-                              : "border-primary/20 bg-primary/5 dark:bg-primary/10"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-bold text-xs text-gray-900 dark:text-white block truncate">
-                              {entry.subject?.name || "Free Period"}
-                            </span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {entry.isManualOverride && (
-                                <span className="text-[9px] font-bold px-1 py-0.2 bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 rounded">
-                                  Manual
-                                </span>
-                              )}
-                              {isAdmin && (
-                                <span className="text-[10px] text-primary font-bold opacity-0 group-hover:opacity-100 transition">
-                                  Edit
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <span className="text-[10px] text-gray-500 dark:text-gray-400 block truncate mt-0.5">
-                            {entry.teacher?.email || "No teacher"}
+                      {/* Period timing column (Sticky Left) */}
+                      <td
+                        className={`px-3.5 py-2.5 sticky left-0 z-10 bg-card/95 backdrop-blur-sm border-r border-border/50 dark:border-border/70 align-top ${
+                          isLiveNow
+                            ? "border-l-[3px] border-l-primary dark:border-l-[#0A84FF] bg-primary/[0.05] dark:bg-[#0A84FF]/[0.08]"
+                            : ""
+                        }`}
+                      >
+                        <div className="text-[13px] font-semibold text-foreground leading-tight">
+                          {period.name}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground font-mono tabular-nums mt-0.5">
+                          {formatTime12h(period.startTime)} – {formatTime12h(period.endTime)}
+                        </div>
+                        {period.periodType && period.periodType !== "REGULAR" && (
+                          <span className="inline-block mt-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 bg-muted text-muted-foreground rounded-md">
+                            {period.periodType}
                           </span>
-                          {(entry.room?.code || entry.roomNumber) && (
-                            <span className="text-[10px] text-gray-400 block font-mono mt-0.5">
-                              Rm {entry.room?.code || entry.roomNumber}
+                        )}
+                      </td>
+
+                      {nonSched ? (
+                        <>
+                          <td
+                            colSpan={5}
+                            className="bg-muted/50 dark:bg-[#2C2C2E]/60 px-4 py-2.5 text-center border-r border-border/35 dark:border-border/50"
+                          >
+                            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-card/85 dark:bg-[#1C1C1E]/90 border border-border/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                              {period.periodType === "LUNCH" ? (
+                                <Utensils className="w-3.5 h-3.5" />
+                              ) : period.periodType === "ASSEMBLY" ? (
+                                <Users className="w-3.5 h-3.5" />
+                              ) : (
+                                <Coffee className="w-3.5 h-3.5" />
+                              )}
+                              {period.name} ({(period.periodType || "BREAK").replace("_", " ")})
                             </span>
-                          )}
-                        </div>
+                          </td>
+                          <td className="bg-muted/35 dark:bg-[#2C2C2E]/40 px-2 py-2.5 text-center">
+                            {isFiveDayBoard ? (
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                                Weekend · 5-Day
+                              </span>
+                            ) : hasSaturdaySchedule && !satBellByPeriod.has(period.periodNumber) ? (
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                                Dispersed · Half-Day
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                {(satBellByPeriod.get(period.periodNumber)?.name || period.name)}
+                              </span>
+                            )}
+                          </td>
+                        </>
                       ) : (
-                        <div className="min-h-[56px] border border-dashed border-gray-200 dark:border-border/40 rounded-xl flex items-center justify-center text-[11px] text-gray-400 group-hover:border-primary/40 group-hover:text-primary transition">
-                          {isAdmin ? (
-                            <span className="inline-flex items-center gap-1 font-medium">
-                              <Plus className="w-3 h-3" />
-                              Add
-                            </span>
-                          ) : (
-                            "—"
-                          )}
-                        </div>
+                        DAYS_OF_WEEK.map((day) => {
+                          if (day === "SATURDAY" && isFiveDayBoard) {
+                            return (
+                              <td
+                                key={day}
+                                className="p-2 border-r border-border/35 dark:border-border/50 last:border-r-0 align-middle bg-muted/20 dark:bg-white/[0.01]"
+                              >
+                                <div className="min-h-[68px] rounded-xl border border-dashed border-border/40 flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                                  Weekend · 5-Day
+                                </div>
+                              </td>
+                            );
+                          }
+                          const satBell =
+                            day === "SATURDAY" && hasSaturdaySchedule
+                              ? satBellByPeriod.get(period.periodNumber)
+                              : undefined;
+                          const isSaturdayDispersed =
+                            day === "SATURDAY" && hasSaturdaySchedule && !satBell;
+
+                          if (isSaturdayDispersed) {
+                            return (
+                              <td
+                                key={day}
+                                className="p-2 border-r border-border/35 dark:border-border/50 last:border-r-0 align-middle bg-muted/25 dark:bg-white/[0.015]"
+                              >
+                                <div className="min-h-[68px] rounded-xl border border-dashed border-border/40 flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                                  Dispersed · Half-Day
+                                </div>
+                              </td>
+                            );
+                          }
+
+                          const effectiveSlotPeriod = satBell ?? period;
+                          const hasSatTimeDiff =
+                            Boolean(satBell) &&
+                            (satBell!.startTime.slice(0, 5) !== period.startTime.slice(0, 5) ||
+                              satBell!.endTime.slice(0, 5) !== period.endTime.slice(0, 5));
+
+                          const entry = timetable.find(
+                            (t) =>
+                              t.sectionId === sectionId &&
+                              t.dayOfWeek === day &&
+                              t.periodNumber === period.periodNumber,
+                          );
+                          const csMatch = entry?.subjectId
+                            ? classSubjects.find((cs) => cs.subjectId === entry.subjectId)
+                            : undefined;
+                          const subjectType = csMatch?.subject?.subjectType;
+                          const palette = getSubjectColorToken(
+                            entry?.subjectId || entry?.subject?.code || entry?.subject?.name,
+                          );
+                          const isCellLive = isLiveNow && day === todayDay;
+                          const isUnassigned = Boolean(entry && !entry.teacherId);
+
+                          return (
+                            <td
+                              key={day}
+                              onClick={() => handleOpenSlot(day, effectiveSlotPeriod)}
+                              className={`p-2 border-r border-border/35 dark:border-border/50 last:border-r-0 transition align-top ${
+                                isAdmin ? "cursor-pointer group" : ""
+                              }`}
+                            >
+                              {hasSatTimeDiff && satBell && (
+                                <div className="mb-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[9px] font-mono font-semibold">
+                                  SAT {formatTime12h(satBell.startTime)}–{formatTime12h(satBell.endTime)}
+                                </div>
+                              )}
+                              {entry ? (
+                                <div
+                                  className={`relative overflow-hidden pl-3 pr-2.5 py-2.5 rounded-xl border transition ${palette.card} ${
+                                    isCellLive
+                                      ? "ring-2 ring-primary/70 dark:ring-[#0A84FF]/80 shadow-sm"
+                                      : isUnassigned
+                                        ? "ring-1 ring-[#FF3B30]/60 dark:ring-[#FF453A]/60"
+                                        : ""
+                                  }`}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className={`absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full ${palette.accent}`}
+                                  />
+                                  <div className="flex items-start justify-between gap-1.5">
+                                    <span className={`font-semibold text-xs leading-snug block truncate ${palette.title}`}>
+                                      {entry.subject?.name || "Free Period"}
+                                    </span>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {subjectType && subjectType !== "CORE" && (
+                                        <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md ${palette.badge}`}>
+                                          {subjectType.slice(0, 4)}
+                                        </span>
+                                      )}
+                                      {entry.isManualOverride && (
+                                        <span className="text-[9px] font-semibold px-1.5 py-0.5 bg-muted/90 text-muted-foreground rounded-md">
+                                          Manual
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-1 mt-1">
+                                    <span className="text-[11px] text-muted-foreground block truncate">
+                                      {entry.teacher?.name || entry.teacher?.email || "No teacher"}
+                                    </span>
+                                    {isUnassigned && (
+                                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-[#FF3B30]/12 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF6961] shrink-0">
+                                        Unassigned
+                                      </span>
+                                    )}
+                                  </div>
+                                  {(entry.room?.code || entry.roomNumber) && (
+                                    <span className="text-[10px] text-muted-foreground/90 block font-mono tabular-nums mt-1">
+                                      Rm {entry.room?.code || entry.roomNumber}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="min-h-[68px] rounded-xl border border-dashed border-border/60 dark:border-border/70 bg-transparent group-hover:bg-primary/[0.04] dark:group-hover:bg-[#0A84FF]/[0.08] group-hover:border-primary/50 flex items-center justify-center text-[11px] font-medium text-muted-foreground group-hover:text-primary transition-all">
+                                  {isAdmin ? (
+                                    <span className="inline-flex items-center gap-1 opacity-75 group-hover:opacity-100">
+                                      <Plus className="w-3 h-3" />
+                                      Assign
+                                    </span>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        })
                       )}
-                    </td>
+                    </tr>
                   );
                 })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+              </tbody>
+            </table>
+          </div>
 
-      {/* ─── MOBILE REFLOW: DAY TABS & SINGLE-DAY COLUMN (< md / 390px) ───── */}
-      <div className="block md:hidden space-y-3">
-        {/* Day Tabs Navigation (Universal Scroll-and-Click Law: zero overflow at 390px) */}
-        <div className="grid grid-cols-6 gap-1 bg-gray-100 dark:bg-muted/40 p-1.5 rounded-2xl">
-          {DAYS_OF_WEEK.map((d) => {
-            const isSelected = activeMobileDay === d;
-            return (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setActiveMobileDay(d)}
-                className={`py-2 text-xs font-bold rounded-xl transition min-h-[38px] text-center ${
-                  isSelected
-                    ? "bg-white bg-card text-primary shadow-xs"
-                    : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                }`}
-              >
-                {d.slice(0, 3)}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Day Header Status */}
-        <div className="flex items-center justify-between px-1">
-          <span className="text-xs font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wide">
-            {activeMobileDay} Schedule
-          </span>
-          <span className="text-[11px] text-gray-400 font-medium">
-            {timetable.filter((t) => t.sectionId === sectionId && t.dayOfWeek === activeMobileDay).length} of {effectivePeriods.length} periods set
-          </span>
-        </div>
-
-        {/* Single-Day Vertical Period Cards */}
-        <div className="space-y-2">
-          {effectivePeriods.map((period) => {
-            const entry = timetable.find(
-              (t) =>
-                t.sectionId === sectionId &&
-                t.dayOfWeek === activeMobileDay &&
-                t.periodNumber === period.periodNumber,
-            );
-
-            return (
-              <div
-                key={period.periodNumber}
-                onClick={() => handleOpenSlot(activeMobileDay, period)}
-                className={`p-3 rounded-2xl border transition ${
-                  isAdmin ? "cursor-pointer active:scale-[0.99]" : ""
-                } ${
-                  entry
-                    ? entry.isManualOverride
-                      ? "bg-purple-50/30 dark:bg-purple-950/20 border-purple-200 dark:border-purple-900/40 shadow-xs"
-                      : "bg-white bg-card border-primary/20 hover:border-primary/40 shadow-xs"
-                    : "bg-gray-50/50 dark:bg-muted/20 border-dashed border-gray-200 dark:border-border/40"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs text-gray-900 dark:text-white">
-                      {period.name}
-                    </span>
-                    <span className="text-[11px] font-mono text-gray-400">
-                      {period.startTime} - {period.endTime}
-                    </span>
-                    {period.periodType && period.periodType !== "REGULAR" && (
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-md">
-                        {period.periodType}
-                      </span>
+          {/* ─── MOBILE REFLOW: DAY TABS & SINGLE-DAY COLUMN (< md / 390px) ───── */}
+          <div className="block md:hidden space-y-3">
+            <div className="grid grid-cols-6 gap-1 bg-muted/80 dark:bg-card-elevated p-1 rounded-2xl border border-border/30">
+              {DAYS_OF_WEEK.map((d) => {
+                const isSelected = activeMobileDay === d;
+                const isToday = d === getTodayDayOfWeek();
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setActiveMobileDay(d)}
+                    className={`py-2 text-xs font-semibold rounded-xl transition min-h-[40px] flex flex-col items-center justify-center gap-0.5 ${
+                      isSelected
+                        ? "bg-card-elevated dark:bg-[#3A3A3C] text-primary dark:text-[#0A84FF] shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span>{d.slice(0, 3)}</span>
+                    {isToday && (
+                      <span className="w-1 h-1 rounded-full bg-primary dark:bg-[#0A84FF]" />
                     )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {entry?.isManualOverride && (
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 rounded">
-                        Manual
-                      </span>
-                    )}
-                    {isAdmin && (
-                      <span className="text-[11px] font-bold text-primary">
-                        {entry ? "Edit" : "+ Add"}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                  </button>
+                );
+              })}
+            </div>
 
-                {entry ? (
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0 flex-1">
-                      <span className="font-semibold text-gray-800 dark:text-gray-100 block truncate">
-                        {entry.subject?.name || "Free Period"}
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
+                {activeMobileDay} Schedule
+              </span>
+              <span className="text-[11px] text-muted-foreground font-medium tabular-nums">
+                {timetable.filter((t) => t.sectionId === sectionId && t.dayOfWeek === activeMobileDay).length} of {mobilePeriods.filter((p) => !isNonSchedulablePeriod(p.periodType)).length} periods set
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {mobilePeriods.map((period) => {
+                const nonSched = isNonSchedulablePeriod(period.periodType);
+                if (nonSched) {
+                  return (
+                    <div
+                      key={period.periodNumber}
+                      className="h-10 rounded-xl bg-muted/50 dark:bg-[#2C2C2E]/60 border border-border/40 px-3 flex items-center justify-between text-[11px] font-semibold text-muted-foreground"
+                    >
+                      <span className="inline-flex items-center gap-1.5 uppercase tracking-wider">
+                        {period.periodType === "LUNCH" ? (
+                          <Utensils className="w-3.5 h-3.5" />
+                        ) : period.periodType === "ASSEMBLY" ? (
+                          <Users className="w-3.5 h-3.5" />
+                        ) : (
+                          <Coffee className="w-3.5 h-3.5" />
+                        )}
+                        {period.name}
                       </span>
-                      <span className="text-[11px] text-gray-500 dark:text-gray-400 block truncate">
-                        {entry.teacher?.email || "No teacher assigned"}
+                      <span className="font-mono tabular-nums">
+                        {formatTime12h(period.startTime)} – {formatTime12h(period.endTime)}
                       </span>
                     </div>
-                    {(entry.room?.code || entry.roomNumber) && (
-                      <span className="text-[10px] font-mono text-gray-400 bg-gray-100 bg-muted/60 px-2 py-1 rounded-lg shrink-0">
-                        Rm {entry.room?.code || entry.roomNumber}
-                      </span>
+                  );
+                }
+
+                const entry = timetable.find(
+                  (t) =>
+                    t.sectionId === sectionId &&
+                    t.dayOfWeek === activeMobileDay &&
+                    t.periodNumber === period.periodNumber,
+                );
+                const palette = getSubjectColorToken(
+                  entry?.subjectId || entry?.subject?.code || entry?.subject?.name,
+                );
+
+                return (
+                  <div
+                    key={period.periodNumber}
+                    onClick={() => handleOpenSlot(activeMobileDay, period)}
+                    className={`relative overflow-hidden pl-3.5 pr-3 py-3 rounded-2xl border transition ${
+                      isAdmin ? "cursor-pointer active:scale-[0.99]" : ""
+                    } ${
+                      entry
+                        ? palette.card
+                        : "bg-card/40 border-dashed border-border/60"
+                    }`}
+                  >
+                    {entry && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full ${palette.accent}`}
+                      />
+                    )}
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-xs text-foreground">
+                          {period.name}
+                        </span>
+                        <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                          {formatTime12h(period.startTime)} – {formatTime12h(period.endTime)}
+                        </span>
+                      </div>
+                      {isAdmin && (
+                        <span className="text-[11px] font-semibold text-primary dark:text-[#0A84FF]">
+                          {entry ? "Edit" : "+ Assign"}
+                        </span>
+                      )}
+                    </div>
+
+                    {entry ? (
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <span className={`font-semibold block truncate ${palette.title}`}>
+                            {entry.subject?.name || "Free Period"}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground block truncate">
+                            {entry.teacher?.name || entry.teacher?.email || "No teacher assigned"}
+                          </span>
+                        </div>
+                        {(entry.room?.code || entry.roomNumber) && (
+                          <span className="text-[10px] font-mono tabular-nums text-muted-foreground bg-muted/60 px-2 py-1 rounded-lg shrink-0">
+                            Rm {entry.room?.code || entry.roomNumber}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-muted-foreground italic">
+                        Unscheduled / Free Period
+                      </div>
                     )}
                   </div>
-                ) : (
-                  <div className="text-[11px] text-gray-400 italic">
-                    Unscheduled / Free Period
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* ─── QUICK-FILL SLOT MODAL (AppModal size="sm") ────────────────────── */}
       <AppModal
@@ -930,7 +1320,7 @@ export function QuickTimetable({
             <div className="flex items-center gap-2 text-xs text-gray-500 font-mono bg-gray-50 dark:bg-muted/40 p-2.5 rounded-xl border border-gray-100 dark:border-border/40">
               <Clock className="w-3.5 h-3.5 text-gray-400" />
               <span>
-                {activeSlot.startTime} – {activeSlot.endTime}
+                {formatTime12h(activeSlot.startTime)} – {formatTime12h(activeSlot.endTime)}
               </span>
             </div>
           )}
@@ -962,7 +1352,7 @@ export function QuickTimetable({
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1 min-h-[34px] ${
                   formData.subjectId === ""
                     ? "bg-gray-800 text-white dark:bg-muted dark:text-foreground shadow-xs"
-                    : "bg-gray-100 bg-muted/60 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-muted/60"
+                    : "bg-muted/60 text-foreground hover:bg-gray-200 dark:hover:bg-muted/60"
                 }`}
               >
                 {formData.subjectId === "" && <Check className="w-3 h-3" />}
@@ -980,7 +1370,7 @@ export function QuickTimetable({
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1 min-h-[34px] ${
                       isSelected
                         ? "bg-primary text-white shadow-xs"
-                        : "border border-gray-200 dark:border-border/40 bg-white bg-muted/60 text-gray-700 dark:text-gray-300 hover:border-primary/50"
+                        : "border border-gray-200 dark:border-border/40 bg-muted/60 text-foreground hover:border-primary/50"
                     }`}
                   >
                     {isSelected && <Check className="w-3 h-3" />}
@@ -1022,21 +1412,52 @@ export function QuickTimetable({
             {showAdvanced && (
               <div className="mt-3 space-y-3 p-3 bg-gray-50/70 dark:bg-muted/30 rounded-xl border border-gray-100 dark:border-border/40 animate-fade-in">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">
-                    Teacher
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-bold uppercase text-gray-400">
+                      Teacher
+                    </label>
+                    {(() => {
+                      const grouped = groupTeachersForSelect({
+                        teachers,
+                        gradeLevel,
+                        subjectName: selectedClassSubject?.subject?.name,
+                        showAllDepartments: showAllTeacherDepts,
+                        selectedTeacherId: formData.teacherId,
+                      });
+                      return grouped.hasWingMatches ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllTeacherDepts((v) => !v)}
+                          className="text-[11px] font-semibold text-primary hover:underline"
+                        >
+                          {showAllTeacherDepts ? "Wing Only" : "Show All Depts"}
+                        </button>
+                      ) : null;
+                    })()}
+                  </div>
                   <select
                     value={formData.teacherId}
                     onChange={(e) =>
                       setFormData({ ...formData, teacherId: e.target.value })
                     }
-                    className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-white bg-muted/60 px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                    className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-background text-foreground px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
                   >
                     <option value="">No Teacher / Free</option>
-                    {teachers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name ? `${t.name} (${t.email})` : t.email}
-                      </option>
+                    {groupTeachersForSelect({
+                      teachers,
+                      gradeLevel,
+                      subjectName: selectedClassSubject?.subject?.name,
+                      showAllDepartments: showAllTeacherDepts,
+                      selectedTeacherId: formData.teacherId,
+                    }).groups.map((grp) => (
+                      <optgroup key={grp.label} label={grp.label}>
+                        {grp.teachers.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
+                            {t.designationName ? ` · ${t.designationName}` : ""}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>
@@ -1060,7 +1481,7 @@ export function QuickTimetable({
                         roomNumber: matched ? matched.code : "",
                       });
                     }}
-                    className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-white bg-muted/60 px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                    className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-background text-foreground px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
                   >
                     <option value="">Unassigned / आवंटित नहीं</option>
                     {!formData.roomId && formData.roomNumber && (
@@ -1085,14 +1506,19 @@ export function QuickTimetable({
                     onChange={(e) =>
                       setFormData({ ...formData, periodType: e.target.value })
                     }
-                    className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-white bg-muted/60 px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                    className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-background text-foreground px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
                   >
                     <option value="REGULAR">Regular Class</option>
+                    <option value="ZERO_PERIOD">Zero Period / Homeroom</option>
                     <option value="LAB">Laboratory</option>
                     <option value="PT">Physical Training / Sports</option>
                     <option value="LIBRARY">Library</option>
+                    <option value="REMEDIAL">Remedial / Coaching</option>
+                    <option value="PREP">Supervised Study Prep</option>
+                    <option value="ACTIVITY">Clubs / SUPW / CAS</option>
+                    <option value="EVENING_GAMES">Evening Games / Sports</option>
                     <option value="ASSEMBLY">Assembly</option>
-                    <option value="FREE">Free Period</option>
+                    <option value="FREE">Free / Rest Period</option>
                   </select>
                 </div>
               </div>
@@ -1130,7 +1556,7 @@ export function QuickTimetable({
                 disabled={isPreviewLoading || isCommitting}
                 onClick={handleOpenGenerateModal}
                 title="Re-run preview calculation"
-                className="px-3 py-2 text-xs font-bold border border-gray-200 dark:border-border/40 bg-white bg-muted/60 hover:bg-gray-50 dark:hover:bg-muted/60 rounded-xl transition min-h-[38px] flex items-center gap-1.5"
+                className="px-3 py-2 text-xs font-bold border border-gray-200 dark:border-border/40 bg-background text-foreground hover:bg-gray-50 dark:hover:bg-muted/60 rounded-xl transition min-h-[38px] flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isPreviewLoading ? "animate-spin" : ""}`} />
                 <span className="hidden sm:inline">Refresh</span>
@@ -1218,7 +1644,7 @@ export function QuickTimetable({
 
                 {/* Fit Metrics Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div className="bg-white bg-card p-2.5 rounded-xl border border-gray-200/80 dark:border-border/40">
+                  <div className="bg-card p-2.5 rounded-xl border border-gray-200/80 dark:border-border/40">
                     <span className="text-[10px] font-bold uppercase text-gray-400 block">
                       Available Periods
                     </span>
@@ -1230,7 +1656,7 @@ export function QuickTimetable({
                     </span>
                   </div>
 
-                  <div className="bg-white bg-card p-2.5 rounded-xl border border-gray-200/80 dark:border-border/40">
+                  <div className="bg-card p-2.5 rounded-xl border border-gray-200/80 dark:border-border/40">
                     <span className="text-[10px] font-bold uppercase text-gray-400 block">
                       Required Periods
                     </span>
@@ -1242,7 +1668,7 @@ export function QuickTimetable({
                     </span>
                   </div>
 
-                  <div className="bg-white bg-card p-2.5 rounded-xl border border-gray-200/80 dark:border-border/40">
+                  <div className="bg-card p-2.5 rounded-xl border border-gray-200/80 dark:border-border/40">
                     <span className="text-[10px] font-bold uppercase text-gray-400 block">
                       {previewData.fitReport.slackOrDeficit >= 0 ? "Slack / Free" : "Deficit"}
                     </span>
@@ -1265,7 +1691,7 @@ export function QuickTimetable({
 
                 {/* Subject Quota Breakdown Table */}
                 {previewData.fitReport.subjectBreakdown.length > 0 && (
-                  <div className="bg-white bg-card rounded-xl border border-gray-200/80 dark:border-border/40 overflow-hidden">
+                  <div className="bg-card rounded-xl border border-gray-200/80 dark:border-border/40 overflow-hidden">
                     <div className="px-3 py-2 border-b border-gray-100 dark:border-border/40 text-[11px] font-bold text-gray-600 dark:text-gray-300">
                       Subject Quota Breakdown
                     </div>
@@ -1375,7 +1801,7 @@ export function QuickTimetable({
                     <p className="text-xs text-gray-600 dark:text-gray-300">
                       Subjects with 0 or multiple active teacher allocations cannot be auto-assigned uniquely. They will be scheduled with the subject assigned, but teachers must be mapped manually:
                     </p>
-                    <div className="bg-white bg-card rounded-xl border border-gray-200/80 dark:border-border/40 divide-y divide-gray-100 dark:divide-border/40 max-h-36 overflow-y-auto">
+                    <div className="bg-card rounded-xl border border-gray-200/80 dark:border-border/40 divide-y divide-gray-100 dark:divide-border/40 max-h-36 overflow-y-auto">
                       {previewData.needsAssignmentReport.map((na) => (
                         <div
                           key={na.subjectId}

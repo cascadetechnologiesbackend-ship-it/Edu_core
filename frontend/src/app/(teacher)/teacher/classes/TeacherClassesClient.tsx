@@ -101,14 +101,14 @@ function TeacherClassesInner({
         /* ─── Condition A: Subject Teacher Workspace ───────────────────── */
         <div className="space-y-4">
           {/* Segmented Tab Switcher */}
-          <div className="flex items-center p-1 rounded-2xl bg-slate-900 border border-slate-800 w-full sm:w-auto self-start shadow-sm overflow-x-auto">
+          <div className="flex items-center p-1 rounded-2xl glass-surface w-full sm:w-auto self-start shadow-sm overflow-x-auto">
             <button
               type="button"
               onClick={() => handleTabSwitch("myday")}
               className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
                 activeTab === "myday"
-                  ? "bg-emerald-600 text-white shadow-md"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-semantic-interactive text-foreground shadow-md"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               <Calendar className="w-3.5 h-3.5" />
@@ -120,8 +120,8 @@ function TeacherClassesInner({
               onClick={() => handleTabSwitch("rosters")}
               className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
                 activeTab === "rosters"
-                  ? "bg-indigo-600 text-white shadow-md"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-semantic-interactive text-foreground shadow-md"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               <Users className="w-3.5 h-3.5" />
@@ -133,8 +133,8 @@ function TeacherClassesInner({
               onClick={() => handleTabSwitch("substitutions")}
               className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
                 activeTab === "substitutions"
-                  ? "bg-amber-600 text-white shadow-md"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-amber-600 text-foreground shadow-md"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               <ArrowRightLeft className="w-3.5 h-3.5" />

@@ -233,10 +233,16 @@ export async function getTeacherMyDayTimeline(dateStr?: string): Promise<Teacher
     }
 
     const dayOfWeek = dayOfWeekEnumVal || "MONDAY";
+    const dayPattern = dayOfWeek === "SATURDAY" ? "SATURDAY" : "WEEKDAY";
 
-    // 1. Fetch School Bell Schedule
+    // 1. Fetch School-Wide Bell Schedule for today's dayPattern
     const bells = await tx.query.bellSchedule.findMany({
-      where: and(eq(bellSchedule.schoolId, school.id), eq(bellSchedule.isActive, true)),
+      where: and(
+        eq(bellSchedule.schoolId, school.id),
+        eq(bellSchedule.isActive, true),
+        isNull(bellSchedule.classId),
+        eq(bellSchedule.dayPattern, dayPattern),
+      ),
       orderBy: [bellSchedule.periodNumber],
     });
 
@@ -420,14 +426,6 @@ export async function getTeacherMyDayTimeline(dateStr?: string): Promise<Teacher
           )
         : null;
 
-      const [startH, startM] = b.startTime.split(":").map(Number);
-      const [endH, endM] = b.endTime.split(":").map(Number);
-      const startDec = (startH ?? 8) + (startM ?? 0) / 60;
-      const endDec = (endH ?? 9) + (endM ?? 0) / 60;
-
-      const isNow = nowHours >= startDec && nowHours < endDec;
-      const isPast = nowHours >= endDec;
-
       let substitutionInfo: MyDayPeriodItem["substitution"] = undefined;
       let effectivePeriod = scheduledPeriod;
 
@@ -448,6 +446,17 @@ export async function getTeacherMyDayTimeline(dateStr?: string): Promise<Teacher
           status: outgoingSub.status,
         };
       }
+
+      const slotStartTime = String(effectivePeriod?.startTime || b.startTime).slice(0, 5);
+      const slotEndTime = String(effectivePeriod?.endTime || b.endTime).slice(0, 5);
+
+      const [startH, startM] = slotStartTime.split(":").map(Number);
+      const [endH, endM] = slotEndTime.split(":").map(Number);
+      const startDec = (startH ?? 8) + (startM ?? 0) / 60;
+      const endDec = (endH ?? 9) + (endM ?? 0) / 60;
+
+      const isNow = nowHours >= startDec && nowHours < endDec;
+      const isPast = nowHours >= endDec;
 
       const isFree =
         !effectivePeriod ||
@@ -481,8 +490,8 @@ export async function getTeacherMyDayTimeline(dateStr?: string): Promise<Teacher
       timeline.push({
         periodNumber: b.periodNumber,
         name: b.name,
-        startTime: b.startTime,
-        endTime: b.endTime,
+        startTime: slotStartTime,
+        endTime: slotEndTime,
         periodType: b.periodType,
         isFree,
         classId,

@@ -208,10 +208,10 @@ export default function MyDayTimeline({
           <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
             {holidayTitle || (isHi ? "विश्राम दिवस" : "Rest Day")}
           </span>
-          <h3 className="text-lg font-bold text-white pt-1">
+          <h3 className="text-lg font-bold text-foreground pt-1">
             {isHi ? "आज कोई कक्षाएं निर्धारित नहीं हैं" : "No Classes Scheduled Today"}
           </h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">
+          <p className="text-xs text-muted-foreground max-w-sm mx-auto">
             {isHi
               ? "विद्यालय आज बंद है। अपने दिन का आनंद लें और कल की कक्षाओं के लिए तरोताजा रहें।"
               : "School is closed for instructional activities. Rest up and recharge for the week ahead!"}
@@ -235,10 +235,10 @@ export default function MyDayTimeline({
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 uppercase tracking-wide">
               {isHi ? "समय सारिणी लंबित" : "Timetable Setup Pending"}
             </span>
-            <h3 className="text-base font-bold text-white">
+            <h3 className="text-base font-bold text-foreground">
               {isHi ? "आपकी समय सारिणी अभी प्रकाशित नहीं हुई है" : "Your Timetable is Not Published"}
             </h3>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted-foreground">
               {isHi
                 ? "आपके पास विषय आवंटन मौजूद हैं, लेकिन आज के लिए कोई पीरियड समय सारिणी में निर्धारित नहीं है।"
                 : "You hold subject and class allocations, but no timetable periods have been published for today."}
@@ -247,15 +247,15 @@ export default function MyDayTimeline({
         </div>
 
         {missingAllocationsSummary && missingAllocationsSummary.length > 0 && (
-          <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3 space-y-1.5">
-            <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wide">
+          <div className="rounded-xl bg-muted/40 border border-border p-3 space-y-1.5">
+            <div className="text-[11px] font-bold text-foreground/80 uppercase tracking-wide">
               {isHi ? "आवंटित कक्षाएं व विषय:" : "Your Allocated Class-Subjects:"}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {missingAllocationsSummary.map((alloc, idx) => (
                 <span
                   key={idx}
-                  className="px-2 py-0.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 border border-slate-700/60"
+                  className="px-2 py-0.5 rounded-lg text-xs font-medium bg-muted text-foreground/90 border border-border"
                 >
                   {alloc}
                 </span>
@@ -279,14 +279,14 @@ export default function MyDayTimeline({
 
   if (periods.length === 0) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 text-center space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+      <div className="rounded-2xl border border-border glass-surface p-8 text-center space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-muted text-muted-foreground flex items-center justify-center mx-auto">
           <Clock className="w-6 h-6" />
         </div>
-        <h3 className="text-base font-bold text-white">
+        <h3 className="text-base font-bold text-foreground">
           {isHi ? "कोई समय सारणी निर्धारित नहीं है" : "No Timetable Periods Scheduled"}
         </h3>
-        <p className="text-xs text-slate-400 max-w-sm mx-auto">
+        <p className="text-xs text-muted-foreground max-w-sm mx-auto">
           {isHi
             ? `${dayOfWeek} के लिए कोई पीरियड या घंटी कार्यक्रम निर्धारित नहीं है।`
             : `There are no scheduled teaching periods or bell schedule entries for ${dayOfWeek}.`}
@@ -303,17 +303,17 @@ export default function MyDayTimeline({
     return (
       <div
         data-testid="timeline-no-allocation-card"
-        className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 text-center space-y-3"
+        className="rounded-2xl border border-border glass-surface p-8 text-center space-y-3"
       >
-        <div className="w-12 h-12 rounded-2xl bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+        <div className="w-12 h-12 rounded-2xl bg-muted text-muted-foreground flex items-center justify-center mx-auto">
           <BookOpen className="w-6 h-6" />
         </div>
-        <h3 className="text-base font-bold text-white">
+        <h3 className="text-base font-bold text-foreground">
           {isHi
             ? "कोई शिक्षण आवंटन सक्रिय नहीं है"
             : "No Teaching Allocation Active"}
         </h3>
-        <p className="text-xs text-slate-400 max-w-sm mx-auto">
+        <p className="text-xs text-muted-foreground max-w-sm mx-auto">
           {isHi
             ? "आपको अभी तक कोई कक्षा या विषय आवंटित नहीं किया गया है। कृपया अपने स्कूल प्रशासक से संपर्क करें।"
             : "You do not have any active class or subject allocations yet. Please contact your school administrator to assign your teaching schedule."}
@@ -334,11 +334,11 @@ export default function MyDayTimeline({
       {/* ─── Timeline Date Header ────────────────────────────────────────── */}
       <div className="flex items-center justify-between px-1">
         <div>
-          <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
+          <h2 className="text-sm font-extrabold text-foreground flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             {isHi ? "आज का कार्यक्रम" : "Today's Schedule"} · {dayOfWeek} ({date})
           </h2>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-muted-foreground">
             {isHi
               ? "समय सारणी, लाइव क्लासवर्क और प्रतिस्थापन स्थिति।"
               : "Choreographed bell schedule with live lesson plan status and substitution overlays."}
@@ -347,7 +347,7 @@ export default function MyDayTimeline({
       </div>
 
       {/* ─── Vertical Choreographed Timeline ─────────────────────────────── */}
-      <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-slate-800">
+      <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-muted">
         {periods.map((period) => {
           const isLessonDone = period.lessonPlan?.status === "COMPLETED";
 
@@ -359,9 +359,9 @@ export default function MyDayTimeline({
                   period.isNow
                     ? "bg-emerald-500 border-slate-950 ring-4 ring-emerald-500/20 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
                     : isLessonDone
-                    ? "bg-emerald-600 border-slate-900"
+                    ? "bg-semantic-interactive border-slate-900"
                     : period.isFree
-                    ? "bg-slate-800 border-slate-700"
+                    ? "bg-muted border-border"
                     : "bg-slate-700 border-slate-900"
                 }`}
               />
@@ -372,19 +372,19 @@ export default function MyDayTimeline({
                   period.isNow
                     ? "border-emerald-500/50 bg-gradient-to-r from-emerald-950/20 via-slate-900/90 to-slate-900/90 ring-1 ring-emerald-500/30"
                     : period.isFree
-                    ? "border-slate-800/60 bg-slate-950/40 text-slate-400"
-                    : "border-slate-800 bg-slate-900/80 hover:border-slate-700"
+                    ? "border-border bg-muted/40 text-muted-foreground"
+                    : "border-border glass-surface hover:border-border"
                 }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   {/* Left Period Info */}
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-black text-white font-mono">
+                      <span className="text-xs font-black text-foreground font-mono">
                         {isHi ? `पीरियड ${period.periodNumber}` : `Period ${period.periodNumber}`}
                       </span>
 
-                      <span className="text-xs text-slate-400 font-mono flex items-center gap-1">
+                      <span className="text-xs text-muted-foreground font-mono flex items-center gap-1">
                         <Clock className="w-3 h-3 text-slate-500" />
                         {period.startTime} – {period.endTime}
                       </span>
@@ -422,7 +422,7 @@ export default function MyDayTimeline({
                     </div>
 
                     {period.isFree ? (
-                      <div className="flex items-center gap-2 text-xs text-slate-400 pt-0.5">
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground pt-0.5">
                         <Coffee className="w-3.5 h-3.5 text-slate-500" />
                         <span>
                           {period.periodType === "LUNCH"
@@ -434,15 +434,15 @@ export default function MyDayTimeline({
                       </div>
                     ) : (
                       <div>
-                        <div className="text-sm font-bold text-white flex items-center gap-2">
+                        <div className="text-sm font-bold text-foreground flex items-center gap-2">
                           <span>
                             {period.className} · {isHi ? "वर्ग" : "Section"} {period.sectionName}
                           </span>
-                          <span className="text-slate-400 font-normal">|</span>
+                          <span className="text-muted-foreground font-normal">|</span>
                           <span className="text-emerald-400">{period.subjectName}</span>
                         </div>
 
-                        <div className="flex items-center gap-3 text-[11px] text-slate-400 mt-1">
+                        <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-1">
                           <span className="flex items-center gap-1">
                             <MapPin className="w-3 h-3 text-slate-500" />
                             {period.roomNumber || "Main Building"}
@@ -479,8 +479,8 @@ export default function MyDayTimeline({
                             disabled={isPending}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm ${
                               period.isNow
-                                ? "bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-emerald-900/40 shadow-md"
-                                : "bg-emerald-700/80 hover:bg-emerald-600 text-white border border-emerald-600/50"
+                                ? "bg-semantic-interactive hover:bg-emerald-500 text-foreground font-black shadow-emerald-900/40 shadow-md"
+                                : "bg-emerald-700/80 hover:bg-semantic-interactive text-foreground border border-emerald-600/50"
                             } disabled:opacity-50 cursor-pointer`}
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -491,7 +491,7 @@ export default function MyDayTimeline({
                             onClick={() => handleOpenCompleteModal(period)}
                             disabled={isPending}
                             title={isHi ? "कक्षा कार्य विवरण दर्ज करें" : "Record classwork details & homework"}
-                            className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all flex items-center gap-1 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-muted hover:bg-slate-700 text-foreground/80 border border-border transition-all flex items-center gap-1 cursor-pointer"
                           >
                             <BookmarkCheck className="w-3.5 h-3.5" />
                             <span className="hidden sm:inline">{isHi ? "कक्षा कार्य दर्ज करें" : "Mark classwork done"}</span>
@@ -514,7 +514,7 @@ export default function MyDayTimeline({
           onClose={handleCloseModal}
           size="lg"
           title={
-            <div className="flex items-center gap-2 text-white">
+            <div className="flex items-center gap-2 text-foreground">
               <BookmarkCheck className="w-5 h-5 text-emerald-400" />
               <span>
                 {isHi ? "कक्षा कार्य दर्ज करें" : "Mark Classwork Done"} · {modalPeriod.className} - {modalPeriod.sectionName}
@@ -529,7 +529,7 @@ export default function MyDayTimeline({
         >
           <form onSubmit={handleSubmitClasswork} className="space-y-4 pt-2">
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">
+              <label className="block text-xs font-bold text-foreground/80 mb-1">
                 {isHi ? "पाठ / अध्याय (Chapter / Unit)" : "Chapter / Unit"} *
               </label>
               <input
@@ -538,12 +538,12 @@ export default function MyDayTimeline({
                 value={formData.chapterName}
                 onChange={(e) => setFormData({ ...formData, chapterName: e.target.value })}
                 placeholder="e.g. Unit 3: Linear Equations"
-                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">
+              <label className="block text-xs font-bold text-foreground/80 mb-1">
                 {isHi ? "आज पढ़ाया गया विषय (Topic Taught)" : "Topic Taught"} *
               </label>
               <input
@@ -552,19 +552,19 @@ export default function MyDayTimeline({
                 value={formData.title}
                 onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                 placeholder="e.g. Solving Equations with Variables on Both Sides"
-                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             {filteredTopics.length > 0 && (
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">
+                <label className="block text-xs font-bold text-foreground/80 mb-1">
                   {isHi ? "पाठ्यक्रम विषय लिंक करें (Syllabus Link)" : "Link Syllabus Topic"}
                 </label>
                 <select
                   value={formData.syllabusTopicId}
                   onChange={(e) => setFormData({ ...formData, syllabusTopicId: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-emerald-500"
                 >
                   <option value="">
                     {isHi ? "-- कोई विशिष्ट विषय नहीं --" : "-- Select syllabus curriculum topic (Optional) --"}
@@ -579,7 +579,7 @@ export default function MyDayTimeline({
             )}
 
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">
+              <label className="block text-xs font-bold text-foreground/80 mb-1">
                 {isHi ? "शिक्षण उद्देश्य / मुख्य बिंदु (Objectives / Notes)" : "Objectives / Notes"}
               </label>
               <textarea
@@ -587,12 +587,12 @@ export default function MyDayTimeline({
                 value={formData.objectives}
                 onChange={(e) => setFormData({ ...formData, objectives: e.target.value })}
                 placeholder={isHi ? "कक्षा में क्या सिखाया गया..." : "Key learning objectives covered in this period..."}
-                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1 flex items-center justify-between">
+              <label className="block text-xs font-bold text-foreground/80 mb-1 flex items-center justify-between">
                 <span>{isHi ? "गृहकार्य विवरण (Homework Assigned)" : "Homework Assigned"}</span>
                 <span className="text-[10px] text-slate-500 font-normal">
                   {isHi ? "अभिभावक ऐप पर दिखाई देगा" : "Published to Parent Feed"}
@@ -603,7 +603,7 @@ export default function MyDayTimeline({
                 value={formData.homework}
                 onChange={(e) => setFormData({ ...formData, homework: e.target.value })}
                 placeholder={isHi ? "उदा. अभ्यास 3.2 के प्रश्न 1 से 5 हल करें..." : "e.g. Exercise 3.2 Questions 1 to 5 in workbook. Due tomorrow."}
-                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
               <p className="text-[10px] text-slate-500 mt-1">
                 {isHi
@@ -612,19 +612,19 @@ export default function MyDayTimeline({
               </p>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
               <button
                 type="button"
                 onClick={handleCloseModal}
                 disabled={isPending}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 transition-all"
+                className="px-4 py-2 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground bg-muted hover:bg-slate-700 transition-all"
               >
                 {isHi ? "रद्द करें" : "Cancel"}
               </button>
               <button
                 type="submit"
                 disabled={isPending}
-                className="px-4 py-2 rounded-xl text-xs font-black text-white bg-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-900/40 transition-all flex items-center gap-1.5 disabled:opacity-50"
+                className="px-4 py-2 rounded-xl text-xs font-black text-foreground bg-semantic-interactive hover:bg-emerald-500 shadow-md shadow-emerald-900/40 transition-all flex items-center gap-1.5 disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 {isPending

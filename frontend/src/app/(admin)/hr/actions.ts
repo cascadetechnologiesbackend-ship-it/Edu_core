@@ -140,15 +140,17 @@ export async function getDepartments() {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "HR_MANAGER"] as const);
     const school = await requireSchool(ctx);
 
-    const depts = await db.query.departments.findMany({
-      where: eq(departments.schoolId, school.id),
-      with: {
-        hod: true,
-        designations: true,
-        staff: true,
-      },
-      orderBy: [asc(departments.name)],
-    });
+    const depts = await withTenant(school.id, async (tx) =>
+      tx.query.departments.findMany({
+        where: eq(departments.schoolId, school.id),
+        with: {
+          hod: true,
+          designations: true,
+          staff: true,
+        },
+        orderBy: [asc(departments.name)],
+      }),
+    );
 
     return {
       success: true,
@@ -373,14 +375,16 @@ export async function getDesignations(departmentId?: string) {
       conditions.push(eq(designations.departmentId, departmentId));
     }
 
-    const desigs = await db.query.designations.findMany({
-      where: and(...conditions),
-      with: {
-        department: true,
-        staff: true,
-      },
-      orderBy: [asc(designations.name)],
-    });
+    const desigs = await withTenant(school.id, async (tx) =>
+      tx.query.designations.findMany({
+        where: and(...conditions),
+        with: {
+          department: true,
+          staff: true,
+        },
+        orderBy: [asc(designations.name)],
+      }),
+    );
 
     return {
       success: true,
@@ -1664,17 +1668,91 @@ export async function getStaff360(staffId: string) {
     const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "HR_MANAGER", "PRINCIPAL"] as const);
     const school = await requireSchool(ctx);
 
-    const s = await db.query.staff.findFirst({
-      where: and(eq(staff.id, staffId), eq(staff.schoolId, school.id)),
-      with: {
-        department: true,
-        designation: true,
-        user: true,
-        salaryComponents: true,
-        loans: true,
-        documents: true,
-        leaveBalances: true,
-      },
+    const { s, academicAllocations } = await withTenant(school.id, async (tx) => {
+      const staffRow = await tx.query.staff.findFirst({
+        where: and(eq(staff.id, staffId), eq(staff.schoolId, school.id)),
+        with: {
+          department: true,
+          designation: true,
+          user: true,
+          salaryComponents: true,
+          loans: true,
+          documents: true,
+          leaveBalances: true,
+        },
+      });
+
+      if (!staffRow) {
+        return { s: null, academicAllocations: null };
+      }
+
+      let allocs: any = null;
+      let isTeachingFaculty = Boolean(staffRow.designation?.isTeaching);
+      if (!isTeachingFaculty && staffRow.userId) {
+        const teacherRole = await tx.query.roles.findFirst({
+          where: and(eq(roles.schoolId, school.id), eq(roles.name, "TEACHER")),
+          columns: { id: true },
+        });
+        if (teacherRole) {
+          const ur = await tx.query.userRoles.findFirst({
+            where: and(
+              eq(userRoles.schoolId, school.id),
+              eq(userRoles.userId, staffRow.userId),
+              eq(userRoles.roleId, teacherRole.id),
+            ),
+          });
+          if (ur) isTeachingFaculty = true;
+        }
+      }
+
+      if (staffRow.userId && isTeachingFaculty) {
+        const [classSubjs, secTeachers, classTeacherSecs, periods] = await Promise.all([
+          tx.query.classSubjects.findMany({
+            where: and(
+              eq(classSubjects.schoolId, school.id),
+              eq(classSubjects.assignedTeacherId, staffRow.userId),
+            ),
+            with: { class: true, subject: true },
+          }),
+          tx.query.sectionSubjectTeachers.findMany({
+            where: and(
+              eq(sectionSubjectTeachers.schoolId, school.id),
+              eq(sectionSubjectTeachers.teacherId, staffRow.userId),
+            ),
+            with: { section: true, classSubject: { with: { subject: true } } },
+          }),
+          tx.query.sections.findMany({
+            where: and(
+              eq(sections.schoolId, school.id),
+              eq(sections.classTeacherId, staffRow.userId),
+            ),
+            with: { class: true },
+          }),
+          tx.query.timetablePeriods.findMany({
+            where: and(
+              eq(timetablePeriods.schoolId, school.id),
+              eq(timetablePeriods.teacherId, staffRow.userId),
+            ),
+          }),
+        ]);
+
+        allocs = {
+          classSubjects: classSubjs.map((cs) => ({
+            id: cs.id,
+            className: cs.class.displayName,
+            subjectName: cs.subject.name,
+          })),
+          sectionAllocations: secTeachers.map((st) => ({
+            id: st.id,
+            sectionName: st.section.name,
+            subjectName: st.classSubject.subject.name,
+          })),
+          classTeacherOf: classTeacherSecs.map((sec) => `${sec.class.displayName} - ${sec.name}`),
+          weeklyPeriodsCount: periods.length,
+        };
+      }
+
+      return { s: staffRow, academicAllocations: allocs };
     });
 
     if (!s) return { success: false, message: "Staff not found or unauthorized." };
@@ -1688,61 +1766,22 @@ export async function getStaff360(staffId: string) {
     const emergencyContact = decryptData(s.emergencyContactEncrypted) || "";
     const dateOfBirth = decryptData(s.dateOfBirthEncrypted) || "";
     const gender = decryptData(s.genderEncrypted) || "";
+    const rawPan = s.panEncrypted ? decryptData(s.panEncrypted) || "" : "";
+    const rawBankName = s.bankNameEncrypted ? decryptData(s.bankNameEncrypted) || "" : "";
+    const rawBankAcc = s.bankAccountEncrypted ? decryptData(s.bankAccountEncrypted) || "" : "";
+    const rawBankIfsc = s.bankIfscEncrypted ? decryptData(s.bankIfscEncrypted) || "" : "";
 
-    // Academic allocations if teaching faculty or holding TEACHER role (S14-F09)
-    let academicAllocations: any = null;
-    let isTeachingFaculty = Boolean(s.designation?.isTeaching);
-    if (!isTeachingFaculty && s.userId) {
-      const teacherRole = await db.query.roles.findFirst({
-        where: and(eq(roles.schoolId, school.id), eq(roles.name, "TEACHER")),
-        columns: { id: true },
-      });
-      if (teacherRole) {
-        const ur = await db.query.userRoles.findFirst({
-          where: and(
-            eq(userRoles.schoolId, school.id),
-            eq(userRoles.userId, s.userId),
-            eq(userRoles.roleId, teacherRole.id),
-          ),
-        });
-        if (ur) isTeachingFaculty = true;
-      }
-    }
-
-    if (s.userId && isTeachingFaculty) {
-      const [classSubjs, secTeachers, classTeacherSecs, periods] = await Promise.all([
-        db.query.classSubjects.findMany({
-          where: eq(classSubjects.assignedTeacherId, s.userId),
-          with: { class: true, subject: true },
-        }),
-        db.query.sectionSubjectTeachers.findMany({
-          where: eq(sectionSubjectTeachers.teacherId, s.userId),
-          with: { section: true, classSubject: { with: { subject: true } } },
-        }),
-        db.query.sections.findMany({
-          where: eq(sections.classTeacherId, s.userId),
-          with: { class: true },
-        }),
-        db.query.timetablePeriods.findMany({
-          where: eq(timetablePeriods.teacherId, s.userId),
-        }),
-      ]);
-
-      academicAllocations = {
-        classSubjects: classSubjs.map((cs) => ({
-          id: cs.id,
-          className: cs.class.displayName,
-          subjectName: cs.subject.name,
-        })),
-        sectionAllocations: secTeachers.map((st) => ({
-          id: st.id,
-          sectionName: st.section.name,
-          subjectName: st.classSubject.subject.name,
-        })),
-        classTeacherOf: classTeacherSecs.map((sec) => `${sec.class.displayName} - ${sec.name}`),
-        weeklyPeriodsCount: periods.length,
-      };
-    }
+    const panMasked =
+      rawPan.length >= 6
+        ? `${rawPan.slice(0, 3)}${"•".repeat(Math.max(2, rawPan.length - 4))}${rawPan.slice(-1)}`
+        : rawPan
+          ? "••••"
+          : null;
+    const bankAccountLast4 = rawBankAcc.length >= 4 ? rawBankAcc.slice(-4) : rawBankAcc || null;
+    const bankIfscMasked =
+      rawBankIfsc.length >= 6
+        ? `${rawBankIfsc.slice(0, 4)}${"•".repeat(Math.max(2, rawBankIfsc.length - 6))}${rawBankIfsc.slice(-2)}`
+        : rawBankIfsc || null;
 
     return {
       success: true,
@@ -1756,10 +1795,19 @@ export async function getStaff360(staffId: string) {
         email,
         mobile,
         address,
+        state: s.state || "",
+        district: s.district || "",
+        pincode: s.pincode || "",
         emergencyContact,
         dateOfBirth,
         gender,
         aadhaarLast4: s.aadhaarLast4,
+        hasPan: Boolean(rawPan),
+        panMasked,
+        hasBankDetails: Boolean(rawBankName || rawBankAcc || rawBankIfsc),
+        bankName: rawBankName || null,
+        bankAccountLast4,
+        bankIfscMasked,
         departmentId: s.departmentId,
         departmentName: s.department?.name || "â€”",
         designationId: s.designationId,
@@ -1783,6 +1831,13 @@ export async function getStaff360(staffId: string) {
           : null,
         activeLoansCount: s.loans.filter((l) => l.status === "ACTIVE").length,
         documentsCount: s.documents.length,
+        documents: s.documents.map((d) => ({
+          id: d.id,
+          documentType: d.documentType,
+          fileName: d.fileName,
+          fileS3Key: d.fileS3Key,
+          createdAt: d.createdAt,
+        })),
         leaveBalances: s.leaveBalances,
         createdAt: s.createdAt,
       },
@@ -2066,27 +2121,41 @@ export async function uploadStaffDocument(input: {
   fileS3Key: string;
 }) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) return { success: false, message: "Unauthorized" };
+    const ctx = await requireAuth([
+      "SUPER_ADMIN",
+      "SCHOOL_ADMIN",
+      "HR_MANAGER",
+      "PRINCIPAL",
+      "TEACHER",
+    ] as const);
+    const school = await requireSchool(ctx);
 
-    const staffRecord = await db.query.staff.findFirst({
-      where: eq(staff.id, input.staffId),
+    const saved = await withTenant(school.id, async (tx) => {
+      const staffRecord = await tx.query.staff.findFirst({
+        where: and(eq(staff.id, input.staffId), eq(staff.schoolId, school.id)),
+      });
+      if (!staffRecord) return null;
+      if (ctx.role === "TEACHER" && staffRecord.userId !== ctx.userId) {
+        throw new Error("Unauthorized to upload documents for another staff member.");
+      }
+
+      await tx.insert(staffDocuments).values({
+        schoolId: school.id,
+        staffId: input.staffId,
+        documentType: input.documentType,
+        fileName: input.fileName,
+        fileS3Key: input.fileS3Key,
+        uploadedById: ctx.userId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      return true;
     });
 
-    if (!staffRecord) return { success: false, message: "Staff not found" };
-
-    await db.insert(staffDocuments).values({
-      schoolId: staffRecord.schoolId,
-      staffId: input.staffId,
-      documentType: input.documentType,
-      fileName: input.fileName,
-      fileS3Key: input.fileS3Key,
-      uploadedById: session.user.id,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+    if (!saved) return { success: false, message: "Staff not found" };
 
     safeRevalidate("/hr/staff");
+    safeRevalidate(`/hr/staff/${input.staffId}`);
     return { success: true };
   } catch (error: any) {
     return { success: false, message: error.message };
@@ -2861,4 +2930,42 @@ export async function downloadPayslipPdfAction(payslipId: string) {
   } catch (err: any) {
     return { success: false, message: err.message };
   }
+}
+
+
+/**
+ * Returns a short-lived signed preview URL for a staff document, guarded by HR/Admin RBAC,
+ * tenant isolation, and READ audit logging.
+ */
+export async function getStaffDocumentPreviewUrl(staffId: string, docId: string) {
+  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "HR_MANAGER"]);
+  const school = await requireSchool(ctx);
+
+  const doc = await withTenant(school.id, async (tx) => {
+    return tx.query.staffDocuments.findFirst({
+      where: and(
+        eq(staffDocuments.id, docId),
+        eq(staffDocuments.staffId, staffId),
+        eq(staffDocuments.schoolId, school.id)
+      ),
+      columns: { fileS3Key: true, fileName: true },
+    });
+  });
+
+  if (!doc) {
+    return { success: false as const, error: "Document not found." };
+  }
+
+  const { getPresignedDownloadUrl } = await import("@/lib/storage");
+  const url = await getPresignedDownloadUrl(doc.fileS3Key, 900);
+
+  await logHrAudit(
+    ctx,
+    school.id,
+    "READ",
+    "staff_documents",
+    { recordId: docId, purposeId: "hr_staff_document_preview", staffId, fileName: doc.fileName }
+  );
+
+  return { success: true as const, url, fileName: doc.fileName };
 }

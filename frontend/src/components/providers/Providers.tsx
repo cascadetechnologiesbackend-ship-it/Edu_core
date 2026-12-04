@@ -96,6 +96,7 @@ function AppUpdateWatcher() {
   const promptedRef = useRef(false);
 
   useEffect(() => {
+    if (process.env.NODE_ENV !== "production") return;
     const promptRefresh = (waitingWorker?: ServiceWorker | null) => {
       if (promptedRef.current) return;
       promptedRef.current = true;

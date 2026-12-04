@@ -205,7 +205,7 @@ export default function TeacherQuestionBankPage() {
         <button
           type="button"
           onClick={openCreate}
-          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          className="rounded-lg bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted"
         >
           + Add Question
         </button>
@@ -495,7 +495,7 @@ export default function TeacherQuestionBankPage() {
             <button
               type="submit"
               disabled={isPending}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              className="rounded-lg bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
             >
               {isPending ? "Saving..." : "Save Question"}
             </button>
@@ -561,7 +561,7 @@ export default function TeacherQuestionBankPage() {
                     <button
                       type="button"
                       onClick={() => handleStatusChange(q.id, "SUBMITTED")}
-                      className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700"
+                      className="rounded bg-semantic-interactive text-semantic-interactive-foreground px-2.5 py-1 text-xs font-medium text-foreground hover:bg-indigo-700"
                     >
                       Submit
                     </button>

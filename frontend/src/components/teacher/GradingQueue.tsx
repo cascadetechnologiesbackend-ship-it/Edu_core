@@ -207,12 +207,12 @@ export default function GradingQueue({
 
   if (assignments.length === 0) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 text-center space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+      <div className="rounded-2xl border border-border glass-surface p-8 text-center space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-muted text-muted-foreground flex items-center justify-center mx-auto">
           <FileText className="w-6 h-6" />
         </div>
-        <h3 className="text-base font-bold text-white">No Homework or Assignments Found</h3>
-        <p className="text-xs text-slate-400 max-w-sm mx-auto">
+        <h3 className="text-base font-bold text-foreground">No Homework or Assignments Found</h3>
+        <p className="text-xs text-muted-foreground max-w-sm mx-auto">
           You currently have no published assignments in your assigned sections to evaluate.
         </p>
       </div>
@@ -222,27 +222,27 @@ export default function GradingQueue({
   return (
     <div className="space-y-4">
       {/* ─── Top Control Card ──────────────────────────────────────────────── */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 space-y-3 shadow-md backdrop-blur-sm">
+      <div className="rounded-2xl border border-border glass-surface p-4 space-y-3 shadow-md backdrop-blur-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           {/* Assignment Picker */}
           <div className="flex-1">
-            <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+            <label className="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
               Select Assignment to Grade
             </label>
             <div className="relative">
               <select
                 value={selectedId}
                 onChange={(e) => handleSelectAssignment(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-emerald-500 appearance-none pr-8"
+                className="w-full bg-background border border-border text-foreground rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-emerald-500 appearance-none pr-8"
               >
                 {assignments.map((a) => (
-                  <option key={a.id} value={a.id} className="bg-slate-900 text-white">
+                  <option key={a.id} value={a.id} className="bg-card text-foreground">
                     {a.title} ({a.className}-{a.sectionName} · {a.subjectName}) — {a.gradedCount}/
                     {a.totalSubmissions} Graded
                   </option>
                 ))}
               </select>
-              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-2.5 pointer-events-none" />
+              <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-2.5 pointer-events-none" />
             </div>
           </div>
 
@@ -262,7 +262,7 @@ export default function GradingQueue({
               type="button"
               onClick={handleSaveBatch}
               disabled={isPending}
-              className="px-4 py-2 rounded-xl text-xs font-black text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50"
+              className="px-4 py-2 rounded-xl text-xs font-black text-foreground bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
               {isPending ? "Saving..." : "Save Grades"}
@@ -271,25 +271,25 @@ export default function GradingQueue({
         </div>
 
         {/* ─── Emotional UX Progress Strip ─────────────────────────────────── */}
-        <div className="pt-2 border-t border-slate-800/80">
+        <div className="pt-2 border-t border-border">
           <div className="flex items-center justify-between text-xs mb-1.5">
-            <span className="font-semibold text-slate-300 flex items-center gap-1.5">
+            <span className="font-semibold text-foreground/80 flex items-center gap-1.5">
               <span>Evaluation Progress:</span>
-              <span className="text-white font-mono font-bold">
+              <span className="text-foreground font-mono font-bold">
                 {gradedCount} / {totalCount}
               </span>
-              <span className="text-slate-400 font-normal">submissions graded</span>
+              <span className="text-muted-foreground font-normal">submissions graded</span>
             </span>
             <span
               className={`font-black font-mono ${
-                isFullyGraded ? "text-emerald-400" : "text-slate-300"
+                isFullyGraded ? "text-emerald-400" : "text-foreground/80"
               }`}
             >
               {progressPercent}%
             </span>
           </div>
 
-          <div className="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
+          <div className="w-full bg-background rounded-full h-2 overflow-hidden border border-border">
             <div
               className={`h-full transition-all duration-500 rounded-full ${
                 isFullyGraded
@@ -300,22 +300,22 @@ export default function GradingQueue({
             />
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2">
-            <span className="flex items-center gap-1 text-slate-400">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-2">
+            <span className="flex items-center gap-1 text-muted-foreground">
               <span className="inline-block w-2 h-2 rounded-full bg-emerald-400" />
               Max: {maxMarks} marks
             </span>
-            <span className="italic text-slate-400">
-              Tip: Press <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono text-[10px]">Enter</kbd> to jump to next student
+            <span className="italic text-muted-foreground">
+              Tip: Press <kbd className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-[10px]">Enter</kbd> to jump to next student
             </span>
           </div>
         </div>
       </div>
 
       {/* ─── Submissions Roster Grid ───────────────────────────────────────── */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-lg">
-        <div className="px-4 py-3 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between">
-          <span className="text-xs font-bold text-white tracking-wide uppercase">
+      <div className="rounded-2xl border border-border glass-surface overflow-hidden shadow-lg">
+        <div className="px-4 py-3 bg-muted/40 border-b border-border flex items-center justify-between">
+          <span className="text-xs font-bold text-foreground tracking-wide uppercase">
             Student Submissions ({submissions.length})
           </span>
           {isFullyGraded && (
@@ -327,11 +327,11 @@ export default function GradingQueue({
         </div>
 
         {isLoadingSubs ? (
-          <div className="p-8 text-center text-xs text-slate-400">
+          <div className="p-8 text-center text-xs text-muted-foreground">
             Loading student submissions...
           </div>
         ) : submissions.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-400">
+          <div className="p-8 text-center text-xs text-muted-foreground">
             No students found for this assignment.
           </div>
         ) : (
@@ -349,18 +349,18 @@ export default function GradingQueue({
                     sub.plagiarismFlagged
                       ? "bg-rose-950/20 border-l-4 border-rose-500"
                       : isGraded
-                      ? "bg-slate-900/40 hover:bg-slate-800/40"
-                      : "bg-slate-900/80 hover:bg-slate-800/60"
+                      ? "glass-surface hover:bg-muted"
+                      : "glass-surface hover:bg-muted"
                   }`}
                 >
                   {/* Student Identity + Flags */}
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-slate-200 flex items-center justify-center font-bold text-xs shrink-0">
+                    <div className="w-8 h-8 rounded-full bg-muted border border-border text-foreground/90 flex items-center justify-center font-bold text-xs shrink-0">
                       {sub.studentName.charAt(0)}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-white truncate">
+                        <span className="text-xs font-bold text-foreground truncate">
                           {sub.studentName}
                         </span>
                         {sub.isLate && (
@@ -376,7 +376,7 @@ export default function GradingQueue({
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-muted-foreground">
                         Adm: {sub.admissionNumber} {sub.rollNumber ? `· Roll: ${sub.rollNumber}` : ""}
                       </div>
                     </div>
@@ -397,12 +397,12 @@ export default function GradingQueue({
                         value={currentVal}
                         onChange={(e) => handleMarkChange(sub.studentId, e.target.value)}
                         onKeyDown={(e) => handleKeyDown(e, idx)}
-                        className={`w-24 px-3 py-1.5 rounded-xl text-center text-xs font-mono font-bold text-white bg-slate-950 border transition-colors focus:outline-none ${
+                        className={`w-24 px-3 py-1.5 rounded-xl text-center text-xs font-mono font-bold text-foreground bg-background border transition-colors focus:outline-none ${
                           isInvalid
                             ? "border-rose-500 focus:border-rose-400 bg-rose-950/20"
                             : isGraded
                             ? "border-emerald-500/50 focus:border-emerald-400"
-                            : "border-slate-800 focus:border-slate-600"
+                            : "border-border focus:border-slate-600"
                         }`}
                       />
                     </div>
@@ -417,7 +417,7 @@ export default function GradingQueue({
                           [sub.studentId]: e.target.value,
                         }))
                       }
-                      className="w-36 sm:w-48 px-2.5 py-1.5 rounded-xl text-xs text-white bg-slate-950 border border-slate-800 focus:outline-none focus:border-slate-600"
+                      className="w-36 sm:w-48 px-2.5 py-1.5 rounded-xl text-xs text-foreground bg-background border border-border focus:outline-none focus:border-slate-600"
                     />
                   </div>
                 </div>
@@ -427,15 +427,15 @@ export default function GradingQueue({
         )}
 
         {/* Bottom Save Bar */}
-        <div className="p-3 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between">
-          <span className="text-xs text-slate-400">
+        <div className="p-3 bg-muted/40 border-t border-border flex items-center justify-between">
+          <span className="text-xs text-muted-foreground">
             {gradedCount} of {totalCount} students graded
           </span>
           <button
             type="button"
             onClick={handleSaveBatch}
             disabled={isPending || submissions.length === 0}
-            className="px-5 py-2 rounded-xl text-xs font-black text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50"
+            className="px-5 py-2 rounded-xl text-xs font-black text-foreground bg-semantic-interactive hover:bg-emerald-500 transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
             {isPending ? "Saving Changes..." : "Save Batch"}

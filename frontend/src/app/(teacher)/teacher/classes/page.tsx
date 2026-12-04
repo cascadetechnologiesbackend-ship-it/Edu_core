@@ -94,17 +94,17 @@ export default async function TeacherClassesPage({
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
           My Classes &amp; Student Rosters
         </h1>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <p className="text-xs text-muted-foreground mt-0.5">
           Event-driven timetable timeline, one-tap lesson progress, and privacy-shielded Student 360 profiles.
         </p>
       </div>
 
       <Suspense
         fallback={
-          <div className="p-8 text-center text-xs text-slate-400">
+          <div className="p-8 text-center text-xs text-muted-foreground">
             Loading timetable and classroom rosters...
           </div>
         }

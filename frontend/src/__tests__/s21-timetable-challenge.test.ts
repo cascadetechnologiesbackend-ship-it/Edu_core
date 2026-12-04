@@ -6,6 +6,13 @@ import {
   SubjectWorkloadInput,
   ScheduleSlot,
 } from "../lib/timetableEngine";
+import {
+  formatTime12h,
+  getDefaultBellScheduleSlots,
+  computeBellCascadeSlots,
+  computeRetimeSlots,
+  computeRetimeByPeriodType,
+} from "@/lib/examBoardBlueprints";
 
 describe("Sprint 21 Milestone 3: Adversarial Empirical Challenge Suite", () => {
   // ─── 1. Workload Fit Boundary ──────────────────────────────────────────────
@@ -532,6 +539,128 @@ describe("Sprint 21 Milestone 3: Adversarial Empirical Challenge Suite", () => {
       expect(fakeDb[0]?.isActive).toBe(true);
       expect(fakeDb[0]?.subjectId).toBe("sub-new-physics");
       expect(fakeDb[0]?.teacherId).toBe("teacher-new");
+    });
+  });
+
+  // ─── 6. Extended-Day Bell Presets, 12h Formatting & Non-Break Slot Scheduling
+  describe("6. Extended-Day Bell Presets, 12h Format & Bell-Aligned Generation", () => {
+    it("formats 24h HH:MM strings into clean 12-hour AM/PM strings", () => {
+      expect(formatTime12h("07:45")).toBe("7:45 AM");
+      expect(formatTime12h("12:00")).toBe("12:00 PM");
+      expect(formatTime12h("13:15")).toBe("1:15 PM");
+      expect(formatTime12h("18:00")).toBe("6:00 PM");
+    });
+
+    it("differentiates CLASS_9_10 vs CLASS_11_12 and reaches 17:30-18:00 in EXTENDED_DAY", () => {
+      const sec910 = getDefaultBellScheduleSlots("CBSE", "CLASS_9_10", "WEEKDAY", "EXTENDED_DAY");
+      const sr1112 = getDefaultBellScheduleSlots("CBSE", "CLASS_11_12", "WEEKDAY", "EXTENDED_DAY");
+
+      expect(sec910[sec910.length - 1]!.endTime).toBe("17:15");
+      expect(sr1112[sr1112.length - 1]!.endTime).toBe("17:40");
+      expect(sr1112.some((s) => s.periodType === "SNACK_BREAK")).toBe(true);
+      expect(sr1112.some((s) => s.periodType === "EVENING_GAMES")).toBe(true);
+      expect(sr1112.some((s) => s.periodType === "PREP")).toBe(true);
+    });
+
+    it("generateDeterministicSchedule skips Assembly/Break/Lunch periodNumbers when dayPeriodNumbers is supplied", () => {
+      const dayPeriodNumbers = {
+        1: [2, 3, 4, 6, 7], // skips P1 (Assembly) and P5 (Short Break)
+        2: [2, 3, 4, 6, 7],
+        3: [2, 3, 4, 6, 7],
+        4: [2, 3, 4, 6, 7],
+        5: [2, 3, 4, 6, 7],
+        6: [2, 3], // Saturday half-day
+      };
+
+      const res = generateDeterministicSchedule({
+        workingDays: [1, 2, 3, 4, 5, 6],
+        instructionPeriodsPerDay: 5,
+        dayPeriodNumbers,
+        subjects: [
+          { id: "math", name: "Math", weeklyPeriods: 6 },
+          { id: "sci", name: "Science", weeklyPeriods: 6 },
+        ],
+      });
+
+      expect(res.slots.length).toBe(12);
+      expect(res.slots.every((s) => s.periodNumber !== 1 && s.periodNumber !== 5)).toBe(true);
+      expect(res.slots.filter((s) => s.dayOfWeek === 6).every((s) => s.periodNumber <= 3)).toBe(true);
+    });
+
+    it("computeBellCascadeSlots ripples subsequent periods when Lunch is extended 30m -> 60m and guards midnight/backward overlaps", () => {
+      const base = [
+        { id: "p7", periodNumber: 7, name: "Period 5", startTime: "11:10", endTime: "11:50", periodType: "REGULAR" as const },
+        { id: "p8", periodNumber: 8, name: "Lunch Break", startTime: "11:50", endTime: "12:20", periodType: "LUNCH" as const },
+        { id: "p9", periodNumber: 9, name: "Period 6", startTime: "12:20", endTime: "13:00", periodType: "REGULAR" as const },
+      ];
+
+      const rippled = computeBellCascadeSlots({
+        periods: base,
+        editingId: "p8",
+        updated: { periodNumber: 8, name: "Lunch Break", startTime: "11:50", endTime: "12:50", periodType: "LUNCH" },
+        autoShiftSubsequent: true,
+      });
+      expect(rippled.ok).toBe(true);
+      if (rippled.ok) {
+        expect(rippled.shiftedCount).toBe(1);
+        expect(rippled.deltaMinutes).toBe(30);
+        expect(rippled.slots[2]!.startTime).toBe("12:50");
+        expect(rippled.slots[2]!.endTime).toBe("13:30");
+      }
+
+      const backward = computeBellCascadeSlots({
+        periods: base,
+        editingId: "p8",
+        updated: { periodNumber: 8, name: "Lunch Break", startTime: "11:40", endTime: "12:20", periodType: "LUNCH" },
+        autoShiftSubsequent: true,
+      });
+      expect(backward.ok).toBe(false);
+
+      const midnight = computeBellCascadeSlots({
+        periods: [
+          { id: "p1", periodNumber: 1, name: "Evening", startTime: "22:30", endTime: "23:00", periodType: "REGULAR" as const },
+          { id: "p2", periodNumber: 2, name: "Late", startTime: "23:00", endTime: "23:45", periodType: "REGULAR" as const },
+        ],
+        editingId: "p1",
+        updated: { periodNumber: 1, name: "Evening", startTime: "22:30", endTime: "23:30", periodType: "REGULAR" },
+        autoShiftSubsequent: true,
+      });
+      expect(midnight.ok).toBe(false);
+    });
+
+    it("computeRetimeSlots converts all instructional periods to 60m (1 hour) while preserving break durations", () => {
+      const base = getDefaultBellScheduleSlots("CBSE", "CLASS_6_8", "WEEKDAY", "STANDARD_DAY");
+      const retimed = computeRetimeSlots(base, 60);
+      expect(retimed.ok).toBe(true);
+      if (retimed.ok) {
+        const p2 = retimed.slots.find((s) => s.periodNumber === 2)!;
+        const brk = retimed.slots.find((s) => s.periodType === "BREAK")!;
+        expect(p2.startTime).toBe("08:15");
+        expect(p2.endTime).toBe("09:15"); // 1 hour
+        expect(brk.startTime).toBe("11:15");
+        expect(brk.endTime).toBe("11:30"); // break kept at 15m
+      }
+    });
+
+    it("computeRetimeByPeriodType resizes only the target periodType (e.g. REGULAR -> 60m) while keeping LAB/PT/BREAK/LUNCH intact", () => {
+      const base = getDefaultBellScheduleSlots("CBSE", "CLASS_6_8", "WEEKDAY", "STANDARD_DAY");
+      const regularTo60 = computeRetimeByPeriodType(base, "REGULAR", 60);
+      expect(regularTo60.ok).toBe(true);
+      if (regularTo60.ok) {
+        expect(regularTo60.updatedCount).toBe(6); // 6 REGULAR periods
+        const lab = regularTo60.slots.find((s) => s.periodType === "LAB")!;
+        const pt = regularTo60.slots.find((s) => s.periodType === "PT")!;
+        const labDur =
+          Number(lab.endTime.split(":")[0]) * 60 +
+          Number(lab.endTime.split(":")[1]) -
+          (Number(lab.startTime.split(":")[0]) * 60 + Number(lab.startTime.split(":")[1]));
+        const ptDur =
+          Number(pt.endTime.split(":")[0]) * 60 +
+          Number(pt.endTime.split(":")[1]) -
+          (Number(pt.startTime.split(":")[0]) * 60 + Number(pt.startTime.split(":")[1]));
+        expect(labDur).toBe(40);
+        expect(ptDur).toBe(40);
+      }
     });
   });
 });

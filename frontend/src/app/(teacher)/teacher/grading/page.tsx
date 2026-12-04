@@ -115,17 +115,17 @@ export default async function TeacherGradingPage({
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
           Gradebook &amp; Marks Entry
         </h1>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <p className="text-xs text-muted-foreground mt-0.5">
           Fast keyboard-driven evaluation for homework submissions and examination marks.
         </p>
       </div>
 
       <Suspense
         fallback={
-          <div className="p-8 text-center text-xs text-slate-400">
+          <div className="p-8 text-center text-xs text-muted-foreground">
             Loading gradebook workspace...
           </div>
         }

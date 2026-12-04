@@ -63,18 +63,18 @@ export function AttendanceNowFeedCard({
             onClick={() => onOpenWorkbench ? onOpenWorkbench(sec.sectionId) : router.push(`/teacher/attendance?sectionId=${sec.sectionId}`)}
             className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
               sec.isMarked
-                ? "bg-slate-950/40 border-emerald-500/30 hover:border-emerald-500/50"
-                : "bg-slate-950/80 border-slate-700/80 hover:border-amber-500/50"
+                ? "bg-muted/40 border-emerald-500/30 hover:border-emerald-500/50"
+                : "bg-muted/40 border-border hover:border-amber-500/50"
             }`}
           >
             <div>
-              <div className="text-xs font-bold text-white flex items-center gap-1.5">
+              <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <span>{sec.className}-{sec.sectionName}</span>
                 {sec.isMarked && (
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                 )}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
+              <div className="text-[11px] text-muted-foreground mt-0.5">
                 {sec.isMarked
                   ? `${sec.presentCount} present · ${sec.absentCount} absent`
                   : `${sec.totalStudents} students waiting`}

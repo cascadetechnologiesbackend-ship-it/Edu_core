@@ -96,6 +96,9 @@ export async function getTeachersList() {
     displayName: `${t.name} (${t.employeeCode})`,
     employeeCode: t.employeeCode,
     designationName: t.designationName,
+    departmentName: t.departmentName,
+    qualification: t.qualification,
+    isOnLeave: t.isOnLeave,
   }));
 }
 
