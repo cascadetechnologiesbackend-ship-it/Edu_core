@@ -214,10 +214,10 @@ export default async function TeacherWorkHubPage() {
             <Sparkles className="w-3.5 h-3.5" />
             <span>Educator Work Hub</span>
           </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">
+          <h1 className="text-2xl font-bold text-foreground tracking-tight">
             Teaching Work & LMS
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-sm text-muted-foreground mt-1">
             Manage homework, grading, question papers, and syllabus progress.
           </p>
         </div>
@@ -225,39 +225,39 @@ export default async function TeacherWorkHubPage() {
 
       {/* Live Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <div className="flex items-center gap-2 text-xs text-slate-400">
+        <div className="rounded-xl border border-border glass-surface p-3.5">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
             <span>Active Homework</span>
           </div>
-          <div className="text-xl font-bold text-white mt-1">
+          <div className="text-xl font-bold text-foreground mt-1">
             {stats.pendingHomework}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <div className="flex items-center gap-2 text-xs text-slate-400">
+        <div className="rounded-xl border border-border glass-surface p-3.5">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <ClipboardCheck className="w-3.5 h-3.5 text-amber-400" />
             <span>Pending Grading</span>
           </div>
-          <div className="text-xl font-bold text-white mt-1">
+          <div className="text-xl font-bold text-foreground mt-1">
             {stats.pendingSubmissionsToGrade}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <div className="flex items-center gap-2 text-xs text-slate-400">
+        <div className="rounded-xl border border-border glass-surface p-3.5">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Clock className="w-3.5 h-3.5 text-indigo-400" />
             <span>Lesson Plans Due</span>
           </div>
-          <div className="text-xl font-bold text-white mt-1">
+          <div className="text-xl font-bold text-foreground mt-1">
             {stats.lessonPlansDue}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <div className="flex items-center gap-2 text-xs text-slate-400">
+        <div className="rounded-xl border border-border glass-surface p-3.5">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <CheckCircle2 className="w-3.5 h-3.5 text-teal-400" />
             <span>Syllabus Progress</span>
           </div>
-          <div className="text-xl font-bold text-white mt-1">
+          <div className="text-xl font-bold text-foreground mt-1">
             {stats.syllabusProgressPct}%
           </div>
         </div>
@@ -271,7 +271,7 @@ export default async function TeacherWorkHubPage() {
             <Link
               key={card.href}
               href={card.href}
-              className="group rounded-2xl border border-slate-800 bg-slate-900/70 hover:bg-slate-800/70 hover:border-slate-700 p-4 transition-all flex items-start justify-between gap-3"
+              className="group rounded-2xl border border-border glass-surface hover:bg-accent/40 hover:border-border p-4 transition-all flex items-start justify-between gap-3"
             >
               <div className="flex items-start gap-3.5">
                 <div
@@ -281,14 +281,14 @@ export default async function TeacherWorkHubPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">
+                    <h2 className="text-sm font-semibold text-foreground group-hover:text-emerald-300 transition-colors">
                       {card.title}
                     </h2>
-                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-muted text-foreground/80">
                       {card.statLabel}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                     {card.description}
                   </p>
                 </div>

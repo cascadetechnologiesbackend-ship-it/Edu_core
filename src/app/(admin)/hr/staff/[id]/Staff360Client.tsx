@@ -42,6 +42,7 @@ const AddressAutofill = dynamic(
   { ssr: false },
 );
 import { toast } from "sonner";
+import { getStaffDocumentPreviewUrl } from "../../actions";
 import {
   updateStaff,
   updateStaffPhotoAction,
@@ -215,7 +216,10 @@ export function Staff360Client({
       : "",
     qualification: profile.qualification || "",
     experience: profile.experience || "",
-    bankName: "",
+    dateOfBirth: profile.dateOfBirth || "",
+    gender: profile.gender || "MALE",
+    aadhaarLast4: profile.aadhaarLast4 || "",
+    bankName: profile.bankName || "",
     bankAccount: "",
     bankIfsc: "",
     pan: "",
@@ -282,7 +286,21 @@ export function Staff360Client({
       const { formatAddressForStorage } = await import("@/components/forms/AddressAutofill");
       const formattedAddress = formatAddressForStorage(addressValue);
       const res = await updateStaff(profile.id, {
-        ...editFormData,
+        firstName: editFormData.firstName,
+        lastName: editFormData.lastName,
+        mobile: editFormData.mobile,
+        email: editFormData.email,
+        emergencyContact: editFormData.emergencyContact,
+        departmentId: editFormData.departmentId,
+        designationId: editFormData.designationId,
+        contractType: editFormData.contractType,
+        joiningDate: editFormData.joiningDate,
+        qualification: editFormData.qualification,
+        experience: editFormData.experience,
+        ...(editFormData.bankName.trim() ? { bankName: editFormData.bankName.trim() } : {}),
+        ...(editFormData.bankAccount.trim() ? { bankAccount: editFormData.bankAccount.trim() } : {}),
+        ...(editFormData.bankIfsc.trim() ? { bankIfsc: editFormData.bankIfsc.trim().toUpperCase() } : {}),
+        ...(editFormData.pan.trim() ? { pan: editFormData.pan.trim().toUpperCase() } : {}),
         address: formattedAddress,
         pincode: addressValue.pincode || undefined,
         state: addressValue.state || undefined,
@@ -1348,7 +1366,7 @@ export function Staff360Client({
                 </p>
               )}
 
-              {piiData && (
+              {piiData ? (
                 <div className="grid grid-cols-2 gap-2.5 p-3.5 bg-muted/40 border border-border/40 rounded-xl text-xs">
                   <div>
                     <span className="text-muted-foreground block text-[11px]">PAN</span>
@@ -1375,7 +1393,78 @@ export function Staff360Client({
                     </span>
                   </div>
                 </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5 p-3.5 bg-muted/30 border border-border/40 rounded-xl text-xs">
+                  <div>
+                    <span className="text-muted-foreground block text-[11px]">PAN Number</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {profile.panMasked || "Not Provided"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[11px]">Bank Name</span>
+                    <span className="font-semibold text-foreground">
+                      {profile.bankName || "Not Provided"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[11px]">Account Number</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {profile.bankAccountLast4 ? `•••• •••• ${profile.bankAccountLast4}` : "Not Provided"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[11px]">IFSC Code</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {profile.bankIfscMasked || "Not Provided"}
+                    </span>
+                  </div>
+                </div>
               )}
+
+              {/* Staff Onboarding Documents Vault */}
+              <div className="pt-3 border-t border-border/40 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">
+                    Uploaded Onboarding Documents ({Array.isArray(profile.documents) ? profile.documents.length : 0})
+                  </span>
+                </div>
+                {Array.isArray(profile.documents) && profile.documents.length > 0 ? (
+                  <div className="space-y-2">
+                    {profile.documents.map((doc: any) => (
+                      <div
+                        key={doc.id}
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-muted/40 border border-border/40 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-foreground truncate">{doc.fileName}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {String(doc.documentType).replace(/_/g, " ")}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await getStaffDocumentPreviewUrl(profile.id, doc.id);
+                            if (res.success && res.url) {
+                              window.open(res.url, "_blank", "noopener,noreferrer");
+                            } else {
+                              toast.error(res.error || "Unable to open document");
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-[11px] font-semibold hover:bg-primary/20 shrink-0"
+                        >
+                          View
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    No onboarding documents uploaded yet.
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1559,6 +1648,131 @@ export function Staff360Client({
                     setEditFormData({ ...editFormData, qualification: e.target.value })
                   }
                   className="w-full px-3 py-2 border rounded-xl text-xs bg-muted/40 border-border/40 text-foreground focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">
+                  Prior Experience
+                </label>
+                <input
+                  type="text"
+                  value={editFormData.experience}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, experience: e.target.value })
+                  }
+                  placeholder="e.g. 5 Years"
+                  className="w-full px-3 py-2 border rounded-xl text-xs bg-muted/40 border-border/40 text-foreground focus:ring-1 focus:ring-primary"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">
+                  Date of Birth
+                </label>
+                <input
+                  type="date"
+                  value={editFormData.dateOfBirth}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, dateOfBirth: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border rounded-xl text-xs bg-muted/40 border-border/40 text-foreground focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">
+                  Gender
+                </label>
+                <select
+                  value={editFormData.gender}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, gender: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border rounded-xl text-xs bg-muted/40 border-border/40 text-foreground focus:ring-1 focus:ring-primary"
+                >
+                  <option value="MALE">Male</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">
+                  Aadhaar Last 4
+                </label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={editFormData.aadhaarLast4}
+                  onChange={(e) =>
+                    setEditFormData({
+                      ...editFormData,
+                      aadhaarLast4: e.target.value.replace(/\D/g, ""),
+                    })
+                  }
+                  placeholder="1234"
+                  className="w-full px-3 py-2 border rounded-xl text-xs font-mono bg-muted/40 border-border/40 text-foreground focus:ring-1 focus:ring-primary"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">
+                  PAN Number (leave blank to keep existing)
+                </label>
+                <input
+                  type="text"
+                  maxLength={10}
+                  value={editFormData.pan}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, pan: e.target.value.toUpperCase() })
+                  }
+                  placeholder={profile.panMasked || "ABCDE1234F"}
+                  className="w-full px-3 py-2 border rounded-xl text-xs font-mono bg-muted/40 border-border/40 text-foreground focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">
+                  Bank Name
+                </label>
+                <input
+                  type="text"
+                  value={editFormData.bankName}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, bankName: e.target.value })
+                  }
+                  placeholder="State Bank of India"
+                  className="w-full px-3 py-2 border rounded-xl text-xs bg-muted/40 border-border/40 text-foreground focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">
+                  Bank Account Number (leave blank to keep existing)
+                </label>
+                <input
+                  type="text"
+                  value={editFormData.bankAccount}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, bankAccount: e.target.value })
+                  }
+                  placeholder={profile.bankAccountLast4 ? `•••• ${profile.bankAccountLast4}` : "Account number"}
+                  className="w-full px-3 py-2 border rounded-xl text-xs font-mono bg-muted/40 border-border/40 text-foreground focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">
+                  IFSC Code (leave blank to keep existing)
+                </label>
+                <input
+                  type="text"
+                  maxLength={11}
+                  value={editFormData.bankIfsc}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, bankIfsc: e.target.value.toUpperCase() })
+                  }
+                  placeholder={profile.bankIfscMasked || "SBIN0001234"}
+                  className="w-full px-3 py-2 border rounded-xl text-xs font-mono bg-muted/40 border-border/40 text-foreground focus:ring-1 focus:ring-primary"
                 />
               </div>
             </div>

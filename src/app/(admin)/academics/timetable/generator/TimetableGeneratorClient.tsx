@@ -8,6 +8,7 @@ import {
   getRunDetailsAction,
   publishTimetableRunAction,
 } from "./actions";
+import { getSubjectColorToken } from "@/components/academics/QuickTimetable";
 
 interface AcademicYearOption {
   id: string;
@@ -172,27 +173,27 @@ export default function TimetableGeneratorClient({
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6">
+    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 text-foreground">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Generate the school timetable
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted-foreground">
             Configure constraints, run deterministic solver, inspect draft grids, and publish atomically.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <Link
             href="/academics/setup/bell-schedule"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted transition"
           >
             Configure Bell Schedule ({bellPeriodsCount} periods)
           </Link>
           {runId && (
             <Link
               href={`/academics/timetable/compare/${runId}`}
-              className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100"
+              className="rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary dark:text-[#0A84FF] hover:bg-primary/15 transition"
             >
               Side-by-Side Compare
             </Link>
@@ -201,7 +202,7 @@ export default function TimetableGeneratorClient({
       </div>
 
       {bellPeriodsCount === 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-300">
           No active bell schedule found. Please configure period times at{" "}
           <Link href="/academics/setup/bell-schedule" className="font-semibold underline">
             Configure period times
@@ -211,7 +212,7 @@ export default function TimetableGeneratorClient({
       )}
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300">
           {error}
         </div>
       )}
@@ -228,10 +229,10 @@ export default function TimetableGeneratorClient({
             key={s.n}
             type="button"
             onClick={() => setStep(s.n as 1 | 2 | 3 | 4)}
-            className={`rounded-lg border px-3 py-2 text-left ${
+            className={`rounded-xl border px-3 py-2.5 text-left transition ${
               step === s.n
-                ? "border-blue-600 bg-blue-50 text-blue-800"
-                : "border-slate-200 bg-white text-slate-600"
+                ? "border-primary/40 bg-primary/10 text-primary dark:text-[#0A84FF]"
+                : "border-border/60 bg-card text-muted-foreground hover:text-foreground"
             }`}
           >
             {s.label}
@@ -243,18 +244,18 @@ export default function TimetableGeneratorClient({
       {step === 1 && (
         <form
           onSubmit={handleSaveAndGenerate}
-          className="space-y-5 rounded-xl border border-slate-200 bg-white p-6"
+          className="space-y-5 rounded-2xl border border-border/60 bg-card p-6 shadow-xs"
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-foreground">
                 Academic Year
               </label>
               <select
                 value={academicYearId}
                 onChange={(e) => setAcademicYearId(e.target.value)}
                 required
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-xl border border-border bg-background text-foreground px-3 py-2 text-sm"
               >
                 {academicYears.map((y) => (
                   <option key={y.id} value={y.id}>
@@ -264,7 +265,7 @@ export default function TimetableGeneratorClient({
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-foreground">
                 Effective From
               </label>
               <input
@@ -272,13 +273,13 @@ export default function TimetableGeneratorClient({
                 value={effectiveFrom}
                 onChange={(e) => setEffectiveFrom(e.target.value)}
                 required
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-xl border border-border bg-background text-foreground px-3 py-2 text-sm"
               />
             </div>
           </div>
 
           <div>
-            <span className="block text-sm font-medium text-slate-700 mb-2">
+            <span className="block text-sm font-medium text-foreground mb-2">
               Instructional Weekdays
             </span>
             <div className="flex flex-wrap gap-2">
@@ -287,10 +288,10 @@ export default function TimetableGeneratorClient({
                   key={day}
                   type="button"
                   onClick={() => toggleWeekday(day)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                     weekdays.includes(day)
-                      ? "border-blue-600 bg-blue-600 text-white"
-                      : "border-slate-300 bg-white text-slate-700"
+                      ? "border-primary bg-primary dark:bg-[#0A84FF] text-white"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   {day}
@@ -301,7 +302,7 @@ export default function TimetableGeneratorClient({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block text-xs font-medium text-muted-foreground">
                 Max Periods / Teacher / Day ({maxPeriodsPerTeacherDay})
               </label>
               <input
@@ -310,11 +311,11 @@ export default function TimetableGeneratorClient({
                 max={10}
                 value={maxPeriodsPerTeacherDay}
                 onChange={(e) => setMaxPeriodsPerTeacherDay(Number(e.target.value))}
-                className="mt-2 w-full"
+                className="mt-2 w-full accent-primary"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block text-xs font-medium text-muted-foreground">
                 Max Periods / Teacher / Week ({maxPeriodsPerTeacherWeek})
               </label>
               <input
@@ -323,11 +324,11 @@ export default function TimetableGeneratorClient({
                 max={48}
                 value={maxPeriodsPerTeacherWeek}
                 onChange={(e) => setMaxPeriodsPerTeacherWeek(Number(e.target.value))}
-                className="mt-2 w-full"
+                className="mt-2 w-full accent-primary"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block text-xs font-medium text-muted-foreground">
                 Max Consecutive Same Subject ({maxConsecutiveSameSubject})
               </label>
               <input
@@ -336,13 +337,13 @@ export default function TimetableGeneratorClient({
                 max={4}
                 value={maxConsecutiveSameSubject}
                 onChange={(e) => setMaxConsecutiveSameSubject(Number(e.target.value))}
-                className="mt-2 w-full"
+                className="mt-2 w-full accent-primary"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-            <label className="flex items-center gap-2">
+          <div className="grid grid-cols-1 gap-3 text-sm text-foreground sm:grid-cols-2">
+            <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={labRequiresLabRoom}
@@ -350,7 +351,7 @@ export default function TimetableGeneratorClient({
               />
               Practical subjects require LAB room
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={matchLabCategory}
@@ -358,7 +359,7 @@ export default function TimetableGeneratorClient({
               />
               Match subject lab category to room labCategory (WP1)
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={avoidTeacherGaps}
@@ -366,7 +367,7 @@ export default function TimetableGeneratorClient({
               />
               Avoid idle teacher gaps
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={avoidFirstLastForHeavySubjects}
@@ -379,7 +380,7 @@ export default function TimetableGeneratorClient({
           <button
             type="submit"
             disabled={busy || bellPeriodsCount === 0}
-            className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+            className="rounded-xl bg-primary dark:bg-[#0A84FF] px-5 py-2.5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50 transition"
           >
             {busy ? "Generating Draft Timetable..." : "Save Config & Generate Draft"}
           </button>
@@ -388,21 +389,21 @@ export default function TimetableGeneratorClient({
 
       {/* Step 2 & 3: Run & Draft Review */}
       {(step === 2 || step === 3) && (
-        <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        <div className="space-y-5 rounded-2xl border border-border/60 bg-card p-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/50 pb-4">
             <div>
-              <p className="text-xs font-semibold uppercase text-slate-500">
+              <p className="text-xs font-semibold uppercase text-muted-foreground">
                 Run Status: {runStatus || "RUNNING"}
               </p>
-              <p className="text-lg font-bold text-slate-900">
+              <p className="text-lg font-bold text-foreground tabular-nums">
                 Quality Score: {(qualityScore * 100).toFixed(1)}%
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-2 flex-wrap">
               <select
                 value={selectedSectionId}
                 onChange={(e) => setSelectedSectionId(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="rounded-xl border border-border bg-background text-foreground px-3 py-2 text-sm"
               >
                 {sections.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -415,7 +416,7 @@ export default function TimetableGeneratorClient({
                   type="button"
                   disabled={busy}
                   onClick={handlePublish}
-                  className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 transition"
                 >
                   {busy ? "Publishing..." : "Publish Draft Timetable"}
                 </button>
@@ -424,11 +425,11 @@ export default function TimetableGeneratorClient({
           </div>
 
           {diagnostics.length > 0 && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-              <h3 className="text-sm font-semibold text-amber-900">
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4">
+              <h3 className="text-sm font-semibold text-amber-800 dark:text-amber-300">
                 Pre-Flight Diagnostics ({diagnostics.length})
               </h3>
-              <ul className="mt-2 list-disc pl-5 text-xs text-amber-800 space-y-1">
+              <ul className="mt-2 list-disc pl-5 text-xs text-amber-700 dark:text-amber-200 space-y-1">
                 {diagnostics.map((d, i) => (
                   <li key={i}>{d.message}</li>
                 ))}
@@ -437,11 +438,11 @@ export default function TimetableGeneratorClient({
           )}
 
           {unplacedConflicts.length > 0 && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-              <h3 className="text-sm font-semibold text-red-900">
+            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-4">
+              <h3 className="text-sm font-semibold text-rose-700 dark:text-rose-300">
                 Unplaced Subject Slots ({unplacedConflicts.length})
               </h3>
-              <ul className="mt-2 list-disc pl-5 text-xs text-red-800 space-y-1">
+              <ul className="mt-2 list-disc pl-5 text-xs text-rose-600 dark:text-rose-200 space-y-1">
                 {unplacedConflicts.map((c, i) => (
                   <li key={i}>
                     {c.sectionName} — {c.subjectName} ({c.placedPeriods}/{c.requiredPeriods}):{" "}
@@ -452,39 +453,44 @@ export default function TimetableGeneratorClient({
             </div>
           )}
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto rounded-xl border border-border/50">
             <table className="w-full border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 text-left text-slate-600">
-                  <th className="border border-slate-200 p-2">Day</th>
-                  <th className="border border-slate-200 p-2">Period</th>
-                  <th className="border border-slate-200 p-2">Subject</th>
-                  <th className="border border-slate-200 p-2">Teacher</th>
-                  <th className="border border-slate-200 p-2">Room</th>
+                <tr className="bg-muted/50 text-left text-muted-foreground border-b border-border/50">
+                  <th className="p-2.5 font-semibold">Day</th>
+                  <th className="p-2.5 font-semibold">Period</th>
+                  <th className="p-2.5 font-semibold">Subject</th>
+                  <th className="p-2.5 font-semibold">Teacher</th>
+                  <th className="p-2.5 font-semibold">Room</th>
                 </tr>
               </thead>
-              <tbody>
-                {sectionSlots.map((slot, idx) => (
-                  <tr key={idx} className="border-b border-slate-100">
-                    <td className="border border-slate-200 p-2 font-medium">
-                      {slot.dayOfWeek}
-                    </td>
-                    <td className="border border-slate-200 p-2">
-                      P{slot.periodNumber} ({slot.startTime}–{slot.endTime})
-                    </td>
-                    <td className="border border-slate-200 p-2">
-                      {slot.subjectName} ({slot.subjectCode})
-                      {slot.electiveBlockGroup ? ` [${slot.electiveBlockGroup}]` : ""}
-                    </td>
-                    <td className="border border-slate-200 p-2">{slot.teacherName}</td>
-                    <td className="border border-slate-200 p-2">
-                      {slot.roomNumber || "Home Room"}
-                    </td>
-                  </tr>
-                ))}
+              <tbody className="divide-y divide-border/40">
+                {sectionSlots.map((slot, idx) => {
+                  const palette = getSubjectColorToken(slot.subjectCode || slot.subjectName);
+                  return (
+                    <tr key={idx} className="hover:bg-muted/20">
+                      <td className="p-2.5 font-medium text-foreground">
+                        {slot.dayOfWeek}
+                      </td>
+                      <td className="p-2.5 font-mono tabular-nums text-muted-foreground">
+                        P{slot.periodNumber} ({slot.startTime}–{slot.endTime})
+                      </td>
+                      <td className="p-2.5">
+                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg font-semibold ${palette.badge}`}>
+                          {slot.subjectName} ({slot.subjectCode})
+                        </span>
+                        {slot.electiveBlockGroup ? ` [${slot.electiveBlockGroup}]` : ""}
+                      </td>
+                      <td className="p-2.5 text-foreground">{slot.teacherName}</td>
+                      <td className="p-2.5 font-mono text-muted-foreground">
+                        {slot.roomNumber || "Home Room"}
+                      </td>
+                    </tr>
+                  );
+                })}
                 {sectionSlots.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="p-4 text-center text-slate-500">
+                    <td colSpan={5} className="p-6 text-center text-muted-foreground">
                       No draft slots placed for this section.
                     </td>
                   </tr>
@@ -497,25 +503,25 @@ export default function TimetableGeneratorClient({
 
       {/* Step 4: Published Finished State */}
       {step === 4 && publishedSummary && (
-        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-6">
-          <h2 className="text-lg font-bold text-emerald-900">
+        <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-6">
+          <h2 className="text-lg font-bold text-emerald-800 dark:text-emerald-300">
             Timetable published for {publishedSummary.sectionsCount} sections, effective from{" "}
             {publishedSummary.effectiveFrom}
           </h2>
-          <p className="mt-1 text-sm text-emerald-800">
+          <p className="mt-1 text-sm text-emerald-700 dark:text-emerald-200">
             All active section schedules have been atomically updated and Teachers can now view their updated weekly schedule.
           </p>
-          <div className="mt-4 flex gap-3">
+          <div className="mt-4 flex gap-3 flex-wrap">
             <Link
               href="/academics"
-              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 transition"
             >
               View School Timetables
             </Link>
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="rounded-lg border border-emerald-300 bg-white px-4 py-2 text-sm font-medium text-emerald-800"
+              className="rounded-xl border border-emerald-500/40 bg-card px-4 py-2 text-sm font-medium text-emerald-700 dark:text-emerald-300"
             >
               Start Another Run
             </button>

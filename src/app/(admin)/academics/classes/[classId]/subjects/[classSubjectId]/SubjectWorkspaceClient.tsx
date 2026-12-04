@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { groupTeachersForSelect, type SelectableTeacher } from "@/lib/timetableEngine";
 import {
   BookOpen,
   Users,
@@ -175,14 +176,7 @@ export default function SubjectWorkspaceClient({
     completedTopics: number;
     percentage: number;
   };
-  allTeachers: Array<{
-    id: string;
-    email: string;
-    name?: string;
-    displayName?: string;
-    employeeCode?: string;
-    designationName?: string;
-  }>;
+  allTeachers: SelectableTeacher[];
   teachersError?: string | null;
   diagnostics?: {
     activeStaffCount: number;
@@ -310,6 +304,19 @@ export default function SubjectWorkspaceClient({
   const [showAllocateModal, setShowAllocateModal] = useState(false);
   const [allocSectionId, setAllocSectionId] = useState(sections[0]?.id || "");
   const [allocTeacherId, setAllocTeacherId] = useState("");
+  const [showAllTeacherDepts, setShowAllTeacherDepts] = useState(false);
+
+  const groupedAllocTeachers = useMemo(
+    () =>
+      groupTeachersForSelect({
+        teachers: allTeachers,
+        gradeLevel: className,
+        subjectName,
+        showAllDepartments: showAllTeacherDepts,
+        selectedTeacherId: allocTeacherId || selectedLeadTeacherId,
+      }),
+    [allTeachers, className, subjectName, showAllTeacherDepts, allocTeacherId, selectedLeadTeacherId],
+  );
   const [allocIsPrimary, setAllocIsPrimary] = useState(true);
   const [allocOverrideReason, setAllocOverrideReason] = useState("");
   const [allocDate, setAllocDate] = useState(
@@ -1837,19 +1844,42 @@ export default function SubjectWorkspaceClient({
                   )}
                 </div>
               ) : (
-                <select
-                  required
-                  value={allocTeacherId}
-                  onChange={(e) => setAllocTeacherId(e.target.value)}
-                  className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs"
-                >
-                  <option value="">Select teacher</option>
-                  {allTeachers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
-                    </option>
-                  ))}
-                </select>
+                <div className="space-y-1.5">
+                  {groupedAllocTeachers.hasWingMatches && (
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span>
+                        {showAllTeacherDepts
+                          ? `Showing all ${groupedAllocTeachers.totalCount} teachers`
+                          : `Filtered to ${groupedAllocTeachers.wingLabel}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowAllTeacherDepts((v) => !v)}
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        {showAllTeacherDepts ? "Wing Only" : "Show All Depts"}
+                      </button>
+                    </div>
+                  )}
+                  <select
+                    required
+                    value={allocTeacherId}
+                    onChange={(e) => setAllocTeacherId(e.target.value)}
+                    className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs"
+                  >
+                    <option value="">Select teacher</option>
+                    {groupedAllocTeachers.groups.map((grp) => (
+                      <optgroup key={grp.label} label={grp.label}>
+                        {grp.teachers.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
+                            {t.designationName ? ` · ${t.designationName}` : ""}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
               )}
             </div>
 
@@ -1975,18 +2005,41 @@ export default function SubjectWorkspaceClient({
                 )}
               </div>
             ) : (
-              <select
-                value={selectedLeadTeacherId}
-                onChange={(e) => setSelectedLeadTeacherId(e.target.value)}
-                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
-              >
-                <option value="">None / Unassigned</option>
-                {allTeachers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1.5">
+                {groupedAllocTeachers.hasWingMatches && (
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>
+                      {showAllTeacherDepts
+                        ? `Showing all ${groupedAllocTeachers.totalCount} teachers`
+                        : `Filtered to ${groupedAllocTeachers.wingLabel}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTeacherDepts((v) => !v)}
+                      className="font-semibold text-primary hover:underline"
+                    >
+                      {showAllTeacherDepts ? "Wing Only" : "Show All Depts"}
+                    </button>
+                  </div>
+                )}
+                <select
+                  value={selectedLeadTeacherId}
+                  onChange={(e) => setSelectedLeadTeacherId(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                >
+                  <option value="">None / Unassigned</option>
+                  {groupedAllocTeachers.groups.map((grp) => (
+                    <optgroup key={grp.label} label={grp.label}>
+                      {grp.teachers.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.displayName || (t.name ? `${t.name} (${t.email})` : t.email)}
+                          {t.designationName ? ` · ${t.designationName}` : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
             )}
           </div>
           <p className="text-[11px] text-gray-500">

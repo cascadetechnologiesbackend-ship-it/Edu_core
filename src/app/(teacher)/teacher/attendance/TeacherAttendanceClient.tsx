@@ -313,7 +313,7 @@ export default function TeacherAttendanceClient({
                     onClick={() => updateStatus(student.studentId, "PRESENT")}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 ${
                       status === "PRESENT"
-                        ? "bg-semantic-money-in text-white shadow-xs"
+                        ? "bg-semantic-money-in text-foreground shadow-xs"
                         : "bg-muted text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -324,7 +324,7 @@ export default function TeacherAttendanceClient({
                     onClick={() => updateStatus(student.studentId, "ABSENT")}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 ${
                       status === "ABSENT"
-                        ? "bg-semantic-money-owed text-white shadow-xs"
+                        ? "bg-semantic-money-owed text-foreground shadow-xs"
                         : "bg-muted text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -335,7 +335,7 @@ export default function TeacherAttendanceClient({
                     onClick={() => updateStatus(student.studentId, "LATE")}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 ${
                       status === "LATE"
-                        ? "bg-semantic-attention text-white shadow-xs"
+                        ? "bg-semantic-attention text-foreground shadow-xs"
                         : "bg-muted text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -346,7 +346,7 @@ export default function TeacherAttendanceClient({
                     onClick={() => updateStatus(student.studentId, "LEAVE")}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 ${
                       status === "LEAVE"
-                        ? "bg-semantic-interactive text-white shadow-xs"
+                        ? "bg-semantic-interactive text-foreground shadow-xs"
                         : "bg-muted text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -366,7 +366,7 @@ export default function TeacherAttendanceClient({
             type="button"
             onClick={handleSubmit}
             disabled={isPending}
-            className="w-full py-3.5 px-4 rounded-2xl bg-semantic-interactive hover:bg-semantic-interactive/90 active:scale-[0.98] text-white font-bold text-sm transition shadow-level-1 flex items-center justify-center gap-2 disabled:opacity-50"
+            className="w-full py-3.5 px-4 rounded-2xl bg-semantic-interactive hover:bg-semantic-interactive/90 active:scale-[0.98] text-foreground font-bold text-sm transition shadow-level-1 flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
             {isPending ? "Submitting Roll Call..." : "Submit Attendance Register"}

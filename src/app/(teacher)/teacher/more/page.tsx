@@ -120,7 +120,7 @@ const MORE_SECTIONS: { category: string; items: MoreItem[] }[] = [
         description: "Personal details, credentials, biometric ID, and notification preferences.",
         href: "/teacher/profile",
         icon: User,
-        color: "text-slate-400 bg-slate-500/10 border-slate-500/20",
+        color: "text-muted-foreground bg-slate-500/10 border-slate-500/20",
       },
     ],
   },
@@ -131,10 +131,10 @@ export default function TeacherMorePage() {
     <div className="space-y-6 pb-6">
       {/* Header */}
       <div>
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
           Workspace Services
         </h1>
-        <p className="text-xs sm:text-sm text-slate-400 mt-1">
+        <p className="text-xs sm:text-sm text-muted-foreground mt-1">
           Access leave approvals, PTM consultations, staff payroll, and operational tools.
         </p>
       </div>
@@ -143,7 +143,7 @@ export default function TeacherMorePage() {
       <div className="space-y-6">
         {MORE_SECTIONS.map((section) => (
           <div key={section.category} className="space-y-2.5">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground px-1">
               {section.category}
             </h2>
 
@@ -154,7 +154,7 @@ export default function TeacherMorePage() {
                   <Link
                     key={item.href}
                     href={item.href as any}
-                    className="p-4 rounded-2xl border border-slate-800 bg-slate-900/80 hover:bg-slate-850 hover:border-slate-700 transition flex items-start justify-between gap-3 group shadow-sm"
+                    className="p-4 rounded-2xl border border-border glass-surface hover:bg-accent/40 hover:border-border transition flex items-start justify-between gap-3 group shadow-sm"
                   >
                     <div className="flex items-start gap-3">
                       <div
@@ -164,16 +164,16 @@ export default function TeacherMorePage() {
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-bold text-white group-hover:text-emerald-300 transition-colors">
+                          <h3 className="text-sm font-bold text-foreground group-hover:text-emerald-300 transition-colors">
                             {item.title}
                           </h3>
                           {item.badge && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-muted text-foreground/80 border border-border">
                               {item.badge}
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                           {item.description}
                         </p>
                       </div>

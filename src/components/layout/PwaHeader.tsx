@@ -85,7 +85,7 @@ export default function PwaHeader({
           <span className="text-[9px] text-amber-300/70 font-mono shrink-0 ml-2">DPA-DEMO</span>
         </div>
       )}
-      <header className="header-fabric sticky top-0 z-30 bg-slate-900/85 dark:bg-slate-950/85 backdrop-blur-xl border-b border-white/10 px-4 py-2.5 flex items-center justify-between transition-colors">
+      <header className="glass-nav sticky top-0 z-30 border-b px-4 py-2.5 flex items-center justify-between transition-colors pt-safe">
         {/* Brand & Role Identification */}
         <Link
           href={
@@ -106,7 +106,7 @@ export default function PwaHeader({
           </div>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-sm font-bold tracking-tight text-white truncate">
+            <span className="text-sm font-bold tracking-tight text-foreground truncate">
               {roleLabel}
             </span>
             <span
@@ -115,9 +115,9 @@ export default function PwaHeader({
               PWA
             </span>
           </div>
-          <div className="text-[11px] text-slate-400 truncate flex items-center gap-1.5 mt-0.5">
-            <span className="font-medium text-slate-300 capitalize">{userName}</span>
-            <span className="text-slate-500">•</span>
+          <div className="text-[11px] text-muted-foreground truncate flex items-center gap-1.5 mt-0.5">
+            <span className="font-medium text-foreground/80 capitalize">{userName}</span>
+            <span className="text-muted-foreground/60">•</span>
             <span className="truncate">{schoolName}</span>
             {schoolName?.includes("DEMO") && (
               <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">

@@ -8,6 +8,7 @@ import {
   timetableGenerationRuns,
   sections,
   rooms,
+  classes,
   classSubjects,
   sectionSubjectTeachers,
   academicYears,
@@ -16,7 +17,7 @@ import {
   auditLogs,
   domainEvents,
 } from "@/db/schema";
-import { eq, and, ne, asc, desc, isNull, lte, gte } from "drizzle-orm";
+import { eq, and, ne, asc, desc, isNull, isNotNull, inArray, lte, gte } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { checkAuth, getActiveAcademicYear } from "./auth-helper";
 import { normalizeRoomCode, validateSectionRoom } from "@/lib/roomsService";
@@ -38,89 +39,815 @@ import {
   type WorkloadFitResult,
   type TimetableClash,
 } from "@/lib/timetableEngine";
+import {
+  getDefaultBellScheduleSlots,
+  isFiveDayBoard,
+  mapGradeLevelToClassGroup,
+  computeBellCascadeSlots,
+  computeRetimeSlots,
+  computeRetimeByPeriodType,
+  type BellPeriodType,
+  type BellScheduleProfile,
+  type ClassGroup,
+} from "@/lib/examBoardBlueprints";
+
+const NON_SCHEDULABLE_BELL_TYPES = new Set([
+  "ASSEMBLY",
+  "BREAK",
+  "LUNCH",
+  "SNACK_BREAK",
+]);
 
 // ─── 1. Bell Schedule Actions (Rule #2) ──────────────────────────────────────
 
-export async function getBellSchedule() {
+export async function getBellScheduleWithMeta(options?: {
+  classId?: string | null;
+  dayPattern?: "WEEKDAY" | "SATURDAY";
+}) {
   const session = await checkAuth();
-  return await db.query.bellSchedule.findMany({
-    where: and(
-      eq(bellSchedule.schoolId, session.user.schoolId),
-      eq(bellSchedule.isActive, true),
-    ),
-    orderBy: [asc(bellSchedule.periodNumber)],
+  const schoolId = session.user.schoolId;
+  const dayPattern = options?.dayPattern || "WEEKDAY";
+  const classId = options?.classId || null;
+
+  return await withTenant(schoolId, async (tx) => {
+    const exec = typeof (tx as any)?.query?.bellSchedule?.findMany === "function" ? tx : db;
+    if (classId) {
+      const classRows = await exec.query.bellSchedule.findMany({
+        where: and(
+          eq(bellSchedule.schoolId, schoolId),
+          eq(bellSchedule.classId, classId),
+          eq(bellSchedule.dayPattern, dayPattern),
+          eq(bellSchedule.isActive, true),
+        ),
+        orderBy: [asc(bellSchedule.periodNumber)],
+      });
+      if (classRows.length > 0) {
+        return { periods: classRows, source: "CLASS_CUSTOM" as const };
+      }
+    }
+
+    const fallbackRows = await exec.query.bellSchedule.findMany({
+      where: and(
+        eq(bellSchedule.schoolId, schoolId),
+        isNull(bellSchedule.classId),
+        eq(bellSchedule.dayPattern, dayPattern),
+        eq(bellSchedule.isActive, true),
+      ),
+      orderBy: [asc(bellSchedule.periodNumber)],
+    });
+
+    return { periods: fallbackRows, source: "SCHOOL_DEFAULT" as const };
   });
+}
+
+export async function getBellSchedule(options?: {
+  classId?: string | null;
+  dayPattern?: "WEEKDAY" | "SATURDAY";
+}) {
+  const res = await getBellScheduleWithMeta(options);
+  return res.periods;
 }
 
 export async function saveBellSchedulePeriod(data: {
   id?: string;
+  classId?: string | null;
+  dayPattern?: "WEEKDAY" | "SATURDAY";
   periodNumber: number;
   name: string;
   startTime: string; // "HH:MM"
   endTime: string;
-  periodType:
-    | "REGULAR"
-    | "ASSEMBLY"
-    | "BREAK"
-    | "LUNCH"
-    | "LAB"
-    | "PT"
-    | "LIBRARY"
-    | "FREE";
+  periodType: BellPeriodType;
 }) {
   const session = await checkAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  const schoolId = session.user.schoolId;
+  const dayPattern = data.dayPattern || "WEEKDAY";
+  const targetClassId = data.classId ?? null;
 
-  if (data.id) {
-    await db
-      .update(bellSchedule)
-      .set({
+  await withTenant(schoolId, async (tx) => {
+    const exec = typeof (tx as any)?.query?.bellSchedule?.findFirst === "function" ? tx : db;
+    if (data.id) {
+      const existing = await exec.query.bellSchedule.findFirst({
+        where: and(eq(bellSchedule.id, data.id), eq(bellSchedule.schoolId, schoolId)),
+      });
+      if (existing && (existing.classId ?? null) === targetClassId && existing.dayPattern === dayPattern) {
+        await exec
+          .update(bellSchedule)
+          .set({
+            periodNumber: data.periodNumber,
+            name: data.name,
+            startTime: data.startTime,
+            endTime: data.endTime,
+            periodType: data.periodType,
+          })
+          .where(
+            and(
+              eq(bellSchedule.id, data.id),
+              eq(bellSchedule.schoolId, schoolId),
+            ),
+          );
+      } else {
+        await exec.insert(bellSchedule).values({
+          schoolId,
+          classId: targetClassId,
+          dayPattern,
+          periodNumber: data.periodNumber,
+          name: data.name,
+          startTime: data.startTime,
+          endTime: data.endTime,
+          periodType: data.periodType,
+          isActive: true,
+        });
+      }
+    } else {
+      await exec.insert(bellSchedule).values({
+        schoolId,
+        classId: targetClassId,
+        dayPattern,
         periodNumber: data.periodNumber,
         name: data.name,
         startTime: data.startTime,
         endTime: data.endTime,
         periodType: data.periodType,
-      })
-      .where(
-        and(
-          eq(bellSchedule.id, data.id),
-          eq(bellSchedule.schoolId, session.user.schoolId),
-        ),
-      );
+        isActive: true,
+      });
+    }
+  });
+
+  try {
+    revalidatePath("/academics");
+    revalidatePath("/academics/setup/bell-schedule");
+  } catch {}
+  return { success: true };
+}
+
+export type BellMutationResult = {
+  success: boolean;
+  syncedTimetableCount?: number;
+  errorType?: "TIMETABLE_CONFLICT";
+  conflicts?: TimetableBatchConflict[];
+  error?: string;
+  message?: string;
+};
+
+class BellConflictAbortError extends Error {
+  conflicts: TimetableBatchConflict[];
+  constructor(conflicts: TimetableBatchConflict[], message: string) {
+    super(message);
+    this.conflicts = conflicts;
+  }
+}
+
+async function syncTimetablePeriodsWithBellSchedule(
+  tx: any,
+  params: {
+    schoolId: string;
+    academicYearId: string;
+    classId: string | null;
+    dayPattern: "WEEKDAY" | "SATURDAY";
+    newBellPeriods: Array<{
+      periodNumber: number;
+      startTime: string;
+      endTime: string;
+      periodType: string;
+    }>;
+    forceSync?: boolean | undefined;
+  },
+): Promise<number> {
+  if (
+    typeof tx?.query?.sections?.findMany !== "function" ||
+    typeof tx?.query?.timetablePeriods?.findMany !== "function"
+  ) {
+    return 0;
+  }
+
+  const { schoolId, academicYearId, classId, dayPattern, newBellPeriods, forceSync } = params;
+
+  const sectionsList = await tx.query.sections.findMany({
+    where: and(eq(sections.schoolId, schoolId), eq(sections.isActive, true)),
+    columns: { id: true, classId: true },
+  });
+  if (sectionsList.length === 0) return 0;
+
+  let affectedClassSet: Set<string>;
+  if (classId) {
+    affectedClassSet = new Set([classId]);
   } else {
-    await db.insert(bellSchedule).values({
-      schoolId: session.user.schoolId,
+    const customRows = await tx.query.bellSchedule.findMany({
+      where: and(
+        eq(bellSchedule.schoolId, schoolId),
+        isNotNull(bellSchedule.classId),
+        eq(bellSchedule.dayPattern, dayPattern),
+        eq(bellSchedule.isActive, true),
+      ),
+      columns: { classId: true },
+    });
+    const customClassIds = new Set(customRows.map((r: any) => r.classId).filter(Boolean));
+    affectedClassSet = new Set(
+      sectionsList
+        .map((s: any) => s.classId)
+        .filter((cid: string) => cid && !customClassIds.has(cid)),
+    );
+  }
+
+  const affectedSectionIds = new Set(
+    sectionsList.filter((s: any) => affectedClassSet.has(s.classId)).map((s: any) => s.id),
+  );
+  if (affectedSectionIds.size === 0) return 0;
+
+  const allSchoolPeriods = await fetchActiveSchoolPeriods(tx, schoolId, academicYearId);
+  const targetDays =
+    dayPattern === "SATURDAY"
+      ? new Set(["SATURDAY"])
+      : new Set(["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"]);
+
+  const affectedPeriods = allSchoolPeriods.filter(
+    (p: any) => affectedSectionIds.has(p.sectionId) && targetDays.has(p.dayOfWeek),
+  );
+  if (affectedPeriods.length === 0) return 0;
+
+  const bellByNum = new Map(newBellPeriods.map((b) => [b.periodNumber, b]));
+  const candidates: BatchCandidateSlot[] = [];
+  const toUpdate: Array<{ id: string; startTime: string; endTime: string; periodType: string }> = [];
+
+  for (const ap of affectedPeriods) {
+    const bell = bellByNum.get(ap.periodNumber);
+    if (!bell) continue;
+    const newStart = String(bell.startTime).slice(0, 5);
+    const newEnd = String(bell.endTime).slice(0, 5);
+    const newType = bell.periodType || ap.periodType;
+    const oldStart = String(ap.startTime).slice(0, 5);
+    const oldEnd = String(ap.endTime).slice(0, 5);
+
+    if (newStart !== oldStart || newEnd !== oldEnd || newType !== ap.periodType) {
+      toUpdate.push({ id: ap.id, startTime: newStart, endTime: newEnd, periodType: newType });
+    }
+
+    if (!NON_SCHEDULABLE_BELL_TYPES.has(newType)) {
+      candidates.push({
+        dayOfWeek: ap.dayOfWeek,
+        periodNumber: ap.periodNumber,
+        startTime: newStart,
+        endTime: newEnd,
+        periodType: newType,
+        subjectId: ap.subjectId || null,
+        teacherId: ap.teacherId || null,
+        roomId: ap.roomId || null,
+        roomNumber: ap.roomNumber || null,
+        canonicalCode: normalizeRoomCode(ap.room?.code || ap.roomNumber || null),
+      });
+    }
+  }
+
+  if (!forceSync && candidates.length > 0) {
+    const unaffectedPeriods = allSchoolPeriods.filter(
+      (p: any) => !(affectedSectionIds.has(p.sectionId) && targetDays.has(p.dayOfWeek)),
+    );
+    const conflicts = detectBatchTimetableConflicts(candidates, unaffectedPeriods);
+    if (conflicts.length > 0) {
+      throw new BellConflictAbortError(
+        conflicts,
+        `Bell schedule change creates ${conflicts.length} cross-class teacher/room conflict(s).`,
+      );
+    }
+  }
+
+  for (const upd of toUpdate) {
+    await tx
+      .update(timetablePeriods)
+      .set({
+        startTime: upd.startTime,
+        endTime: upd.endTime,
+        periodType: upd.periodType as any,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(timetablePeriods.id, upd.id), eq(timetablePeriods.schoolId, schoolId)));
+  }
+
+  return toUpdate.length;
+}
+
+export async function saveBellScheduleCascadeAction(data: {
+  id?: string;
+  classId?: string | null;
+  dayPattern?: "WEEKDAY" | "SATURDAY";
+  periodNumber: number;
+  name: string;
+  startTime: string;
+  endTime: string;
+  periodType: BellPeriodType;
+  autoShiftSubsequent: boolean;
+  forceSync?: boolean;
+}): Promise<BellMutationResult> {
+  const session = await checkAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  const schoolId = session.user.schoolId;
+  const dayPattern = data.dayPattern || "WEEKDAY";
+  const targetClassId = data.classId ?? null;
+  const activeYear = await getActiveAcademicYear(schoolId).catch(() => null);
+
+  const { periods: currentPeriods, source } = await getBellScheduleWithMeta({
+    classId: targetClassId,
+    dayPattern,
+  });
+
+  const cascade = computeBellCascadeSlots({
+    periods: currentPeriods.map((p: any) => ({
+      id: p.id,
+      periodNumber: p.periodNumber,
+      name: p.name,
+      startTime: String(p.startTime).slice(0, 5),
+      endTime: String(p.endTime).slice(0, 5),
+      periodType: p.periodType as BellPeriodType,
+    })),
+    editingId: data.id ?? null,
+    updated: {
       periodNumber: data.periodNumber,
       name: data.name,
       startTime: data.startTime,
       endTime: data.endTime,
       periodType: data.periodType,
-    });
+    },
+    autoShiftSubsequent: data.autoShiftSubsequent,
+  });
+
+  if (!cascade.ok) {
+    return { success: false, error: cascade.error };
   }
 
   try {
-    revalidatePath("/academics");
-  } catch {}
-  return { success: true };
+    const syncedTimetableCount = await withTenant(schoolId, async (tx) => {
+      const forkRequired = Boolean(targetClassId) && source === "SCHOOL_DEFAULT";
+      if (forkRequired) {
+        await tx
+          .update(bellSchedule)
+          .set({ isActive: false })
+          .where(
+            and(
+              eq(bellSchedule.schoolId, schoolId),
+              eq(bellSchedule.classId, targetClassId!),
+              eq(bellSchedule.dayPattern, dayPattern),
+            ),
+          );
+        await tx.insert(bellSchedule).values(
+          cascade.slots.map((s) => ({
+            schoolId,
+            classId: targetClassId,
+            dayPattern,
+            periodNumber: s.periodNumber,
+            name: s.name,
+            startTime: s.startTime,
+            endTime: s.endTime,
+            periodType: s.periodType,
+            isActive: true,
+          })),
+        );
+      } else {
+        for (const s of cascade.slots) {
+          if (s.id) {
+            await tx
+              .update(bellSchedule)
+              .set({
+                periodNumber: s.periodNumber,
+                name: s.name,
+                startTime: s.startTime,
+                endTime: s.endTime,
+                periodType: s.periodType,
+              })
+              .where(and(eq(bellSchedule.id, s.id), eq(bellSchedule.schoolId, schoolId)));
+          } else {
+            await tx.insert(bellSchedule).values({
+              schoolId,
+              classId: targetClassId,
+              dayPattern,
+              periodNumber: s.periodNumber,
+              name: s.name,
+              startTime: s.startTime,
+              endTime: s.endTime,
+              periodType: s.periodType,
+              isActive: true,
+            });
+          }
+        }
+      }
+
+      if (!activeYear) return 0;
+      return await syncTimetablePeriodsWithBellSchedule(tx, {
+        schoolId,
+        academicYearId: activeYear.id,
+        classId: targetClassId,
+        dayPattern,
+        newBellPeriods: cascade.slots,
+        forceSync: data.forceSync,
+      });
+    });
+
+    try {
+      revalidatePath("/academics");
+      revalidatePath("/academics/setup/bell-schedule");
+      revalidatePath("/teacher");
+    } catch {}
+    return { success: true, syncedTimetableCount };
+  } catch (err) {
+    if (err instanceof BellConflictAbortError) {
+      return {
+        success: false,
+        errorType: "TIMETABLE_CONFLICT",
+        conflicts: err.conflicts,
+        error: err.message,
+      };
+    }
+    throw err;
+  }
 }
+
+export async function retimeInstructionalPeriodsAction(data: {
+  classId: string | null;
+  targetClassIds?: string[] | undefined;
+  dayPattern: "WEEKDAY" | "SATURDAY";
+  periodType?: BellPeriodType | "ALL_INSTRUCTIONAL";
+  targetMinutes: number;
+  forceSync?: boolean;
+}): Promise<BellMutationResult> {
+  const session = await checkAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  const schoolId = session.user.schoolId;
+  const activeYear = await getActiveAcademicYear(schoolId).catch(() => null);
+  const targetType = data.periodType ?? "REGULAR";
+  const scopeClassIds: Array<string | null> =
+    data.targetClassIds && data.targetClassIds.length > 0
+      ? data.targetClassIds
+      : [data.classId];
+
+  try {
+    const syncedTimetableCount = await withTenant(schoolId, async (tx) => {
+      let totalSynced = 0;
+
+      for (const cid of scopeClassIds) {
+        const { periods: currentPeriods, source } = await getBellScheduleWithMeta({
+          classId: cid,
+          dayPattern: data.dayPattern,
+        });
+        if (currentPeriods.length === 0) continue;
+
+        const retimed = computeRetimeByPeriodType(
+          currentPeriods.map((p: any) => ({
+            id: p.id,
+            periodNumber: p.periodNumber,
+            name: p.name,
+            startTime: String(p.startTime).slice(0, 5),
+            endTime: String(p.endTime).slice(0, 5),
+            periodType: p.periodType as BellPeriodType,
+          })),
+          targetType,
+          data.targetMinutes,
+        );
+
+        if (!retimed.ok) {
+          throw new Error(retimed.error);
+        }
+
+        const forkRequired = Boolean(cid) && source === "SCHOOL_DEFAULT";
+        if (forkRequired) {
+          await tx
+            .update(bellSchedule)
+            .set({ isActive: false })
+            .where(
+              and(
+                eq(bellSchedule.schoolId, schoolId),
+                eq(bellSchedule.classId, cid!),
+                eq(bellSchedule.dayPattern, data.dayPattern),
+              ),
+            );
+          await tx.insert(bellSchedule).values(
+            retimed.slots.map((s) => ({
+              schoolId,
+              classId: cid,
+              dayPattern: data.dayPattern,
+              periodNumber: s.periodNumber,
+              name: s.name,
+              startTime: s.startTime,
+              endTime: s.endTime,
+              periodType: s.periodType,
+              isActive: true,
+            })),
+          );
+        } else {
+          for (const s of retimed.slots) {
+            if (s.id) {
+              await tx
+                .update(bellSchedule)
+                .set({ startTime: s.startTime, endTime: s.endTime })
+                .where(and(eq(bellSchedule.id, s.id), eq(bellSchedule.schoolId, schoolId)));
+            }
+          }
+        }
+
+        if (activeYear) {
+          totalSynced += await syncTimetablePeriodsWithBellSchedule(tx, {
+            schoolId,
+            academicYearId: activeYear.id,
+            classId: cid,
+            dayPattern: data.dayPattern,
+            newBellPeriods: retimed.slots,
+            forceSync: data.forceSync,
+          });
+        }
+      }
+
+      return totalSynced;
+    });
+
+    try {
+      revalidatePath("/academics");
+      revalidatePath("/academics/setup/bell-schedule");
+      revalidatePath("/teacher");
+    } catch {}
+    return { success: true, syncedTimetableCount };
+  } catch (err: any) {
+    if (err instanceof BellConflictAbortError) {
+      return {
+        success: false,
+        errorType: "TIMETABLE_CONFLICT",
+        conflicts: err.conflicts,
+        error: err.message,
+      };
+    }
+    if (err instanceof Error && err.message) {
+      return { success: false, error: err.message };
+    }
+    throw err;
+  }
+}
+
+export async function applyBellScheduleToWingAction(
+  sourceClassId: string,
+  targetClassIds: string[],
+  dayPattern: "WEEKDAY" | "SATURDAY",
+  forceSync = false,
+): Promise<BellMutationResult> {
+  const session = await checkAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  const schoolId = session.user.schoolId;
+  const activeYear = await getActiveAcademicYear(schoolId).catch(() => null);
+
+  const { periods: sourcePeriods } = await getBellScheduleWithMeta({
+    classId: sourceClassId,
+    dayPattern,
+  });
+  if (sourcePeriods.length === 0) {
+    return { success: false, message: "No source periods to copy." };
+  }
+
+  try {
+    const syncedTimetableCount = await withTenant(schoolId, async (tx) => {
+      let totalSynced = 0;
+      for (const targetId of targetClassIds) {
+        await tx
+          .update(bellSchedule)
+          .set({ isActive: false })
+          .where(
+            and(
+              eq(bellSchedule.schoolId, schoolId),
+              eq(bellSchedule.classId, targetId),
+              eq(bellSchedule.dayPattern, dayPattern),
+            ),
+          );
+        await tx.insert(bellSchedule).values(
+          sourcePeriods.map((p) => ({
+            schoolId,
+            classId: targetId,
+            dayPattern,
+            periodNumber: p.periodNumber,
+            name: p.name,
+            startTime: p.startTime,
+            endTime: p.endTime,
+            periodType: p.periodType,
+            isActive: true,
+          })),
+        );
+        if (activeYear) {
+          totalSynced += await syncTimetablePeriodsWithBellSchedule(tx, {
+            schoolId,
+            academicYearId: activeYear.id,
+            classId: targetId,
+            dayPattern,
+            newBellPeriods: sourcePeriods,
+            forceSync,
+          });
+        }
+      }
+      return totalSynced;
+    });
+
+    try {
+      revalidatePath("/academics");
+      revalidatePath("/academics/setup/bell-schedule");
+      revalidatePath("/teacher");
+    } catch {}
+    return { success: true, syncedTimetableCount };
+  } catch (err) {
+    if (err instanceof BellConflictAbortError) {
+      return {
+        success: false,
+        errorType: "TIMETABLE_CONFLICT",
+        conflicts: err.conflicts,
+        error: err.message,
+      };
+    }
+    throw err;
+  }
+}
+
+export async function resetBellScheduleToDefaultAction(
+  classId: string | null,
+  dayPattern: "WEEKDAY" | "SATURDAY",
+  profile: BellScheduleProfile = "STANDARD_DAY",
+  forceSync = false,
+): Promise<BellMutationResult> {
+  const session = await checkAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  const schoolId = session.user.schoolId;
+  const activeYear = await getActiveAcademicYear(schoolId).catch(() => null);
+
+  const schoolRow = await db.query.schools.findFirst({
+    where: (s, { eq: eqOp }) => eqOp(s.id, schoolId),
+    columns: { board: true, schoolType: true },
+  });
+  const board = schoolRow?.board || "CBSE";
+
+  try {
+    const syncedTimetableCount = await withTenant(schoolId, async (tx) => {
+      let group: ClassGroup =
+        schoolRow?.schoolType === "PRIMARY"
+          ? "CLASS_1_5"
+          : schoolRow?.schoolType === "SENIOR_SECONDARY"
+            ? "CLASS_11_12"
+            : "CLASS_6_8";
+
+      if (classId) {
+        const clsRow = await tx.query.classes.findFirst({
+          where: and(eq(classes.id, classId), eq(classes.schoolId, schoolId)),
+          columns: { gradeLevel: true },
+        });
+        if (clsRow?.gradeLevel) {
+          group = mapGradeLevelToClassGroup(clsRow.gradeLevel);
+        }
+      }
+
+      const preset = getDefaultBellScheduleSlots(board, group, dayPattern, profile);
+
+      await tx
+        .update(bellSchedule)
+        .set({ isActive: false })
+        .where(
+          and(
+            eq(bellSchedule.schoolId, schoolId),
+            classId ? eq(bellSchedule.classId, classId) : isNull(bellSchedule.classId),
+            eq(bellSchedule.dayPattern, dayPattern),
+          ),
+        );
+
+      if (preset.length > 0) {
+        await tx.insert(bellSchedule).values(
+          preset.map((p) => ({
+            schoolId,
+            classId: classId ?? null,
+            dayPattern,
+            ...p,
+            isActive: true,
+          })),
+        );
+      }
+
+      if (!activeYear || preset.length === 0) return 0;
+      return await syncTimetablePeriodsWithBellSchedule(tx, {
+        schoolId,
+        academicYearId: activeYear.id,
+        classId,
+        dayPattern,
+        newBellPeriods: preset,
+        forceSync,
+      });
+    });
+
+    try {
+      revalidatePath("/academics");
+      revalidatePath("/academics/setup/bell-schedule");
+      revalidatePath("/teacher");
+    } catch {}
+    return { success: true, syncedTimetableCount };
+  } catch (err) {
+    if (err instanceof BellConflictAbortError) {
+      return {
+        success: false,
+        errorType: "TIMETABLE_CONFLICT",
+        conflicts: err.conflicts,
+        error: err.message,
+      };
+    }
+    throw err;
+  }
+}
+
+export async function cloneWeekdayToSaturdayAction(
+  classId: string | null,
+  forceSync = false,
+): Promise<BellMutationResult> {
+  const session = await checkAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  const schoolId = session.user.schoolId;
+  const activeYear = await getActiveAcademicYear(schoolId).catch(() => null);
+
+  const { periods: weekdayPeriods } = await getBellScheduleWithMeta({
+    classId,
+    dayPattern: "WEEKDAY",
+  });
+  if (weekdayPeriods.length === 0) {
+    return { success: false, message: "No weekday periods found to clone." };
+  }
+
+  // Keep first half-day slice (Assembly + up to 4 teaching periods + Short Break, before Lunch)
+  const halfDaySlice: typeof weekdayPeriods = [];
+  for (const p of weekdayPeriods) {
+    if (p.periodType === "LUNCH") break;
+    halfDaySlice.push(p);
+    if (halfDaySlice.length >= 7) break;
+  }
+
+  try {
+    const syncedTimetableCount = await withTenant(schoolId, async (tx) => {
+      await tx
+        .update(bellSchedule)
+        .set({ isActive: false })
+        .where(
+          and(
+            eq(bellSchedule.schoolId, schoolId),
+            classId ? eq(bellSchedule.classId, classId) : isNull(bellSchedule.classId),
+            eq(bellSchedule.dayPattern, "SATURDAY"),
+          ),
+        );
+      const satRows = halfDaySlice.map((p, idx) => ({
+        schoolId,
+        classId,
+        dayPattern: "SATURDAY" as const,
+        periodNumber: idx + 1,
+        name: p.name,
+        startTime: p.startTime,
+        endTime: p.endTime,
+        periodType: p.periodType,
+        isActive: true,
+      }));
+      await tx.insert(bellSchedule).values(satRows);
+
+      if (!activeYear) return 0;
+      return await syncTimetablePeriodsWithBellSchedule(tx, {
+        schoolId,
+        academicYearId: activeYear.id,
+        classId,
+        dayPattern: "SATURDAY",
+        newBellPeriods: satRows,
+        forceSync,
+      });
+    });
+
+    try {
+      revalidatePath("/academics");
+      revalidatePath("/academics/setup/bell-schedule");
+      revalidatePath("/teacher");
+    } catch {}
+    return { success: true, syncedTimetableCount };
+  } catch (err) {
+    if (err instanceof BellConflictAbortError) {
+      return {
+        success: false,
+        errorType: "TIMETABLE_CONFLICT",
+        conflicts: err.conflicts,
+        error: err.message,
+      };
+    }
+    throw err;
+  }
+}
+
 
 export async function deleteBellSchedulePeriod(id: string) {
   const session = await checkAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  const schoolId = session.user.schoolId;
 
-  await db
-    .update(bellSchedule)
-    .set({ isActive: false })
-    .where(
-      and(
-        eq(bellSchedule.id, id),
-        eq(bellSchedule.schoolId, session.user.schoolId),
-      ),
-    );
+  await withTenant(schoolId, async (tx) => {
+    await tx
+      .update(bellSchedule)
+      .set({ isActive: false })
+      .where(
+        and(
+          eq(bellSchedule.id, id),
+          eq(bellSchedule.schoolId, schoolId),
+        ),
+      );
+  });
 
   try {
     revalidatePath("/academics");
+    revalidatePath("/academics/setup/bell-schedule");
   } catch {}
   return { success: true };
 }
+
 
 export async function getSectionTimetable(sectionId: string) {
   const session = await checkAuth();
@@ -731,25 +1458,30 @@ export async function createSubstitution(data: {
       }
     }
 
-    // Conflict Check 3: Check regular timetable double-booking for the substitute teacher
-    const subTimetableConflict = await db.query.timetablePeriods.findFirst({
+    // Conflict Check 3: Check regular timetable double-booking for the substitute teacher (time-interval overlap)
+    const subDayPeriods = await db.query.timetablePeriods.findMany({
       where: and(
         eq(timetablePeriods.schoolId, session.user.schoolId),
         eq(timetablePeriods.academicYearId, activeYear.id),
         eq(timetablePeriods.dayOfWeek, period.dayOfWeek),
-        eq(timetablePeriods.periodNumber, period.periodNumber),
         eq(timetablePeriods.teacherId, data.substituteTeacherId),
         eq(timetablePeriods.isActive, true),
       ),
     });
+    const subTimetableConflict = subDayPeriods.find((p) =>
+      slotsTimeOverlap(
+        { startTime: period.startTime, endTime: period.endTime, periodNumber: period.periodNumber },
+        { startTime: p.startTime, endTime: p.endTime, periodNumber: p.periodNumber },
+      ),
+    );
     if (subTimetableConflict) {
       throw new Error(
-        `Conflict: Substitute teacher is already booked for Period ${period.periodNumber} on ${period.dayOfWeek}.`,
+        `Conflict: Substitute teacher is already booked (${subTimetableConflict.startTime}–${subTimetableConflict.endTime}) on ${period.dayOfWeek}.`,
       );
     }
 
-    // Conflict Check 4: Check concurrent confirmed substitutions
-    const subConcurrentConflict = await db.query.timetableSubstitutions.findFirst({
+    // Conflict Check 4: Check concurrent confirmed substitutions (time-interval overlap)
+    const subSameDayConfirmed = await db.query.timetableSubstitutions.findMany({
       where: and(
         eq(timetableSubstitutions.schoolId, session.user.schoolId),
         eq(timetableSubstitutions.academicYearId, activeYear.id),
@@ -761,12 +1493,21 @@ export async function createSubstitution(data: {
         timetablePeriod: true,
       },
     });
-    if (
-      subConcurrentConflict &&
-      subConcurrentConflict.timetablePeriod?.periodNumber === period.periodNumber
-    ) {
+    const subConcurrentConflict = subSameDayConfirmed.find(
+      (s) =>
+        s.timetablePeriod &&
+        slotsTimeOverlap(
+          { startTime: period.startTime, endTime: period.endTime, periodNumber: period.periodNumber },
+          {
+            startTime: s.timetablePeriod.startTime,
+            endTime: s.timetablePeriod.endTime,
+            periodNumber: s.timetablePeriod.periodNumber,
+          },
+        ),
+    );
+    if (subConcurrentConflict) {
       throw new Error(
-        `Conflict: Substitute teacher is already assigned to another confirmed substitution for Period ${period.periodNumber} on ${data.date}.`,
+        `Conflict: Substitute teacher is already assigned to another confirmed substitution at ${period.startTime}–${period.endTime} on ${data.date}.`,
       );
     }
   }
@@ -859,25 +1600,27 @@ export async function updateSubstitutionStatus(
     }
 
     if (sub.timetablePeriod) {
-      // Conflict Check: Substitute teacher double-booking in regular timetable
-      const subTimetableConflict = await db.query.timetablePeriods.findFirst({
+      // Conflict Check: Substitute teacher double-booking in regular timetable (time-interval overlap)
+      const teacherDayPeriods = await db.query.timetablePeriods.findMany({
         where: and(
           eq(timetablePeriods.schoolId, session.user.schoolId),
           eq(timetablePeriods.academicYearId, activeYear.id),
           eq(timetablePeriods.dayOfWeek, sub.timetablePeriod.dayOfWeek),
-          eq(timetablePeriods.periodNumber, sub.timetablePeriod.periodNumber),
           eq(timetablePeriods.teacherId, effectiveSubTeacherId),
           eq(timetablePeriods.isActive, true),
         ),
       });
+      const subTimetableConflict = teacherDayPeriods.find((tp: any) =>
+        slotsTimeOverlap(tp, sub.timetablePeriod!),
+      );
       if (subTimetableConflict) {
         throw new Error(
-          `Conflict: Substitute teacher is already booked for Period ${sub.timetablePeriod.periodNumber} on ${sub.timetablePeriod.dayOfWeek}.`,
+          `Conflict: Substitute teacher is already booked for Period ${subTimetableConflict.periodNumber} (${subTimetableConflict.startTime}-${subTimetableConflict.endTime}) on ${sub.timetablePeriod.dayOfWeek}.`,
         );
       }
 
-      // Conflict Check: Concurrent confirmed substitutions
-      const concurrentSub = await db.query.timetableSubstitutions.findFirst({
+      // Conflict Check: Concurrent confirmed substitutions (time-interval overlap)
+      const concurrentSubs = await db.query.timetableSubstitutions.findMany({
         where: and(
           eq(timetableSubstitutions.schoolId, session.user.schoolId),
           eq(timetableSubstitutions.academicYearId, activeYear.id),
@@ -890,12 +1633,14 @@ export async function updateSubstitutionStatus(
           timetablePeriod: true,
         },
       });
-      if (
-        concurrentSub &&
-        concurrentSub.timetablePeriod?.periodNumber === sub.timetablePeriod.periodNumber
-      ) {
+      const overlappingSub = concurrentSubs.find(
+        (cs: any) =>
+          cs.timetablePeriod &&
+          slotsTimeOverlap(cs.timetablePeriod, sub.timetablePeriod!),
+      );
+      if (overlappingSub) {
         throw new Error(
-          `Conflict: Substitute teacher is already assigned to another confirmed substitution for Period ${sub.timetablePeriod.periodNumber} on ${sub.date}.`,
+          `Conflict: Substitute teacher is already assigned to another confirmed substitution for Period ${overlappingSub.timetablePeriod?.periodNumber} on ${sub.date}.`,
         );
       }
     }
@@ -1122,6 +1867,16 @@ export async function copyMondayToAllDays(
       throw new Error("No Monday periods configured to copy.");
     }
 
+    const sectionRow = await exec.query?.sections?.findFirst?.({
+      where: eq(sections.id, sectionId),
+      columns: { classId: true },
+    });
+    const satBellPeriods = await getBellSchedule({
+      classId: sectionRow?.classId || null,
+      dayPattern: "SATURDAY",
+    }).catch(() => []);
+    const satBellMap = new Map(satBellPeriods.map((b: any) => [b.periodNumber, b]));
+
     const targetDays: Array<"TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY"> = [
       "TUESDAY",
       "WEDNESDAY",
@@ -1133,6 +1888,16 @@ export async function copyMondayToAllDays(
     const candidates: BatchCandidateSlot[] = [];
     for (const day of targetDays) {
       for (const p of mondayPeriods) {
+        let slotStart = p.startTime;
+        let slotEnd = p.endTime;
+        if (day === "SATURDAY" && satBellMap.size > 0) {
+          const satBell: any = satBellMap.get(p.periodNumber);
+          if (!satBell || satBell.periodType === "BREAK" || satBell.periodType === "LUNCH" || satBell.periodType === "ASSEMBLY") {
+            continue; // Skip periods beyond Saturday half-day dispersal or non-teaching breaks
+          }
+          slotStart = satBell.startTime;
+          slotEnd = satBell.endTime;
+        }
         const resolved = await resolveTimetableRoom(
           exec,
           session.user.schoolId,
@@ -1142,8 +1907,8 @@ export async function copyMondayToAllDays(
         candidates.push({
           dayOfWeek: day,
           periodNumber: p.periodNumber,
-          startTime: p.startTime,
-          endTime: p.endTime,
+          startTime: slotStart,
+          endTime: slotEnd,
           periodType: p.periodType,
           subjectId: p.subjectId || null,
           teacherId: p.teacherId || null,
@@ -1265,8 +2030,48 @@ export async function copyTimetableToSection(
       throw new Error("Source section has no timetable periods to copy.");
     }
 
+    const [sourceSectionRow, targetSectionRow] = await Promise.all([
+      exec.query.sections?.findFirst?.({
+        where: and(eq(sections.id, sourceSectionId), eq(sections.schoolId, session.user.schoolId)),
+        columns: { id: true, classId: true },
+      }),
+      exec.query.sections?.findFirst?.({
+        where: and(eq(sections.id, targetSectionId), eq(sections.schoolId, session.user.schoolId)),
+        columns: { id: true, classId: true },
+      }),
+    ]);
+
+    const crossClassCopy =
+      Boolean(targetSectionRow?.classId) &&
+      targetSectionRow.classId !== sourceSectionRow?.classId;
+
+    const [targetWeekdayBells, targetSatBells] = crossClassCopy
+      ? await Promise.all([
+          getBellSchedule({ classId: targetSectionRow.classId, dayPattern: "WEEKDAY" }),
+          getBellSchedule({ classId: targetSectionRow.classId, dayPattern: "SATURDAY" }),
+        ])
+      : [[], []];
+
+    const weekdayBellByNum = new Map(targetWeekdayBells.map((b) => [b.periodNumber, b]));
+    const satBellByNum = new Map(targetSatBells.map((b) => [b.periodNumber, b]));
+
     const candidates: BatchCandidateSlot[] = [];
     for (const p of sourcePeriods) {
+      let startTime = p.startTime;
+      let endTime = p.endTime;
+      if (crossClassCopy) {
+        const isSat = p.dayOfWeek === "SATURDAY";
+        const bellMap = isSat && satBellByNum.size > 0 ? satBellByNum : weekdayBellByNum;
+        const targetBell = bellMap.get(p.periodNumber);
+        if (isSat && satBellByNum.size > 0 && !targetBell) {
+          continue; // Skip post-dispersal periods on target Saturday half-day
+        }
+        if (targetBell) {
+          startTime = targetBell.startTime;
+          endTime = targetBell.endTime;
+        }
+      }
+
       const resolved = await resolveTimetableRoom(
         exec,
         session.user.schoolId,
@@ -1276,8 +2081,8 @@ export async function copyTimetableToSection(
       candidates.push({
         dayOfWeek: p.dayOfWeek,
         periodNumber: p.periodNumber,
-        startTime: p.startTime,
-        endTime: p.endTime,
+        startTime,
+        endTime,
         periodType: p.periodType,
         subjectId: p.subjectId || null,
         teacherId: p.teacherId || null,
@@ -1446,16 +2251,56 @@ export async function generateSectionTimetablePreview(
   const activeYear = await getActiveAcademicYear(session.user.schoolId);
 
   // 1. Verify section belongs to current tenant institution
-  const section = await db.query.sections.findFirst({
-    where: and(
-      eq(sections.id, sectionId),
-      eq(sections.schoolId, session.user.schoolId),
-      eq(sections.isActive, true),
-    ),
-    with: {
-      class: true,
+  const { section, classSubjs, existingPeriods, allocations } = await withTenant(
+    session.user.schoolId,
+    async (tx) => {
+      const exec = typeof (tx as any)?.query?.sections?.findFirst === "function" ? tx : db;
+      const sec = await exec.query.sections.findFirst({
+        where: and(
+          eq(sections.id, sectionId),
+          eq(sections.schoolId, session.user.schoolId),
+          eq(sections.isActive, true),
+        ),
+        with: {
+          class: true,
+        },
+      });
+      if (!sec) {
+        return { section: null, classSubjs: [], existingPeriods: [], allocations: [] };
+      }
+      const [subjs, existing, allocs] = await Promise.all([
+        exec.query.classSubjects.findMany({
+          where: and(
+            eq(classSubjects.schoolId, session.user.schoolId),
+            eq(classSubjects.classId, sec.classId),
+          ),
+          with: {
+            subject: true,
+          },
+        }),
+        exec.query.timetablePeriods.findMany({
+          where: and(
+            eq(timetablePeriods.schoolId, session.user.schoolId),
+            eq(timetablePeriods.academicYearId, activeYear.id),
+            eq(timetablePeriods.sectionId, sectionId),
+            eq(timetablePeriods.isActive, true),
+          ),
+          with: {
+            subject: true,
+          },
+        }),
+        exec.query.sectionSubjectTeachers.findMany({
+          where: and(
+            eq(sectionSubjectTeachers.schoolId, session.user.schoolId),
+            eq(sectionSubjectTeachers.sectionId, sectionId),
+            eq(sectionSubjectTeachers.isActive, true),
+            isNull(sectionSubjectTeachers.effectiveTo),
+          ),
+        }),
+      ]);
+      return { section: sec, classSubjs: subjs, existingPeriods: existing, allocations: allocs };
     },
-  });
+  );
 
   if (!section) {
     throw new Error(
@@ -1463,14 +2308,15 @@ export async function generateSectionTimetablePreview(
     );
   }
 
-  // 2. Query active bell schedule
-  const bellPeriods = await db.query.bellSchedule.findMany({
-    where: and(
-      eq(bellSchedule.schoolId, session.user.schoolId),
-      eq(bellSchedule.isActive, true),
-    ),
-    orderBy: [asc(bellSchedule.periodNumber)],
-  });
+  // 2. Query active class-aware weekday & Saturday bell schedules + board
+  const [bellPeriods, satBellPeriods, schoolRow] = await Promise.all([
+    getBellSchedule({ classId: section.classId, dayPattern: "WEEKDAY" }),
+    getBellSchedule({ classId: section.classId, dayPattern: "SATURDAY" }),
+    db.query.schools.findFirst({
+      where: (s, { eq: eqOp }) => eqOp(s.id, session.user.schoolId),
+      columns: { board: true },
+    }),
+  ]);
 
   if (bellPeriods.length === 0) {
     throw new Error(
@@ -1478,27 +2324,32 @@ export async function generateSectionTimetablePreview(
     );
   }
 
-  // Regular instructional periods represent available teaching slots per day
-  const regularBellPeriods = bellPeriods.filter(
-    (p) => p.periodType === "REGULAR" || p.periodType === "LAB",
-  );
-  const instructionPeriodsPerDay =
-    regularBellPeriods.length > 0 ? regularBellPeriods.length : bellPeriods.length;
+  const fiveDay = isFiveDayBoard(schoolRow?.board || "CBSE");
+  const weekdaySlotNums = bellPeriods
+    .filter((p) => !NON_SCHEDULABLE_BELL_TYPES.has(p.periodType))
+    .map((p) => p.periodNumber);
+  const satSource = satBellPeriods.length > 0 ? satBellPeriods : bellPeriods;
+  const satSlotNums = satSource
+    .filter((p) => !NON_SCHEDULABLE_BELL_TYPES.has(p.periodType))
+    .map((p) => p.periodNumber);
 
-  const workingDays = [1, 2, 3, 4, 5, 6]; // Monday through Saturday
+  const workingDays = fiveDay || satSlotNums.length === 0 ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6];
   const workingDaysCount = workingDays.length;
+  const dayPeriodNumbers: Record<number, number[]> = {
+    1: weekdaySlotNums,
+    2: weekdaySlotNums,
+    3: weekdaySlotNums,
+    4: weekdaySlotNums,
+    5: weekdaySlotNums,
+    ...(workingDays.includes(6) ? { 6: satSlotNums } : {}),
+  };
+  const instructionPeriodsPerDay = Math.max(1, weekdaySlotNums.length);
+  const totalAvailableSlots = workingDays.reduce(
+    (sum, d) => sum + (dayPeriodNumbers[d]?.length ?? 0),
+    0,
+  );
 
-  // 3. Query class subjects and workloads
-  const classSubjs = await db.query.classSubjects.findMany({
-    where: and(
-      eq(classSubjects.schoolId, session.user.schoolId),
-      eq(classSubjects.classId, section.classId),
-    ),
-    with: {
-      subject: true,
-    },
-  });
-
+  // 3. Map class subjects and workloads
   const subjectsInput: SubjectWorkloadInput[] = classSubjs.map((cs) => ({
     id: cs.id, // Using classSubjectId so teacher allocations map directly
     name: cs.subject?.name || "Subject",
@@ -1509,18 +2360,7 @@ export async function generateSectionTimetablePreview(
       /lab|practical|physics|chemistry|biology|computer/i.test(cs.subject?.name || ""),
   }));
 
-  // 4. Query existing timetable periods for section to identify manual overrides
-  const existingPeriods = await db.query.timetablePeriods.findMany({
-    where: and(
-      eq(timetablePeriods.schoolId, session.user.schoolId),
-      eq(timetablePeriods.academicYearId, activeYear.id),
-      eq(timetablePeriods.sectionId, sectionId),
-      eq(timetablePeriods.isActive, true),
-    ),
-    with: {
-      subject: true,
-    },
-  });
+  // 4. Identify manual overrides from existing timetable periods
 
   const existingSlots: ScheduleSlot[] = existingPeriods
     .filter((p) => (p as any).isManualOverride === true)
@@ -1544,6 +2384,7 @@ export async function generateSectionTimetablePreview(
     workingDaysCount,
     instructionPeriodsPerDay,
     subjects: subjectsInput,
+    totalAvailableSlots,
   });
 
   // 6. Generate deterministic provisional schedule
@@ -1552,17 +2393,10 @@ export async function generateSectionTimetablePreview(
     instructionPeriodsPerDay,
     subjects: subjectsInput,
     existingSlots,
+    dayPeriodNumbers,
   });
 
-  // 7. Auto-assign teachers from sectionSubjectTeachers
-  const allocations = await db.query.sectionSubjectTeachers.findMany({
-    where: and(
-      eq(sectionSubjectTeachers.schoolId, session.user.schoolId),
-      eq(sectionSubjectTeachers.sectionId, sectionId),
-      eq(sectionSubjectTeachers.isActive, true),
-      isNull(sectionSubjectTeachers.effectiveTo),
-    ),
-  });
+  // 7. Auto-assign teachers from sectionSubjectTeachers (already fetched inside withTenant)
 
   const allocMap = new Map<string, typeof allocations>();
   for (const alloc of allocations) {
@@ -1624,17 +2458,40 @@ export async function generateSectionTimetablePreview(
     ),
   });
 
+  const bellTimeByDayAndPeriod = new Map<string, { startTime: string; endTime: string }>();
+  for (const bp of bellPeriods) {
+    for (const d of [1, 2, 3, 4, 5]) {
+      bellTimeByDayAndPeriod.set(`${d}-${bp.periodNumber}`, {
+        startTime: String(bp.startTime).slice(0, 5),
+        endTime: String(bp.endTime).slice(0, 5),
+      });
+    }
+  }
+  for (const bp of satSource) {
+    bellTimeByDayAndPeriod.set(`6-${bp.periodNumber}`, {
+      startTime: String(bp.startTime).slice(0, 5),
+      endTime: String(bp.endTime).slice(0, 5),
+    });
+  }
+
   const clashCandidates = [
-    ...scheduleResult.slots.map((s) => ({
-      dayOfWeek: s.dayOfWeek,
-      periodNumber: s.periodNumber,
-      classId: sectionId,
-      teacherId: s.teacherId || null,
-      roomId: s.roomId || null,
-    })),
+    ...scheduleResult.slots.map((s) => {
+      const bt = bellTimeByDayAndPeriod.get(`${s.dayOfWeek}-${s.periodNumber}`);
+      return {
+        dayOfWeek: s.dayOfWeek,
+        periodNumber: s.periodNumber,
+        startTime: bt?.startTime ?? null,
+        endTime: bt?.endTime ?? null,
+        classId: sectionId,
+        teacherId: s.teacherId || null,
+        roomId: s.roomId || null,
+      };
+    }),
     ...otherPeriods.map((p) => ({
       dayOfWeek: DAY_NAME_TO_NUMBER[p.dayOfWeek] || 1,
       periodNumber: p.periodNumber,
+      startTime: p.startTime ? String(p.startTime).slice(0, 5) : null,
+      endTime: p.endTime ? String(p.endTime).slice(0, 5) : null,
       classId: p.sectionId,
       teacherId: p.teacherId || null,
       roomId: p.roomId || p.roomNumber || null,
@@ -1670,14 +2527,41 @@ export async function commitSectionTimetable(
   const session = await checkAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
   const activeYear = await getActiveAcademicYear(session.user.schoolId);
 
-  // 1. Verify section belongs to current tenant
-  const section = await db.query.sections.findFirst({
-    where: and(
-      eq(sections.id, sectionId),
-      eq(sections.schoolId, session.user.schoolId),
-      eq(sections.isActive, true),
-    ),
-  });
+  // 1. Verify section belongs to current tenant & load classSubjects/existingPeriods inside withTenant
+  const { section, classSubjs, existingPeriods } = await withTenant(
+    session.user.schoolId,
+    async (tx) => {
+      const exec = typeof (tx as any)?.query?.sections?.findFirst === "function" ? tx : db;
+      const sec = await exec.query.sections.findFirst({
+        where: and(
+          eq(sections.id, sectionId),
+          eq(sections.schoolId, session.user.schoolId),
+          eq(sections.isActive, true),
+        ),
+      });
+      if (!sec) {
+        return { section: null, classSubjs: [], existingPeriods: [] };
+      }
+      const [subjs, existing] = await Promise.all([
+        exec.query.classSubjects.findMany({
+          where: and(
+            eq(classSubjects.schoolId, session.user.schoolId),
+            eq(classSubjects.classId, sec.classId),
+          ),
+        }),
+        typeof (exec.query.timetablePeriods as any)?.findMany === "function"
+          ? exec.query.timetablePeriods.findMany({
+              where: and(
+                eq(timetablePeriods.schoolId, session.user.schoolId),
+                eq(timetablePeriods.academicYearId, activeYear.id),
+                eq(timetablePeriods.sectionId, sectionId),
+              ),
+            })
+          : [],
+      ]);
+      return { section: sec, classSubjs: subjs, existingPeriods: existing };
+    },
+  );
 
   if (!section) {
     throw new Error(
@@ -1685,45 +2569,26 @@ export async function commitSectionTimetable(
     );
   }
 
-  // 2. Query bell schedule to resolve slot start/end timings
-  const bellPeriods = await db.query.bellSchedule.findMany({
-    where: and(
-      eq(bellSchedule.schoolId, session.user.schoolId),
-      eq(bellSchedule.isActive, true),
-    ),
-    orderBy: [asc(bellSchedule.periodNumber)],
-  });
+  // 2. Query class-aware weekday & Saturday bell schedules to resolve slot start/end timings
+  const [bellPeriods, satBellPeriods] = await Promise.all([
+    getBellSchedule({ classId: section.classId, dayPattern: "WEEKDAY" }),
+    getBellSchedule({ classId: section.classId, dayPattern: "SATURDAY" }),
+  ]);
 
   const bellMap = new Map<number, (typeof bellPeriods)[0]>();
   for (const bp of bellPeriods) {
     bellMap.set(bp.periodNumber, bp);
   }
-
-  // 3. Query classSubjects to resolve classSubjectId -> subjectId foreign key
-  const classSubjs = await db.query.classSubjects.findMany({
-    where: and(
-      eq(classSubjects.schoolId, session.user.schoolId),
-      eq(classSubjects.classId, section.classId),
-    ),
-  });
+  const satBellMap = new Map<number, (typeof satBellPeriods)[0]>();
+  for (const bp of satBellPeriods) {
+    satBellMap.set(bp.periodNumber, bp);
+  }
 
   const classSubjMap = new Map<string, string>();
   for (const cs of classSubjs) {
     classSubjMap.set(cs.id, cs.subjectId);
     classSubjMap.set(cs.subjectId, cs.subjectId);
   }
-
-  // 4. Query existing periods for this section and other active sections (for pre-flight conflict check)
-  const existingPeriods =
-    typeof (db.query.timetablePeriods as any)?.findMany === "function"
-      ? await db.query.timetablePeriods.findMany({
-          where: and(
-            eq(timetablePeriods.schoolId, session.user.schoolId),
-            eq(timetablePeriods.academicYearId, activeYear.id),
-            eq(timetablePeriods.sectionId, sectionId),
-          ),
-        })
-      : [];
 
   const existingMap = new Map<string, (typeof existingPeriods)[0]>();
   for (const ep of existingPeriods) {
@@ -1747,7 +2612,13 @@ export async function commitSectionTimetable(
       continue;
     }
 
-    const bell = bellMap.get(slot.periodNumber);
+    const bell =
+      dayOfWeek === "SATURDAY" && satBellMap.size > 0
+        ? satBellMap.get(slot.periodNumber)
+        : bellMap.get(slot.periodNumber);
+    if (dayOfWeek === "SATURDAY" && satBellMap.size > 0 && !bell) {
+      continue;
+    }
     const startTime = bell?.startTime || "08:30";
     const endTime = bell?.endTime || "09:15";
     const periodType = (bell?.periodType || "REGULAR") as string;
@@ -1826,7 +2697,13 @@ export async function commitSectionTimetable(
       continue;
     }
 
-    const bell = bellMap.get(slot.periodNumber);
+    const bell =
+      dayOfWeek === "SATURDAY" && satBellMap.size > 0
+        ? satBellMap.get(slot.periodNumber)
+        : bellMap.get(slot.periodNumber);
+    if (dayOfWeek === "SATURDAY" && satBellMap.size > 0 && !bell) {
+      continue;
+    }
     const startTime = bell?.startTime || "08:30";
     const endTime = bell?.endTime || "09:15";
     const periodType = (bell?.periodType || "REGULAR") as any;

@@ -80,12 +80,12 @@ export default function SectionRosters({
 
   if (sections.length === 0) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 text-center space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+      <div className="rounded-2xl border border-border glass-surface p-8 text-center space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-muted text-muted-foreground flex items-center justify-center mx-auto">
           <Users className="w-6 h-6" />
         </div>
-        <h3 className="text-base font-bold text-white">No Sections Allocated</h3>
-        <p className="text-xs text-slate-400 max-w-sm mx-auto">
+        <h3 className="text-base font-bold text-foreground">No Sections Allocated</h3>
+        <p className="text-xs text-muted-foreground max-w-sm mx-auto">
           You are not currently assigned as a class teacher or subject teacher for any classroom sections.
         </p>
       </div>
@@ -105,8 +105,8 @@ export default function SectionRosters({
               onClick={() => handleSectionSwitch(sec.id)}
               className={`px-3.5 py-2 rounded-2xl text-xs font-bold transition-all shrink-0 flex items-center gap-2 border ${
                 isSelected
-                  ? "bg-emerald-600 text-white border-emerald-500 shadow-md shadow-emerald-950/30"
-                  : "bg-slate-900/90 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white"
+                  ? "bg-semantic-interactive text-foreground border-emerald-500 shadow-md shadow-emerald-950/30"
+                  : "glass-surface text-foreground/80 border-border hover:border-border hover:text-foreground"
               }`}
             >
               <span>
@@ -116,7 +116,7 @@ export default function SectionRosters({
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
                     isSelected
-                      ? "bg-white/20 text-white"
+                      ? "bg-white/20 text-foreground"
                       : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                   }`}
                 >
@@ -129,30 +129,30 @@ export default function SectionRosters({
       </div>
 
       {/* ─── Roster Summary & DPDP Statutory Shield Card ──────────────────── */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+      <div className="rounded-2xl border border-border glass-surface p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
         <div>
-          <div className="text-xs font-bold text-white flex items-center gap-2">
+          <div className="text-xs font-bold text-foreground flex items-center gap-2">
             <span>
               {currentSection?.className} · Section {currentSection?.name} Roster
             </span>
-            <span className="text-slate-400 font-normal">
+            <span className="text-muted-foreground font-normal">
               ({students.length} students)
             </span>
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">
+          <div className="text-[11px] text-muted-foreground mt-0.5">
             Room: {currentSection?.roomNumber || "Main Wing"} · Capacity: {currentSection?.capacity}
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800/80">
+        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground bg-background px-2.5 py-1.5 rounded-xl border border-border">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           <span>Fee badges projected under DPDP Act · Tap any row for Student 360</span>
         </div>
       </div>
 
       {/* ─── Student Roster Grid ─────────────────────────────────────────── */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-lg">
-        <div className="px-4 py-3 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between text-xs font-bold text-slate-300 uppercase tracking-wide">
+      <div className="rounded-2xl border border-border glass-surface overflow-hidden shadow-lg">
+        <div className="px-4 py-3 bg-muted/40 border-b border-border flex items-center justify-between text-xs font-bold text-foreground/80 uppercase tracking-wide">
           <span>Student</span>
           <div className="hidden sm:flex items-center gap-8 text-[11px]">
             <span>30d Attendance</span>
@@ -162,9 +162,9 @@ export default function SectionRosters({
         </div>
 
         {isLoadingStudents ? (
-          <div className="p-8 text-center text-xs text-slate-400">Loading section roster...</div>
+          <div className="p-8 text-center text-xs text-muted-foreground">Loading section roster...</div>
         ) : students.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-400">
+          <div className="p-8 text-center text-xs text-muted-foreground">
             No enrolled students in this section.
           </div>
         ) : (
@@ -173,18 +173,18 @@ export default function SectionRosters({
               <div
                 key={st.studentId}
                 onClick={() => handleRowClick(st.studentId)}
-                className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-800/40 cursor-pointer transition-colors group"
+                className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-muted cursor-pointer transition-colors group"
               >
                 {/* Identity */}
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-slate-200 flex items-center justify-center font-bold text-xs shrink-0 group-hover:border-emerald-500/50 transition-colors">
+                  <div className="w-8 h-8 rounded-full bg-muted border border-border text-foreground/90 flex items-center justify-center font-bold text-xs shrink-0 group-hover:border-emerald-500/50 transition-colors">
                     {st.name.charAt(0)}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors truncate">
+                    <div className="text-xs font-bold text-foreground group-hover:text-emerald-300 transition-colors truncate">
                       {st.name}
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[11px] text-muted-foreground">
                       Adm: {st.admissionNumber} {st.rollNumber ? `· Roll: ${st.rollNumber}` : ""}
                     </div>
                   </div>
@@ -228,7 +228,7 @@ export default function SectionRosters({
                           ? "bg-amber-500/10 text-amber-300 border-amber-500/20"
                           : st.latestSubmission.status === "SUBMITTED"
                           ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
-                          : "bg-slate-800 text-slate-400 border-slate-700"
+                          : "bg-muted text-muted-foreground border-border"
                       }`}
                     >
                       {st.latestSubmission.status === "GRADED"
@@ -237,7 +237,7 @@ export default function SectionRosters({
                     </span>
                   )}
 
-                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-slate-300 group-hover:translate-x-0.5 transition-all" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-foreground/80 group-hover:translate-x-0.5 transition-all" />
                 </div>
               </div>
             ))}

@@ -67,10 +67,10 @@ export default async function TeacherPTMPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
           Parent-Teacher Meeting Schedule
         </h1>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <p className="text-xs text-muted-foreground mt-0.5">
           Manage individual parent appointment slots and record meeting notes.
         </p>
       </div>

@@ -54,7 +54,7 @@ export function AppModal({
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6 overflow-y-auto">
           <DialogPrimitive.Content
             className={cn(
-              "relative w-full bg-card border border-border/50 shadow-level-3 p-5 sm:p-6 flex flex-col max-h-[88vh] overflow-hidden focus:outline-none transition-all duration-200",
+              "relative w-full glass-sheet shadow-level-3 p-5 sm:p-6 flex flex-col max-h-[88vh] overflow-hidden focus:outline-none transition-all duration-200",
               // Mobile bottom-sheet pattern, desktop centered modal
               "max-sm:rounded-t-3xl max-sm:rounded-b-none max-sm:max-w-none max-sm:border-b-0 max-sm:animate-sheet-up",
               "sm:rounded-2xl sm:my-auto sm:data-[state=open]:animate-fade-scale-in",

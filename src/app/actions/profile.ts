@@ -3,11 +3,12 @@
 import { requireAuth } from "@/lib/serverAuth";
 import { auth } from "@/lib/auth";
 import { getClientRequestContext } from "@/lib/requestContext";
-import { db } from "@/db";
+import { db, withTenant } from "@/db";
 import {
   users,
   persons,
   staff,
+  staffDocuments,
   students,
   drivers,
   auditLogs,
@@ -15,7 +16,8 @@ import {
   sections,
   classTeacherAssignments,
 } from "@/db/schema";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { eq, and, isNull, sql, desc } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { encryptData, decryptData, computeSearchHash } from "@/lib/encryption";
 import { uploadBufferToS3, getPresignedDownloadUrl } from "@/lib/storage";
 import {
@@ -84,10 +86,17 @@ export async function getSelfProfileAction(): Promise<SelfProfileResult> {
     }
 
     const userId = session.user.id;
+    const schoolId = session.user.schoolId;
 
-    let user = await db.query.users.findFirst({
-      where: eq(users.id, userId),
-    });
+    let user = schoolId
+      ? await withTenant(schoolId, (tx) =>
+          tx.query.users.findFirst({
+            where: eq(users.id, userId),
+          })
+        )
+      : await db.query.users.findFirst({
+          where: eq(users.id, userId),
+        });
 
     if (!user && session.user.role === "SUPER_ADMIN") {
       const { superAdminUsers } = await import("@/db/schema/core");
@@ -124,10 +133,16 @@ export async function getSelfProfileAction(): Promise<SelfProfileResult> {
       return { success: false, error: "User account not found" };
     }
 
-    // Find canonical person linked to this user
-    let person = await db.query.persons.findFirst({
-      where: and(eq(persons.userId, userId), isNull(persons.deletedAt)),
-    });
+    // Find canonical person linked to this user (tenant-scoped when schoolId is present)
+    let person = schoolId
+      ? await withTenant(schoolId, (tx) =>
+          tx.query.persons.findFirst({
+            where: and(eq(persons.userId, userId), isNull(persons.deletedAt)),
+          })
+        )
+      : await db.query.persons.findFirst({
+          where: and(eq(persons.userId, userId), isNull(persons.deletedAt)),
+        });
 
   // If no person record exists (e.g. legacy seed user), synthesize or insert canonical shell
   if (!person) {
@@ -144,21 +159,22 @@ export async function getSelfProfileAction(): Promise<SelfProfileResult> {
     const firstName = nameParts[0] || "User";
     const lastName = nameParts.slice(1).join(" ") || "Member";
 
-    const [created] = await db
-      .insert(persons)
-      .values({
-        schoolId: session.user.schoolId || null,
-        userId: user.id,
-        primaryType: defaultType as any,
-        firstNameEncrypted: encryptData(firstName),
-        lastNameEncrypted: encryptData(lastName),
-        firstNameSearchHash: computeSearchHash(firstName),
-        lastNameSearchHash: computeSearchHash(lastName),
-        gender: "OTHER",
-        primaryEmailEncrypted: encryptData(user.email),
-        primaryMobileEncrypted: user.mobileEncrypted,
-      })
-      .returning();
+    const personValues = {
+      schoolId: schoolId || null,
+      userId: user.id,
+      primaryType: defaultType as any,
+      firstNameEncrypted: encryptData(firstName),
+      lastNameEncrypted: encryptData(lastName),
+      firstNameSearchHash: computeSearchHash(firstName),
+      lastNameSearchHash: computeSearchHash(lastName),
+      gender: "OTHER" as const,
+      primaryEmailEncrypted: encryptData(user.email),
+      primaryMobileEncrypted: user.mobileEncrypted,
+    };
+
+    const [created] = schoolId
+      ? await withTenant(schoolId, (tx) => tx.insert(persons).values(personValues).returning())
+      : await db.insert(persons).values(personValues).returning();
 
     person = created;
   }
@@ -605,4 +621,359 @@ export async function uploadAvatarAction(
   const signedUrl = await getPresignedDownloadUrl(s3Key, 900); // 15-min TTL
 
   return { success: true, avatarUrl: signedUrl, s3Key };
+}
+
+const MANDATORY_ONBOARDING_DOC_TYPES = [
+  "PAN_CARD",
+  "AADHAAR_ID",
+  "QUALIFICATION_CERT",
+  "BANK_PROOF",
+] as const;
+
+export interface OnboardingDocRow {
+  id: string;
+  documentType: string;
+  fileName: string;
+  fileS3Key: string;
+  createdAt: string;
+}
+
+export interface OnboardingDocumentsStatus {
+  hasStaffRecord: boolean;
+  staffId: string | null;
+  schoolId: string | null;
+  documents: OnboardingDocRow[];
+  uploadedTypes: string[];
+  missingMandatoryTypes: string[];
+  isOnboardingComplete: boolean;
+}
+
+/**
+ * Fetches the authenticated staff/teacher user's uploaded onboarding documents
+ * and computes whether all mandatory documents have been submitted.
+ */
+export async function getMyOnboardingDocumentsStatus(): Promise<OnboardingDocumentsStatus> {
+  const ctx = await requireAuth();
+  const userId = ctx.userId;
+  const schoolId = ctx.schoolId;
+
+  if (!schoolId) {
+    return {
+      hasStaffRecord: false,
+      staffId: null,
+      schoolId: null,
+      documents: [],
+      uploadedTypes: [],
+      missingMandatoryTypes: [],
+      isOnboardingComplete: true,
+    };
+  }
+
+  return withTenant(schoolId, async (tx) => {
+    const staffRow = await tx.query.staff.findFirst({
+      where: and(
+        eq(staff.schoolId, schoolId),
+        eq(staff.userId, userId),
+        isNull(staff.deletedAt)
+      ),
+      columns: { id: true },
+    });
+
+    if (!staffRow) {
+      return {
+        hasStaffRecord: false,
+        staffId: null,
+        schoolId,
+        documents: [],
+        uploadedTypes: [],
+        missingMandatoryTypes: [],
+        isOnboardingComplete: true,
+      };
+    }
+
+    const docs = await tx
+      .select({
+        id: staffDocuments.id,
+        documentType: staffDocuments.documentType,
+        fileName: staffDocuments.fileName,
+        fileS3Key: staffDocuments.fileS3Key,
+        createdAt: staffDocuments.createdAt,
+      })
+      .from(staffDocuments)
+      .where(
+        and(
+          eq(staffDocuments.schoolId, schoolId),
+          eq(staffDocuments.staffId, staffRow.id)
+        )
+      )
+      .orderBy(desc(staffDocuments.createdAt));
+
+    const uploadedTypes = Array.from(new Set(docs.map((d) => d.documentType)));
+    const missingMandatoryTypes = MANDATORY_ONBOARDING_DOC_TYPES.filter(
+      (t) => !uploadedTypes.includes(t)
+    );
+
+    return {
+      hasStaffRecord: true,
+      staffId: staffRow.id,
+      schoolId,
+      documents: docs.map((d) => ({
+        id: d.id,
+        documentType: d.documentType,
+        fileName: d.fileName,
+        fileS3Key: d.fileS3Key,
+        createdAt: d.createdAt.toISOString(),
+      })),
+      uploadedTypes,
+      missingMandatoryTypes,
+      isOnboardingComplete: missingMandatoryTypes.length === 0,
+    };
+  });
+}
+
+/**
+ * Self-service document upload record creation for the logged-in teacher/staff member.
+ */
+export async function saveMyStaffDocument(input: {
+  documentType: string;
+  fileName: string;
+  fileS3Key: string;
+}) {
+  const ctx = await requireAuth();
+  const userId = ctx.userId;
+  const schoolId = ctx.schoolId;
+  if (!schoolId) {
+    return { success: false, error: "No school context found." };
+  }
+
+  const docType = input.documentType?.trim();
+  const fileName = input.fileName?.trim();
+  const fileS3Key = input.fileS3Key?.trim();
+  if (!docType || !fileName || !fileS3Key) {
+    return { success: false, error: "Document type, filename, and storage key are required." };
+  }
+
+  // Tenant-scoped key validation (no traversal, strict schoolId prefix)
+  if (
+    fileS3Key.includes("..") ||
+    fileS3Key.includes("\\") ||
+    fileS3Key.startsWith("/") ||
+    !fileS3Key.startsWith(`${schoolId}/`)
+  ) {
+    return { success: false, error: "Invalid document storage key for this school." };
+  }
+
+  const result = await withTenant(schoolId, async (tx) => {
+    const staffRow = await tx.query.staff.findFirst({
+      where: and(
+        eq(staff.schoolId, schoolId),
+        eq(staff.userId, userId),
+        isNull(staff.deletedAt)
+      ),
+      columns: { id: true },
+    });
+
+    if (!staffRow) {
+      return { success: false as const, error: "Staff profile not found for your account." };
+    }
+
+    // Atomically replace any prior document of the same type so duplicates never accumulate
+    await tx
+      .delete(staffDocuments)
+      .where(
+        and(
+          eq(staffDocuments.schoolId, schoolId),
+          eq(staffDocuments.staffId, staffRow.id),
+          eq(staffDocuments.documentType, docType)
+        )
+      );
+
+    const [inserted] = await tx
+      .insert(staffDocuments)
+      .values({
+        schoolId,
+        staffId: staffRow.id,
+        documentType: docType,
+        fileName,
+        fileS3Key,
+        uploadedById: userId,
+      })
+      .returning({
+        id: staffDocuments.id,
+        documentType: staffDocuments.documentType,
+        fileName: staffDocuments.fileName,
+        fileS3Key: staffDocuments.fileS3Key,
+        createdAt: staffDocuments.createdAt,
+      });
+
+    if (!inserted) {
+      return { success: false as const, error: "Failed to save document." };
+    }
+
+    return { success: true as const, staffId: staffRow.id, document: inserted };
+  });
+
+  if (!result.success) {
+    return result;
+  }
+
+  const reqCtx = getClientRequestContext();
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+  await insertTenantAuditLogSafely({
+    schoolId,
+    userId,
+    userEmail: "[audit-redacted]",
+    userRole: ctx.role,
+    action: "WRITE",
+    tableName: "staff_documents",
+    recordId: result.document.id,
+    purposeId: "staff_self_onboarding_doc_upload",
+    ipAddress: reqCtx.ipAddress,
+    userAgent: reqCtx.userAgent,
+    metadata: { documentType: docType, fileName, staffId: result.staffId },
+  });
+
+  revalidatePath("/teacher");
+  revalidatePath("/teacher/profile");
+  revalidatePath(`/hr/staff/${result.staffId}`);
+
+  return {
+    success: true,
+    document: {
+      id: result.document.id,
+      documentType: result.document.documentType,
+      fileName: result.document.fileName,
+      fileS3Key: result.document.fileS3Key,
+      createdAt: result.document.createdAt.toISOString(),
+    },
+  };
+}
+
+/**
+ * Self-service deletion of an uploaded onboarding document owned by the logged-in staff member.
+ */
+export async function deleteMyStaffDocument(docId: string) {
+  const ctx = await requireAuth();
+  const userId = ctx.userId;
+  const schoolId = ctx.schoolId;
+  if (!schoolId) {
+    return { success: false, error: "No school context found." };
+  }
+
+  const result = await withTenant(schoolId, async (tx) => {
+    const staffRow = await tx.query.staff.findFirst({
+      where: and(
+        eq(staff.schoolId, schoolId),
+        eq(staff.userId, userId),
+        isNull(staff.deletedAt)
+      ),
+      columns: { id: true },
+    });
+
+    if (!staffRow) {
+      return { success: false as const, error: "Staff profile not found." };
+    }
+
+    const deleted = await tx
+      .delete(staffDocuments)
+      .where(
+        and(
+          eq(staffDocuments.id, docId),
+          eq(staffDocuments.schoolId, schoolId),
+          eq(staffDocuments.staffId, staffRow.id)
+        )
+      )
+      .returning({ id: staffDocuments.id, documentType: staffDocuments.documentType });
+
+    const deletedDoc = deleted[0];
+    if (!deletedDoc) {
+      return { success: false as const, error: "Document not found or access denied." };
+    }
+
+    return { success: true as const, staffId: staffRow.id, deleted: deletedDoc };
+  });
+
+  if (!result.success) {
+    return result;
+  }
+
+  const reqCtx = getClientRequestContext();
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+  await insertTenantAuditLogSafely({
+    schoolId,
+    userId,
+    userEmail: "[audit-redacted]",
+    userRole: ctx.role,
+    action: "DELETE",
+    tableName: "staff_documents",
+    recordId: docId,
+    purposeId: "staff_self_onboarding_doc_delete",
+    ipAddress: reqCtx.ipAddress,
+    userAgent: reqCtx.userAgent,
+    metadata: { documentType: result.deleted.documentType, staffId: result.staffId },
+  });
+
+  revalidatePath("/teacher");
+  revalidatePath("/teacher/profile");
+  revalidatePath(`/hr/staff/${result.staffId}`);
+
+  return { success: true };
+}
+
+/**
+ * Returns a short-lived signed preview URL for an onboarding document owned by the logged-in staff member.
+ */
+export async function getMyStaffDocumentPreviewUrl(docId: string) {
+  const ctx = await requireAuth();
+  const userId = ctx.userId;
+  const schoolId = ctx.schoolId;
+  if (!schoolId) {
+    return { success: false as const, error: "No school context found." };
+  }
+
+  const doc = await withTenant(schoolId, async (tx) => {
+    const staffRow = await tx.query.staff.findFirst({
+      where: and(
+        eq(staff.schoolId, schoolId),
+        eq(staff.userId, userId),
+        isNull(staff.deletedAt)
+      ),
+      columns: { id: true },
+    });
+
+    if (!staffRow) return null;
+
+    return tx.query.staffDocuments.findFirst({
+      where: and(
+        eq(staffDocuments.id, docId),
+        eq(staffDocuments.schoolId, schoolId),
+        eq(staffDocuments.staffId, staffRow.id)
+      ),
+      columns: { fileS3Key: true, fileName: true },
+    });
+  });
+
+  if (!doc) {
+    return { success: false as const, error: "Document not found or access denied." };
+  }
+
+  const url = await getPresignedDownloadUrl(doc.fileS3Key, 900);
+
+  const reqCtx = getClientRequestContext();
+  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
+  await insertTenantAuditLogSafely({
+    schoolId,
+    userId,
+    userEmail: "[audit-redacted]",
+    userRole: ctx.role,
+    action: "READ",
+    tableName: "staff_documents",
+    recordId: docId,
+    purposeId: "staff_self_onboarding_doc_preview",
+    ipAddress: reqCtx.ipAddress,
+    userAgent: reqCtx.userAgent,
+    metadata: { fileName: doc.fileName },
+  });
+
+  return { success: true as const, url, fileName: doc.fileName };
 }

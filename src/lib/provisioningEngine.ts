@@ -16,7 +16,8 @@ import {
   globalTemplateProfiles,
   bellSchedule,
 } from "@/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, isNull } from "drizzle-orm";
+import { buildDefaultBellScheduleRows } from "@/lib/examBoardBlueprints";
 import { getCanonicalBlueprint, getAllCanonicalBlueprints, CanonicalBlueprint } from "./canonicalBlueprints";
 import { normalizeProfessionalTaxState } from "./reference/indiaReferenceData";
 
@@ -520,6 +521,8 @@ export async function executeProvisionSchool(params: {
           const existingPeriod = await tx.query.bellSchedule.findFirst({
             where: and(
               eq(bellSchedule.schoolId, schoolId),
+              isNull(bellSchedule.classId),
+              eq(bellSchedule.dayPattern, "WEEKDAY"),
               eq(bellSchedule.periodNumber, p.periodNumber)
             ),
           });
@@ -529,6 +532,8 @@ export async function executeProvisionSchool(params: {
               .insert(bellSchedule)
               .values({
                 schoolId,
+                classId: null,
+                dayPattern: "WEEKDAY",
                 periodNumber: p.periodNumber,
                 name: `Period ${p.periodNumber}`,
                 startTime: p.startTime,
@@ -557,6 +562,23 @@ export async function executeProvisionSchool(params: {
               .where(eq(bellSchedule.id, existingPeriod.id));
             bellSchedulePeriodsCreated++;
           }
+        }
+      }
+
+      // Also pre-seed class-wise & Saturday defaults for provisioned classes without overriding custom rows
+      if (typeof (tx as any).select === "function") {
+        const provisionedClasses = await tx
+          .select({ id: classes.id, gradeLevel: classes.gradeLevel, displayName: classes.displayName })
+          .from(classes)
+          .where(eq(classes.schoolId, schoolId));
+        const classBellRows = buildDefaultBellScheduleRows(
+          schoolId,
+          school.board,
+          school.schoolType,
+          provisionedClasses,
+        );
+        if (classBellRows.length > 0) {
+          await tx.insert(bellSchedule).values(classBellRows).onConflictDoNothing();
         }
       }
 
@@ -661,9 +683,13 @@ export async function topUpSchoolProvision(
       // 1. Establish tenant context
       await tx.execute(sql`SELECT set_config('app.current_school_id', ${schoolId}, true)`);
 
-      // 2. Fetch existing bell schedule periods for this school
+      // 2. Fetch existing school-wide weekday bell schedule periods for this school
       const existingPeriods = await tx.query.bellSchedule.findMany({
-        where: eq(bellSchedule.schoolId, schoolId),
+        where: and(
+          eq(bellSchedule.schoolId, schoolId),
+          isNull(bellSchedule.classId),
+          eq(bellSchedule.dayPattern, "WEEKDAY"),
+        ),
       });
 
       // 3. Add missing periods 1..periodsPerDay
@@ -677,6 +703,8 @@ export async function topUpSchoolProvision(
         if (!existing) {
           await tx.insert(bellSchedule).values({
             schoolId,
+            classId: null,
+            dayPattern: "WEEKDAY",
             periodNumber: p.periodNumber,
             name: p.periodType === "ACTIVITY" ? `Period ${p.periodNumber} (Activity)` : `Period ${p.periodNumber}`,
             startTime: p.startTime,

@@ -91,15 +91,15 @@ export function TeacherPTMClient({
     <div className="space-y-6">
       {/* Event Header Card */}
       {selectedEvent ? (
-        <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800 text-white shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="p-4 sm:p-5 rounded-2xl glass-surface text-foreground shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-900/60 text-purple-300 border border-purple-800">
                 PTM Event
               </span>
-              <h2 className="text-lg font-bold text-white">{selectedEvent.title}</h2>
+              <h2 className="text-lg font-bold text-foreground">{selectedEvent.title}</h2>
             </div>
-            <p className="text-xs text-slate-400 mt-1 flex items-center gap-3">
+            <p className="text-xs text-muted-foreground mt-1 flex items-center gap-3">
               <span className="flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5" />
                 {new Date(selectedEvent.startDate).toLocaleDateString("en-IN", {
@@ -119,35 +119,35 @@ export function TeacherPTMClient({
           </div>
 
           <div className="flex items-center gap-3 text-xs">
-            <div className="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700">
-              <span className="text-slate-400">Booked: </span>
+            <div className="px-3 py-1.5 rounded-xl bg-muted border border-border">
+              <span className="text-muted-foreground">Booked: </span>
               <span className="font-bold text-purple-400">{bookedSlots.length}</span>
             </div>
-            <div className="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700">
-              <span className="text-slate-400">Completed: </span>
+            <div className="px-3 py-1.5 rounded-xl bg-muted border border-border">
+              <span className="text-muted-foreground">Completed: </span>
               <span className="font-bold text-emerald-400">{heldSlots.length}</span>
             </div>
-            <div className="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700">
-              <span className="text-slate-400">Available: </span>
-              <span className="font-bold text-slate-300">{freeSlots.length}</span>
+            <div className="px-3 py-1.5 rounded-xl bg-muted border border-border">
+              <span className="text-muted-foreground">Available: </span>
+              <span className="font-bold text-foreground/80">{freeSlots.length}</span>
             </div>
           </div>
         </div>
       ) : (
-        <div className="p-8 text-center rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 text-sm">
+        <div className="p-8 text-center rounded-2xl glass-surface text-muted-foreground text-sm">
           No upcoming PTM events found.
         </div>
       )}
 
       {/* Slots Schedule */}
-      <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5">
-        <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+      <div className="rounded-2xl glass-surface p-4 sm:p-5">
+        <h3 className="text-sm font-bold text-foreground mb-4 flex items-center gap-2">
           <Clock className="w-4 h-4 text-purple-400" />
           <span>Slot Schedule ({slots.length} Total Slots)</span>
         </h3>
 
         {slots.length === 0 ? (
-          <p className="text-xs text-slate-400 py-6 text-center">
+          <p className="text-xs text-muted-foreground py-6 text-center">
             No slot inventory generated for this event yet.
           </p>
         ) : (
@@ -173,12 +173,12 @@ export function TeacherPTMClient({
                       ? "bg-emerald-950/20 border-emerald-900/60"
                       : isBooked
                       ? "bg-purple-950/20 border-purple-800/80"
-                      : "bg-slate-950/40 border-slate-800/80 text-slate-400"
+                      : "bg-muted/40 border-border text-muted-foreground"
                   }`}
                   data-testid={`teacher-slot-${slot.id}`}
                 >
                   <div className="flex items-center gap-3">
-                    <span className="w-24 text-xs font-bold text-white shrink-0">
+                    <span className="w-24 text-xs font-bold text-foreground shrink-0">
                       {startFormatted} - {endFormatted}
                     </span>
 
@@ -188,11 +188,11 @@ export function TeacherPTMClient({
                           <User className="w-3.5 h-3.5" />
                         </div>
                         <div>
-                          <p className="text-xs font-bold text-white">
+                          <p className="text-xs font-bold text-foreground">
                             {slot.booking.studentName}
                           </p>
                           {slot.booking.teacherNote && (
-                            <p className="text-[11px] text-slate-400 italic">
+                            <p className="text-[11px] text-muted-foreground italic">
                               &ldquo;{slot.booking.teacherNote}&rdquo;
                             </p>
                           )}
@@ -217,7 +217,7 @@ export function TeacherPTMClient({
                           setNoteModalBookingId(slot.booking!.id);
                           setTeacherNote(slot.booking?.teacherNote || "");
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white shadow-sm transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-semantic-interactive hover:bg-purple-500 text-foreground shadow-sm transition-colors"
                         data-testid={`mark-held-btn-${slot.booking!.id}`}
                       >
                         <CalendarCheck className="w-3.5 h-3.5" />
@@ -234,12 +234,12 @@ export function TeacherPTMClient({
 
       {/* Note & Mark Held Modal */}
       {noteModalBookingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 rounded-2xl border border-slate-800 p-5 sm:p-6 w-full max-w-md shadow-2xl">
-            <h3 className="text-base font-bold text-white mb-1">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-muted/40 backdrop-blur-sm p-4">
+          <div className="bg-card rounded-2xl border border-border p-5 sm:p-6 w-full max-w-md shadow-2xl">
+            <h3 className="text-base font-bold text-foreground mb-1">
               Mark Meeting as Completed
             </h3>
-            <p className="text-xs text-slate-400 mb-4">
+            <p className="text-xs text-muted-foreground mb-4">
               Add optional teacher notes or feedback for this meeting.
             </p>
 
@@ -248,14 +248,14 @@ export function TeacherPTMClient({
               onChange={(e) => setTeacherNote(e.target.value)}
               placeholder="Discussion points, homework advice, or next steps..."
               rows={3}
-              className="w-full rounded-xl bg-slate-950 border border-slate-800 p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 mb-4 resize-none"
+              className="w-full rounded-xl bg-background/80 border border-border p-3 text-xs text-foreground placeholder-slate-500 focus:outline-none focus:border-purple-500 mb-4 resize-none"
             />
 
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setNoteModalBookingId(null)}
-                className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white"
+                className="px-3 py-1.5 rounded-lg text-xs text-muted-foreground hover:text-foreground"
               >
                 Cancel
               </button>
@@ -263,7 +263,7 @@ export function TeacherPTMClient({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => handleMarkHeld(noteModalBookingId, teacherNote)}
-                className="px-4 py-1.5 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white shadow-sm inline-flex items-center gap-1.5"
+                className="px-4 py-1.5 rounded-lg text-xs font-bold bg-semantic-interactive hover:bg-purple-500 text-foreground shadow-sm inline-flex items-center gap-1.5"
               >
                 {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Save & Complete</span>

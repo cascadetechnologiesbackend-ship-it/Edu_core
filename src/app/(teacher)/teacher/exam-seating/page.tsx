@@ -118,14 +118,14 @@ export default async function TeacherExamSeatingPage({
 
   return (
     <div className="space-y-5">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div className="glass-surface rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-lg font-bold text-white flex items-center gap-2">
+            <h1 className="text-lg font-bold text-foreground flex items-center gap-2">
               <Building2 className="w-5 h-5 text-emerald-400" />
               Exam Invigilation &amp; Room Seating
             </h1>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted-foreground">
               Read-only published exam room plans and your assigned invigilation rooms
             </p>
           </div>
@@ -139,7 +139,7 @@ export default async function TeacherExamSeatingPage({
         </div>
 
         {scheduleList.length === 0 ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-6 text-center text-xs text-slate-400">
+          <div className="rounded-xl border border-border bg-muted/40 p-6 text-center text-xs text-muted-foreground">
             No published exam seating schedules available right now.
           </div>
         ) : (
@@ -153,15 +153,15 @@ export default async function TeacherExamSeatingPage({
                   prefetch={false}
                   className={`shrink-0 rounded-xl border px-3 py-2 text-xs transition ${
                     active
-                      ? "border-emerald-500 bg-emerald-950/50 text-white"
-                      : "border-slate-800 bg-slate-950/50 text-slate-300 hover:border-slate-700"
+                      ? "border-emerald-500 bg-emerald-950/50 text-foreground"
+                      : "border-border bg-muted/40 text-foreground/80 hover:border-border"
                   }`}
                 >
                   <div className="font-bold flex items-center gap-1.5">
                     <CalendarCheck className="w-3.5 h-3.5 text-emerald-400" />
                     {item.subjectName} ({item.className})
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-muted-foreground">
                     {item.examDate} &bull; {item.startTime}
                     {item.hasMyDuty ? ` • Duty: ${item.myDutyRole}` : ""}
                   </div>

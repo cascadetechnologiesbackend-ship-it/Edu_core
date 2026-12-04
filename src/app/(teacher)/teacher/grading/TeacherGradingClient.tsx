@@ -55,14 +55,14 @@ export default function TeacherGradingClient({
   return (
     <div className="space-y-4">
       {/* ─── Segmented Tab Picker ────────────────────────────────────────── */}
-      <div className="flex items-center p-1 rounded-2xl bg-slate-900 border border-slate-800 w-full sm:w-auto self-start shadow-sm">
+      <div className="flex items-center p-1 rounded-2xl glass-surface w-full sm:w-auto self-start shadow-sm">
         <button
           type="button"
           onClick={() => handleTabSwitch("assignments")}
           className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
             activeTab === "assignments"
-              ? "bg-emerald-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white"
+              ? "bg-semantic-interactive text-foreground shadow-md"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <FileText className="w-3.5 h-3.5" />
@@ -74,8 +74,8 @@ export default function TeacherGradingClient({
           onClick={() => handleTabSwitch("exams")}
           className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
             activeTab === "exams"
-              ? "bg-indigo-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white"
+              ? "bg-semantic-interactive text-foreground shadow-md"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <Award className="w-3.5 h-3.5" />

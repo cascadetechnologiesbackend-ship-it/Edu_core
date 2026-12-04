@@ -46,7 +46,7 @@ export function TeacherIdentityHeader({
         {/* Left: Avatar & Teacher Identity */}
         <div className="flex items-center gap-3.5">
           <div className="relative">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center text-base shadow-level-1 border border-emerald-400/30">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-foreground font-bold flex items-center justify-center text-base shadow-level-1 border border-emerald-400/30">
               {initials || <GraduationCap className="w-6 h-6" />}
             </div>
             {isClassTeacher && (
@@ -61,7 +61,7 @@ export function TeacherIdentityHeader({
 
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-foreground">
                 {teacherName}
               </h1>
               {isClassTeacher && (
@@ -74,7 +74,7 @@ export function TeacherIdentityHeader({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-0.5">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-0.5">
               <School className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               <span className="truncate max-w-[240px] sm:max-w-xs">{schoolName}</span>
               {isDemo && (
@@ -101,14 +101,14 @@ export function TeacherIdentityHeader({
           {sectionsTaught.slice(0, 4).map((sec, idx) => (
             <span
               key={`sec-${idx}`}
-              className="px-2 py-1 rounded-xl text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700"
+              className="px-2 py-1 rounded-xl text-xs font-medium bg-muted text-foreground/80 border border-border"
             >
               {sec}
             </span>
           ))}
 
           {sectionsTaught.length > 4 && (
-            <span className="px-2 py-1 rounded-xl text-[11px] font-medium bg-slate-800/60 text-slate-400 border border-slate-700/60">
+            <span className="px-2 py-1 rounded-xl text-[11px] font-medium bg-muted text-muted-foreground border border-border">
               +{sectionsTaught.length - 4} more
             </span>
           )}

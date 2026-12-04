@@ -801,7 +801,7 @@ export function StaffTab({
                                   firstName: s.firstName || "",
                                   lastName: s.lastName || "",
                                   mobile: s.mobile || "",
-                                  email: s.email || "",
+                                  email: "",
                                   address: "",
                                   emergencyContact: "",
                                   departmentId: s.departmentId || "",
@@ -1066,8 +1066,92 @@ export function StaffTab({
             />
           </div>
 
-          {/* Statutory PII (Aadhaar last 4, PAN, Bank) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* Personal, Qualification & Contact Details */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">
+                Date of Birth
+              </label>
+              <input
+                type="date"
+                value={staffForm.dateOfBirth}
+                onChange={(e) => setStaffForm({ ...staffForm, dateOfBirth: e.target.value })}
+                className="w-full h-10 px-3 text-xs md:text-sm rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">
+                Gender
+              </label>
+              <select
+                value={staffForm.gender}
+                onChange={(e) => setStaffForm({ ...staffForm, gender: e.target.value as any })}
+                className="w-full h-10 px-3 text-xs md:text-sm rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+              >
+                <option value="MALE">Male</option>
+                <option value="FEMALE">Female</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">
+                Contract Type
+              </label>
+              <select
+                value={staffForm.contractType}
+                onChange={(e) => setStaffForm({ ...staffForm, contractType: e.target.value as any })}
+                className="w-full h-10 px-3 text-xs md:text-sm rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+              >
+                <option value="PROBATION">Probation</option>
+                <option value="PERMANENT">Permanent</option>
+                <option value="CONTRACTUAL">Contractual</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">
+                Emergency Contact
+              </label>
+              <input
+                type="text"
+                value={staffForm.emergencyContact}
+                onChange={(e) => setStaffForm({ ...staffForm, emergencyContact: e.target.value })}
+                placeholder="+91 98XXXXXXXX"
+                className="w-full h-10 px-3 text-xs md:text-sm rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">
+                Qualification
+              </label>
+              <input
+                type="text"
+                value={staffForm.qualification}
+                onChange={(e) => setStaffForm({ ...staffForm, qualification: e.target.value })}
+                placeholder="M.Sc, B.Ed, CTET"
+                className="w-full h-10 px-3 text-xs md:text-sm rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">
+                Prior Experience
+              </label>
+              <input
+                type="text"
+                value={staffForm.experience}
+                onChange={(e) => setStaffForm({ ...staffForm, experience: e.target.value })}
+                placeholder="e.g. 5 Years"
+                className="w-full h-10 px-3 text-xs md:text-sm rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+              />
+            </div>
+          </div>
+
+          {/* Statutory PII (Aadhaar last 4, PAN, Bank, IFSC) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">
                 Aadhaar Last 4 (Optional)
@@ -1118,6 +1202,20 @@ export function StaffTab({
                 value={staffForm.bankAccount}
                 onChange={(e) => setStaffForm({ ...staffForm, bankAccount: e.target.value })}
                 placeholder="Account number"
+                className="w-full h-10 px-3 text-xs md:text-sm font-mono rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">
+                IFSC Code
+              </label>
+              <input
+                type="text"
+                maxLength={11}
+                value={staffForm.bankIfsc}
+                onChange={(e) => setStaffForm({ ...staffForm, bankIfsc: e.target.value.toUpperCase() })}
+                placeholder="SBIN0001234"
                 className="w-full h-10 px-3 text-xs md:text-sm font-mono rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
               />
             </div>

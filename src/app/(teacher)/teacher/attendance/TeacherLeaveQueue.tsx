@@ -71,17 +71,17 @@ export function TeacherLeaveQueue() {
   };
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-4">
+    <div className="rounded-2xl border border-border glass-surface p-5 space-y-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20">
             <CalendarCheck className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-100">
+            <h2 className="text-sm font-bold text-foreground">
               Leave Approval Queue
             </h2>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-muted-foreground">
               1-tap review for planned student absence requests
             </p>
           </div>
@@ -95,12 +95,12 @@ export function TeacherLeaveQueue() {
       </div>
 
       {loading ? (
-        <div className="p-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+        <div className="p-6 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
           <span>Loading leave requests...</span>
         </div>
       ) : requests.length === 0 ? (
-        <div className="p-6 text-center rounded-xl bg-slate-950/40 border border-slate-800/80 text-xs text-slate-400">
+        <div className="p-6 text-center rounded-xl bg-muted/30 border border-border/80 text-xs text-muted-foreground">
           <CalendarCheck className="w-6 h-6 text-slate-600 mx-auto mb-1.5" />
           No pending leave requests for your classroom.
         </div>
@@ -113,28 +113,28 @@ export function TeacherLeaveQueue() {
             return (
               <div
                 key={req.id}
-                className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3"
+                className="p-4 rounded-xl bg-muted/40 border border-border space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-slate-100">
+                      <span className="font-bold text-sm text-foreground">
                         {req.studentName}
                       </span>
                       {req.rollNumber && (
-                        <span className="text-[10px] text-slate-400 font-medium">
+                        <span className="text-[10px] text-muted-foreground font-medium">
                           (Roll #{req.rollNumber})
                         </span>
                       )}
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
                         {req.className} - {req.sectionName}
                       </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 uppercase">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-muted text-foreground/80 uppercase">
                         {req.leaveType}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-3 text-xs text-slate-400 mt-1">
+                    <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1">
                       <span className="flex items-center gap-1">
                         <Calendar className="w-3 h-3 text-slate-500" />
                         {req.startDate === req.endDate
@@ -157,8 +157,8 @@ export function TeacherLeaveQueue() {
                 </div>
 
                 {/* Reason */}
-                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800/80 text-xs text-slate-300">
-                  <span className="font-semibold text-slate-400">Reason: </span>
+                <div className="p-2.5 rounded-lg glass-surface/80 text-xs text-foreground/80">
+                  <span className="font-semibold text-muted-foreground">Reason: </span>
                   &ldquo;{req.reason}&rdquo;
                 </div>
 
@@ -174,7 +174,7 @@ export function TeacherLeaveQueue() {
                         [req.id]: e.target.value,
                       })
                     }
-                    className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500/30"
+                    className="w-full px-3 py-1.5 rounded-lg glass-surface text-xs text-foreground/90 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500/30"
                   />
                 </div>
 
@@ -198,7 +198,7 @@ export function TeacherLeaveQueue() {
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleDecision(req.id, "APPROVED")}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-semantic-interactive hover:bg-emerald-500 text-foreground text-xs font-bold shadow-sm transition-colors disabled:opacity-50"
                   >
                     {isBusy ? (
                       <Loader2 className="w-3 h-3 animate-spin" />

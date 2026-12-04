@@ -55,28 +55,36 @@ export const getActiveAcademicYear = cache(async function getActiveAcademicYearI
     return cached.data;
   }
 
-  const activeYears = typeof (db.query.academicYears as any)?.findMany === "function"
-    ? await db.query.academicYears.findMany({
-        where: and(
-          eq(academicYears.schoolId, schoolId),
-          eq(academicYears.isActive, true),
-        ),
-      })
-    : [
-        await db.query.academicYears.findFirst({
+  const { activeYears, latestYear } = await withTenant(schoolId, async (tx) => {
+    const exec = typeof (tx as any)?.query?.academicYears?.findMany === "function" ? tx : db;
+    const foundActive = typeof (exec.query.academicYears as any)?.findMany === "function"
+      ? await exec.query.academicYears.findMany({
           where: and(
             eq(academicYears.schoolId, schoolId),
             eq(academicYears.isActive, true),
           ),
-        }),
-      ].filter(Boolean);
+        })
+      : [
+          await exec.query.academicYears.findFirst({
+            where: and(
+              eq(academicYears.schoolId, schoolId),
+              eq(academicYears.isActive, true),
+            ),
+          }),
+        ].filter(Boolean);
 
-  if (activeYears.length === 0) {
-    // If no active year found, try finding the latest academic year for this school as fallback
-    const latestYear = await db.query.academicYears.findFirst({
+    if (foundActive.length > 0) {
+      return { activeYears: foundActive, latestYear: null };
+    }
+
+    const latest = await exec.query.academicYears.findFirst({
       where: eq(academicYears.schoolId, schoolId),
       orderBy: (t, { desc }) => [desc(t.startDate)],
     });
+    return { activeYears: [], latestYear: latest ?? null };
+  });
+
+  if (activeYears.length === 0) {
     if (latestYear) {
       activeYearCache.set(schoolId, { data: latestYear, expiresAt: now + 60_000 });
       return latestYear;

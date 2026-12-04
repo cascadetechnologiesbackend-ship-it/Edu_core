@@ -144,17 +144,17 @@ export function TeacherMessagesClient({
       {/* ── Top Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 tracking-tight flex items-center gap-2">
+          <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2">
             <MessageSquare className="w-5 h-5 text-emerald-400" />
             <span>Parent Inquiries</span>
-            <span className="text-xs font-normal text-slate-400">अभिभावक संवाद</span>
+            <span className="text-xs font-normal text-muted-foreground">अभिभावक संवाद</span>
             {totalUnread > 0 && (
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                 {totalUnread} new
               </span>
             )}
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             Direct academic inquiry threads with enrolled student guardians. Allocation-scoped & DPDP protected.
           </p>
         </div>
@@ -165,7 +165,7 @@ export function TeacherMessagesClient({
             data-testid="refresh-threads-button"
             onClick={refreshThreads}
             disabled={isRefreshing}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition min-h-[38px] active:scale-95 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-muted hover:bg-slate-700 text-foreground/90 text-xs font-semibold border border-border transition min-h-[38px] active:scale-95 disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-emerald-400" : ""}`} />
             <span>Refresh</span>
@@ -176,9 +176,9 @@ export function TeacherMessagesClient({
       {/* ── Active Thread vs Thread List ── */}
       {activeThreadId && activeThread ? (
         /* ── Thread Detail View ── */
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-hidden shadow-sm">
+        <div className="rounded-2xl border border-border glass-surface overflow-hidden shadow-sm">
           {/* Header */}
-          <div className="p-4 border-b border-slate-800 bg-slate-900/90 flex items-center justify-between gap-3 sticky top-0 z-10 backdrop-blur">
+          <div className="p-4 border-b border-border glass-surface flex items-center justify-between gap-3 sticky top-0 z-10 backdrop-blur">
             <button
               type="button"
               data-testid="back-to-threads-button"
@@ -186,16 +186,16 @@ export function TeacherMessagesClient({
                 setActiveThreadId(null);
                 setActiveMessages([]);
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-slate-100 transition min-h-[38px] px-2 rounded-lg"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition min-h-[38px] px-2 rounded-lg"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back / वापस</span>
             </button>
             <div className="text-center truncate flex-1">
-              <h2 className="text-xs font-bold text-slate-200 truncate">
+              <h2 className="text-xs font-bold text-foreground/90 truncate">
                 {activeSubject || "Conversation"}
               </h2>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-muted-foreground truncate">
                 {activeThread.counterpartName} (Parent of {activeThread.studentName} · {activeThread.className} - {activeThread.sectionName})
               </p>
             </div>
@@ -226,7 +226,7 @@ export function TeacherMessagesClient({
                     className={`flex flex-col ${isMe ? "items-end" : "items-start"} max-w-full`}
                   >
                     <div className="flex items-center gap-1.5 mb-1 px-1">
-                      <span className="text-[11px] font-semibold text-slate-300">
+                      <span className="text-[11px] font-semibold text-foreground/80">
                         {isMe ? "You (Teacher)" : msg.senderName}
                       </span>
                       <span className="text-[10px] text-slate-500">
@@ -240,7 +240,7 @@ export function TeacherMessagesClient({
                     <div
                       className={`rounded-2xl px-4 py-2.5 text-xs max-w-[85%] sm:max-w-[75%] break-words border ${isMe
                           ? "bg-emerald-950/60 border-emerald-800/60 text-emerald-100 rounded-tr-sm"
-                          : "bg-slate-800/90 border-slate-700/80 text-slate-200 rounded-tl-sm shadow-sm"
+                          : "bg-muted border-border text-foreground/90 rounded-tl-sm shadow-sm"
                         }`}
                     >
                       <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
@@ -253,7 +253,7 @@ export function TeacherMessagesClient({
                               <span>Seen</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-0.5 text-slate-400">
+                            <span className="inline-flex items-center gap-0.5 text-muted-foreground">
                               <Check className="w-3.5 h-3.5" />
                               <span>Sent</span>
                             </span>
@@ -268,7 +268,7 @@ export function TeacherMessagesClient({
           </div>
 
           {/* Sticky Reply Box */}
-          <div className="p-3 border-t border-slate-800 bg-slate-900/95 sticky bottom-0">
+          <div className="p-3 border-t border-border glass-surface sticky bottom-0">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -288,7 +288,7 @@ export function TeacherMessagesClient({
                   onChange={(e) => setReplyContent(e.target.value)}
                   placeholder="Write reply to guardian... / उत्तर लिखें..."
                   disabled={isSending}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 resize-none min-h-[38px]"
+                  className="w-full bg-background/80 border border-border rounded-xl px-3 py-2 text-xs text-foreground/90 placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 resize-none min-h-[38px]"
                 />
               </div>
 
@@ -296,7 +296,7 @@ export function TeacherMessagesClient({
                 type="submit"
                 data-testid="teacher-send-reply-btn"
                 disabled={isSending || !replyContent.trim()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition disabled:opacity-40 min-h-[38px] min-w-[70px] active:scale-95"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-semantic-interactive hover:bg-emerald-500 text-foreground text-xs font-semibold shadow-sm transition disabled:opacity-40 min-h-[38px] min-w-[70px] active:scale-95"
               >
                 {isSending ? (
                   <Clock className="w-4 h-4 animate-spin" />
@@ -326,7 +326,7 @@ export function TeacherMessagesClient({
                 key={thread.threadId}
                 data-testid={`teacher-thread-${thread.threadId}`}
                 onClick={() => handleOpenThread(thread)}
-                className="group relative flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border border-slate-800/80 bg-slate-900/60 hover:bg-slate-900 hover:border-slate-700/80 transition-all cursor-pointer shadow-sm gap-3 min-h-[64px]"
+                className="group relative flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border border-border glass-surface hover:bg-card hover:border-border transition-all cursor-pointer shadow-sm gap-3 min-h-[64px]"
               >
                 <div className="flex items-start gap-3.5 flex-1 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-emerald-950/60 border border-emerald-800/40 flex items-center justify-center shrink-0 text-emerald-400 group-hover:scale-105 transition-transform">
@@ -335,10 +335,10 @@ export function TeacherMessagesClient({
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-semibold text-slate-200 truncate">
+                      <span className="text-sm font-semibold text-foreground/90 truncate">
                         {thread.counterpartName}
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-800 text-slate-300 border border-slate-700/60">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-muted text-foreground/80 border border-border">
                         <GraduationCap className="w-3 h-3 text-emerald-400" />
                         <span>
                           {thread.studentName} ({thread.className} - {thread.sectionName})
@@ -352,17 +352,17 @@ export function TeacherMessagesClient({
                       )}
                     </div>
 
-                    <h3 className="text-xs font-medium text-slate-300 mt-1 truncate">
+                    <h3 className="text-xs font-medium text-foreground/80 mt-1 truncate">
                       {thread.subject}
                     </h3>
 
-                    <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">
+                    <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
                       {thread.lastMessageSnippet}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center text-slate-500 shrink-0 text-[11px] border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-800/50">
+                <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center text-slate-500 shrink-0 text-[11px] border-t sm:border-t-0 pt-2 sm:pt-0 border-border">
                   <span>
                     {new Date(thread.lastMessageAt).toLocaleDateString([], {
                       month: "short",

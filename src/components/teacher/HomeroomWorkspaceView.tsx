@@ -175,19 +175,19 @@ export default function HomeroomWorkspaceView({
       <div className="p-4 rounded-3xl bg-gradient-to-r from-emerald-950/70 via-slate-900 to-teal-950/70 border border-emerald-500/30 shadow-lg">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shadow-inner">
+            <div className="w-12 h-12 rounded-2xl bg-semantic-interactive/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shadow-inner">
               <GraduationCap className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-black text-white">
+                <h2 className="text-lg font-black text-foreground">
                   Class {homeroomSection.className} &bull; Section {homeroomSection.sectionName}
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase tracking-wider border border-emerald-500/30">
                   Homeroom Lead
                 </span>
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">
+              <p className="text-xs text-foreground/80 mt-0.5">
                 {homeroomSection.studentCount} Enrolled Students &bull; {homeroomSection.roomNumber || "Main Wing"} &bull; Administrative &amp; Holistic Oversight
               </p>
             </div>
@@ -199,8 +199,8 @@ export default function HomeroomWorkspaceView({
               onClick={() => setSubTab("rollcall")}
               className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                 subTab === "rollcall"
-                  ? "bg-emerald-600 text-white shadow-md shadow-emerald-950/50"
-                  : "bg-slate-800/80 text-emerald-400 hover:bg-slate-800 border border-emerald-500/30"
+                  ? "bg-semantic-interactive text-foreground shadow-md shadow-emerald-950/50"
+                  : "bg-muted text-emerald-400 hover:bg-muted border border-emerald-500/30"
               }`}
             >
               <CalendarCheck className="w-4 h-4" />
@@ -211,14 +211,14 @@ export default function HomeroomWorkspaceView({
       </div>
 
       {/* ─── Homeroom Sub-Tabs ────────────────────────────────────────────── */}
-      <div className="flex items-center gap-1 p-1 rounded-2xl bg-slate-900 border border-slate-800 w-full sm:w-auto self-start overflow-x-auto shadow-sm">
+      <div className="flex items-center gap-1 p-1 rounded-2xl bg-card border border-border w-full sm:w-auto self-start overflow-x-auto shadow-sm">
         <button
           type="button"
           onClick={() => setSubTab("matrix")}
           className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
             subTab === "matrix"
-              ? "bg-emerald-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white"
+              ? "bg-semantic-interactive text-foreground shadow-md"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <FileSpreadsheet className="w-4 h-4" />
@@ -230,8 +230,8 @@ export default function HomeroomWorkspaceView({
           onClick={() => setSubTab("roster")}
           className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
             subTab === "roster"
-              ? "bg-emerald-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white"
+              ? "bg-semantic-interactive text-foreground shadow-md"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <Users className="w-4 h-4" />
@@ -243,8 +243,8 @@ export default function HomeroomWorkspaceView({
           onClick={() => setSubTab("rollcall")}
           className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
             subTab === "rollcall"
-              ? "bg-emerald-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white"
+              ? "bg-semantic-interactive text-foreground shadow-md"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <CalendarCheck className="w-4 h-4" />
@@ -255,13 +255,13 @@ export default function HomeroomWorkspaceView({
       {/* ─── Sub-Tab 1: Compiled Report Card Matrix ───────────────────────── */}
       {subTab === "matrix" && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-2xl bg-slate-900 border border-slate-800">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-2xl bg-card border border-border">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-300">Term:</span>
+              <span className="text-xs font-bold text-foreground/80">Term:</span>
               <select
                 value={selectedTermId}
                 onChange={(e) => setSelectedTermId(e.target.value)}
-                className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
+                className="px-3 py-1.5 rounded-xl bg-background border border-border text-xs font-bold text-foreground focus:outline-none focus:border-emerald-500"
               >
                 {matrixData?.terms.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -272,24 +272,24 @@ export default function HomeroomWorkspaceView({
             </div>
 
             <div className="relative flex-1 max-w-xs">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={matrixSearch}
                 onChange={(e) => setMatrixSearch(e.target.value)}
                 placeholder="Search students..."
-                className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-background border border-border text-xs text-foreground placeholder-slate-400 focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
 
           {matrixLoading ? (
-            <div className="p-12 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+            <div className="p-12 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
               <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
               <span>Loading compiled scholastic report cards...</span>
             </div>
           ) : !matrixData || matrixData.students.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400 bg-slate-900 rounded-2xl border border-slate-800">
+            <div className="p-8 text-center text-xs text-muted-foreground bg-card rounded-2xl border border-border">
               No students enrolled in this homeroom section.
             </div>
           ) : (
@@ -306,7 +306,7 @@ export default function HomeroomWorkspaceView({
                   return (
                     <div
                       key={st.studentId}
-                      className="rounded-2xl border border-slate-800 bg-slate-900/95 p-4 space-y-3 shadow-md"
+                      className="rounded-2xl border border-border glass-surface p-4 space-y-3 shadow-md"
                     >
                       {/* Top Row: Name, Adm No, Percent Badge */}
                       <div className="flex items-start justify-between gap-2">
@@ -314,11 +314,11 @@ export default function HomeroomWorkspaceView({
                           <button
                             type="button"
                             onClick={() => handleOpen360(st.studentId)}
-                            className="text-left font-bold text-sm text-white hover:text-emerald-400 transition"
+                            className="text-left font-bold text-sm text-foreground hover:text-emerald-400 transition"
                           >
                             {st.name}
                           </button>
-                          <div className="text-[11px] font-mono text-slate-400">
+                          <div className="text-[11px] font-mono text-muted-foreground">
                             Adm: {st.admissionNumber}
                           </div>
                         </div>
@@ -327,15 +327,15 @@ export default function HomeroomWorkspaceView({
                           <span className="px-2 py-0.5 rounded-full text-xs font-black font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                             {st.percentage}%
                           </span>
-                          <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          <div className="text-[10px] font-mono text-muted-foreground mt-0.5">
                             {st.totalMarksObtained} / {st.maxTotalMarks}
                           </div>
                         </div>
                       </div>
 
                       {/* Subject Marks Grid */}
-                      <div className="rounded-xl bg-slate-950/60 border border-slate-800/80 p-2.5">
-                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                      <div className="rounded-xl bg-muted/40 border border-border p-2.5">
+                        <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">
                           Subject Scores
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
@@ -347,7 +347,7 @@ export default function HomeroomWorkspaceView({
                                 className={`px-2 py-1 rounded-lg text-xs flex items-center justify-between border ${
                                   sub.isMySubject
                                     ? "bg-indigo-950/40 border-indigo-500/30 text-indigo-200"
-                                    : "bg-slate-900 border-slate-800 text-slate-300"
+                                    : "bg-card border-border text-foreground/80"
                                 }`}
                               >
                                 <span className="truncate pr-1 text-[11px]">
@@ -369,9 +369,9 @@ export default function HomeroomWorkspaceView({
                       </div>
 
                       {/* Class Teacher Remarks & Sign-off Form */}
-                      <div className="space-y-2 pt-1 border-t border-slate-800/80">
+                      <div className="space-y-2 pt-1 border-t border-border">
                         <div className="flex items-center justify-between gap-2">
-                          <label className="text-[11px] font-bold text-slate-300">
+                          <label className="text-[11px] font-bold text-foreground/80">
                             Conduct & Sign-off:
                           </label>
                           <select
@@ -385,7 +385,7 @@ export default function HomeroomWorkspaceView({
                                 },
                               }))
                             }
-                            className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-[11px] font-bold text-white"
+                            className="px-2 py-1 rounded-lg bg-background border border-border text-[11px] font-bold text-foreground"
                           >
                             <option value="A+">A+ (Exceptional)</option>
                             <option value="A">A (Excellent)</option>
@@ -409,13 +409,13 @@ export default function HomeroomWorkspaceView({
                               }))
                             }
                             placeholder="Holistic progress remarks..."
-                            className="flex-1 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                            className="flex-1 px-2.5 py-1.5 rounded-xl bg-background border border-border text-xs text-foreground placeholder-slate-400 focus:outline-none focus:border-emerald-500"
                           />
                           <button
                             type="button"
                             disabled={isSaving}
                             onClick={() => handleSaveRemarks(st.studentId)}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs transition flex items-center gap-1 shrink-0 shadow-sm"
+                            className="px-3 py-1.5 rounded-xl bg-semantic-interactive hover:bg-emerald-500 disabled:opacity-50 text-foreground font-bold text-xs transition flex items-center gap-1 shrink-0 shadow-sm"
                           >
                             {isSaving ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -439,11 +439,11 @@ export default function HomeroomWorkspaceView({
               </div>
 
               {/* Desktop Multi-Column Table (>= 768px) */}
-              <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 shadow-xl">
+              <div className="hidden md:block overflow-x-auto rounded-2xl border border-border bg-card shadow-xl">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="bg-slate-950 border-b border-slate-800 text-slate-400 font-bold uppercase tracking-wider text-[10px]">
-                      <th className="p-3 sticky left-0 bg-slate-950 z-10">Student</th>
+                    <tr className="bg-background border-b border-border text-muted-foreground font-bold uppercase tracking-wider text-[10px]">
+                      <th className="p-3 sticky left-0 bg-background z-10">Student</th>
                       <th className="p-3">Adm No</th>
                       {matrixData.subjects.map((sub) => (
                         <th
@@ -476,8 +476,8 @@ export default function HomeroomWorkspaceView({
                       const isSaving = savingStudentId === st.studentId;
 
                       return (
-                        <tr key={st.studentId} className="hover:bg-slate-800/40 transition">
-                          <td className="p-3 font-bold text-white sticky left-0 bg-slate-900 z-10 flex items-center gap-2">
+                        <tr key={st.studentId} className="hover:bg-muted transition">
+                          <td className="p-3 font-bold text-foreground sticky left-0 bg-card z-10 flex items-center gap-2">
                             <button
                               type="button"
                               onClick={() => handleOpen360(st.studentId)}
@@ -486,7 +486,7 @@ export default function HomeroomWorkspaceView({
                               {st.name}
                             </button>
                           </td>
-                          <td className="p-3 font-mono text-slate-400">{st.admissionNumber}</td>
+                          <td className="p-3 font-mono text-muted-foreground">{st.admissionNumber}</td>
                           {matrixData.subjects.map((sub) => {
                             const mark = st.marks[sub.id];
                             return (
@@ -495,7 +495,7 @@ export default function HomeroomWorkspaceView({
                                 className={`p-3 text-center font-mono ${
                                   sub.isMySubject
                                     ? "bg-indigo-950/20 border-x border-indigo-500/10 font-bold text-indigo-200"
-                                    : "text-slate-300"
+                                    : "text-foreground/80"
                                 }`}
                               >
                                 {mark?.isAbsent ? (
@@ -503,7 +503,7 @@ export default function HomeroomWorkspaceView({
                                 ) : mark?.marksObtained !== null && mark?.marksObtained !== undefined ? (
                                   `${mark.marksObtained}`
                                 ) : (
-                                  <span className="text-slate-400">&mdash;</span>
+                                  <span className="text-muted-foreground">&mdash;</span>
                                 )}
                               </td>
                             );
@@ -511,7 +511,7 @@ export default function HomeroomWorkspaceView({
                           <td className="p-3 text-center font-mono font-bold text-emerald-400">
                             {st.totalMarksObtained} / {st.maxTotalMarks}
                           </td>
-                          <td className="p-3 text-center font-mono font-black text-white">
+                          <td className="p-3 text-center font-mono font-black text-foreground">
                             {st.percentage}%
                           </td>
                           <td className="p-3">
@@ -528,7 +528,7 @@ export default function HomeroomWorkspaceView({
                                       },
                                     }))
                                   }
-                                  className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-[11px] font-bold text-white"
+                                  className="px-2 py-1 rounded-lg bg-background border border-border text-[11px] font-bold text-foreground"
                                 >
                                   <option value="A+">A+ (Exceptional)</option>
                                   <option value="A">A (Excellent)</option>
@@ -541,7 +541,7 @@ export default function HomeroomWorkspaceView({
                                   type="button"
                                   disabled={isSaving}
                                   onClick={() => handleSaveRemarks(st.studentId)}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-[11px] transition flex items-center gap-1 shadow-sm"
+                                  className="px-2.5 py-1 rounded-lg bg-semantic-interactive hover:bg-emerald-500 disabled:opacity-50 text-foreground font-bold text-[11px] transition flex items-center gap-1 shadow-sm"
                                 >
                                   {isSaving ? (
                                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -565,7 +565,7 @@ export default function HomeroomWorkspaceView({
                                   }))
                                 }
                                 placeholder="Holistic progress remarks..."
-                                className="w-full px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                                className="w-full px-2 py-1 rounded-lg bg-background border border-border text-xs text-foreground placeholder-slate-400 focus:outline-none focus:border-emerald-500"
                               />
 
                               {st.signedOffAt && (
@@ -592,24 +592,24 @@ export default function HomeroomWorkspaceView({
       {/* ─── Sub-Tab 2: Homeroom Roster & 360 Profiles ─────────────────────── */}
       {subTab === "roster" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-900 border border-slate-800">
+          <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-card border border-border">
             <div className="relative flex-1 max-w-sm">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={rosterSearch}
                 onChange={(e) => setRosterSearch(e.target.value)}
                 placeholder="Search homeroom students..."
-                className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-background border border-border text-xs text-foreground placeholder-slate-400 focus:outline-none focus:border-emerald-500"
               />
             </div>
-            <div className="text-xs text-slate-400 font-semibold">
+            <div className="text-xs text-muted-foreground font-semibold">
               {filteredRosterStudents.length} Students Listed
             </div>
           </div>
 
           {rosterLoading ? (
-            <div className="p-12 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+            <div className="p-12 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
               <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
               <span>Loading classroom roster...</span>
             </div>
@@ -619,14 +619,14 @@ export default function HomeroomWorkspaceView({
                 <div
                   key={st.studentId}
                   onClick={() => handleOpen360(st.studentId)}
-                  className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/40 transition cursor-pointer space-y-2.5 group shadow-sm hover:shadow-md"
+                  className="p-3.5 rounded-2xl bg-card border border-border hover:border-emerald-500/40 transition cursor-pointer space-y-2.5 group shadow-sm hover:shadow-md"
                 >
                   <div className="flex items-center justify-between">
                     <div>
-                      <h4 className="text-sm font-bold text-white group-hover:text-emerald-400 transition">
+                      <h4 className="text-sm font-bold text-foreground group-hover:text-emerald-400 transition">
                         {st.name}
                       </h4>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-muted-foreground">
                         Adm: {st.admissionNumber} {st.rollNumber ? `· Roll: ${st.rollNumber}` : ""}
                       </p>
                     </div>
@@ -645,8 +645,8 @@ export default function HomeroomWorkspaceView({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-800">
-                    <span className="text-slate-400 text-[11px]">30-Day Attendance:</span>
+                  <div className="flex items-center justify-between text-xs pt-1 border-t border-border">
+                    <span className="text-muted-foreground text-[11px]">30-Day Attendance:</span>
                     <span
                       className={`font-mono font-bold ${
                         st.attendanceRate30d >= 85

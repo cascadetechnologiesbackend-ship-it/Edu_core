@@ -13,6 +13,7 @@ import {
   examSchedules,
   examMarksLocks,
   rooms,
+  schools,
 } from "@/db/schema";
 import { eq, and, inArray, gte, desc, isNull, asc } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
@@ -21,7 +22,7 @@ import {
   getClassWithDetails,
   getClassHubOverview,
 } from "../../actions/class-setup.actions";
-import { getBellSchedule } from "../../actions/timetable.actions";
+import { getBellScheduleWithMeta } from "../../actions/timetable.actions";
 import { getSubjects, getTeachersList } from "../../actions";
 import { getTeachingStaffDiagnostics } from "@/app/(admin)/hr/actions";
 import ClassHubClient from "./ClassHubClient";
@@ -79,14 +80,27 @@ export default async function ClassHubPage({
     }
   }
 
-  const [cls, overview, activeYear, bellPeriods, allSubjects] =
+  const [cls, overview, activeYear, weekdayBellMeta, saturdayBellMeta, allSubjects, schoolRow] =
     await Promise.all([
       getClassWithDetailsCached(params.classId),
       getClassHubOverview(params.classId).catch(() => null),
       getActiveAcademicYear(schoolId).catch(() => null),
-      getBellSchedule().catch(() => []),
+      getBellScheduleWithMeta({ classId: params.classId, dayPattern: "WEEKDAY" }).catch(() => ({
+        periods: [],
+        source: "SCHOOL_DEFAULT" as const,
+      })),
+      getBellScheduleWithMeta({ classId: params.classId, dayPattern: "SATURDAY" }).catch(() => ({
+        periods: [],
+        source: "SCHOOL_DEFAULT" as const,
+      })),
       getSubjects().catch(() => []),
+      db.query.schools.findFirst({
+        where: eq(schools.id, schoolId),
+        columns: { board: true },
+      }),
     ]);
+  const bellPeriods = weekdayBellMeta.periods;
+  const isFiveDayBoard = schoolRow?.board === "IB" || schoolRow?.board === "IGCSE";
 
   if (!cls || !overview) notFound();
 
@@ -348,6 +362,9 @@ export default async function ClassHubPage({
         overview={overview}
         activeYearName={activeYear?.label || "Active Session"}
         bellPeriods={bellPeriods as any}
+        saturdayBellPeriods={saturdayBellMeta.periods as any}
+        bellScheduleSource={weekdayBellMeta.source}
+        isFiveDayBoard={isFiveDayBoard}
         allSubjects={allSubjects as any}
         allTeachers={allTeachers as any}
         rooms={roomsList as any}

@@ -198,13 +198,13 @@ export function SubstitutionCard({
   return (
     <div className="space-y-4">
       {/* Top Header & Request CTA */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-900/60 border border-slate-800 rounded-2xl backdrop-blur-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 glass-surface border border-border rounded-2xl backdrop-blur-sm">
         <div>
-          <h2 className="text-base font-semibold text-white flex items-center gap-2">
+          <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
             <Users className="w-5 h-5 text-emerald-400" />
             {locale === "hi" ? "स्थानापन्न प्रबंधन" : "Substitutions & Cover"}
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             {locale === "hi"
               ? "अपनी अनुपस्थिति के लिए कवर का अनुरोध करें या साथी शिक्षकों के लिए पीरियड स्वीकार करें"
               : "Manage proxy requests, timetable covers, and request absence coverage"}
@@ -212,7 +212,7 @@ export function SubstitutionCard({
         </div>
         <button
           onClick={openRequestModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-medium transition-colors shadow-sm self-start sm:self-auto"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-semantic-interactive hover:bg-emerald-500 text-foreground rounded-xl text-xs font-medium transition-colors shadow-sm self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           {locale === "hi" ? "कवर का अनुरोध करें" : "Request Cover"}
@@ -220,13 +220,13 @@ export function SubstitutionCard({
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+      <div className="flex items-center gap-2 border-b border-border pb-2">
         <button
           onClick={() => setActiveTab("INCOMING")}
           className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
             activeTab === "INCOMING"
               ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-              : "text-slate-400 hover:text-white"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           {locale === "hi" ? "आने वाले अनुरोध" : "Incoming Requests"}
@@ -241,12 +241,12 @@ export function SubstitutionCard({
           className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
             activeTab === "OUTGOING"
               ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-              : "text-slate-400 hover:text-white"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           {locale === "hi" ? "मेरे अनुरोध" : "My Outgoing Requests"}
           {outgoing.length > 0 && (
-            <span className="px-1.5 py-0.2 bg-slate-800 text-slate-300 rounded-full text-[10px]">
+            <span className="px-1.5 py-0.2 bg-muted text-foreground/80 rounded-full text-[10px]">
               {outgoing.length}
             </span>
           )}
@@ -257,9 +257,9 @@ export function SubstitutionCard({
       {activeTab === "INCOMING" && (
         <div className="space-y-3">
           {incoming.length === 0 ? (
-            <div className="p-8 text-center bg-slate-900/40 border border-slate-800/80 rounded-2xl">
+            <div className="p-8 text-center glass-surface border border-border rounded-2xl">
               <CheckCircle2 className="w-8 h-8 text-emerald-400/60 mx-auto mb-2" />
-              <p className="text-sm font-medium text-slate-300">
+              <p className="text-sm font-medium text-foreground/80">
                 {locale === "hi"
                   ? "कोई लंबित आने वाला कवर अनुरोध नहीं है"
                   : "No pending incoming cover requests"}
@@ -283,21 +283,21 @@ export function SubstitutionCard({
                     sub.hasConflict
                       ? "bg-amber-950/20 border-amber-500/40"
                       : isConfirmed
-                      ? "bg-slate-900/40 border-slate-800"
-                      : "bg-slate-900/70 border-slate-800"
+                      ? "glass-surface border-border"
+                      : "glass-surface border-border"
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 text-xs font-semibold">
+                        <span className="px-2 py-0.5 rounded-md bg-muted text-foreground/90 text-xs font-semibold">
                           Period {sub.periodNumber}
                         </span>
-                        <span className="text-xs text-slate-400">
+                        <span className="text-xs text-muted-foreground">
                           {sub.startTime} - {sub.endTime}
                         </span>
-                        <span className="text-xs text-slate-400">•</span>
-                        <span className="text-xs text-slate-300 font-medium">
+                        <span className="text-xs text-muted-foreground">•</span>
+                        <span className="text-xs text-foreground/80 font-medium">
                           {sub.date}
                         </span>
                         {isConfirmed && (
@@ -308,7 +308,7 @@ export function SubstitutionCard({
                         )}
                       </div>
 
-                      <div className="text-sm font-semibold text-white flex items-center gap-1.5">
+                      <div className="text-sm font-semibold text-foreground flex items-center gap-1.5">
                         <span>
                           {sub.className}-{sub.sectionName}
                         </span>
@@ -316,17 +316,17 @@ export function SubstitutionCard({
                         <span className="text-emerald-400">{sub.subjectName}</span>
                       </div>
 
-                      <p className="text-xs text-slate-400 flex items-center gap-1.5">
+                      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
                         <span>
                           {locale === "hi" ? "कवर अनुरोधकर्ता:" : "Cover for:"}{" "}
-                          <strong className="text-slate-200 font-medium">
+                          <strong className="text-foreground/90 font-medium">
                             {sub.otherTeacherName}
                           </strong>
                         </span>
                         {sub.reason && (
                           <>
                             <span className="text-slate-600">•</span>
-                            <span className="italic text-slate-400">
+                            <span className="italic text-muted-foreground">
                               "{sub.reason}"
                             </span>
                           </>
@@ -340,7 +340,7 @@ export function SubstitutionCard({
                         <button
                           onClick={() => handleDecline(sub)}
                           disabled={isActionLoading}
-                          className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-medium transition-colors disabled:opacity-50"
+                          className="px-3 py-1.5 rounded-xl border border-border hover:bg-muted text-foreground/80 text-xs font-medium transition-colors disabled:opacity-50"
                         >
                           {isActionLoading
                             ? "..."
@@ -351,7 +351,7 @@ export function SubstitutionCard({
                         <button
                           onClick={() => handleAccept(sub)}
                           disabled={isActionLoading}
-                          className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
+                          className="px-4 py-1.5 rounded-xl bg-semantic-interactive hover:bg-emerald-500 text-foreground text-xs font-medium transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           {isActionLoading
@@ -392,9 +392,9 @@ export function SubstitutionCard({
       {activeTab === "OUTGOING" && (
         <div className="space-y-3">
           {outgoing.length === 0 ? (
-            <div className="p-8 text-center bg-slate-900/40 border border-slate-800/80 rounded-2xl">
+            <div className="p-8 text-center glass-surface border border-border rounded-2xl">
               <Calendar className="w-8 h-8 text-slate-500 mx-auto mb-2" />
-              <p className="text-sm font-medium text-slate-300">
+              <p className="text-sm font-medium text-foreground/80">
                 {locale === "hi"
                   ? "कोई अनुपस्थिति कवर अनुरोध नहीं है"
                   : "No outgoing absence cover requests"}
@@ -415,18 +415,18 @@ export function SubstitutionCard({
               return (
                 <div
                   key={sub.id}
-                  className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="p-4 rounded-2xl glass-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 text-xs font-semibold">
+                      <span className="px-2 py-0.5 rounded-md bg-muted text-foreground/90 text-xs font-semibold">
                         Period {sub.periodNumber}
                       </span>
-                      <span className="text-xs text-slate-400">
+                      <span className="text-xs text-muted-foreground">
                         {sub.startTime} - {sub.endTime}
                       </span>
-                      <span className="text-xs text-slate-400">•</span>
-                      <span className="text-xs text-slate-300 font-medium">
+                      <span className="text-xs text-muted-foreground">•</span>
+                      <span className="text-xs text-foreground/80 font-medium">
                         {sub.date}
                       </span>
 
@@ -443,21 +443,21 @@ export function SubstitutionCard({
                         </span>
                       )}
                       {isCancelled && (
-                        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[10px] font-medium">
+                        <span className="px-2 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px] font-medium">
                           {locale === "hi" ? "रद्द किया गया" : "Cancelled"}
                         </span>
                       )}
                     </div>
 
-                    <div className="text-sm font-semibold text-white flex items-center gap-1.5">
+                    <div className="text-sm font-semibold text-foreground flex items-center gap-1.5">
                       <span>
                         {sub.className}-{sub.sectionName}
                       </span>
                       <span className="text-slate-500 font-normal">|</span>
-                      <span className="text-slate-300">{sub.subjectName}</span>
+                      <span className="text-foreground/80">{sub.subjectName}</span>
                     </div>
 
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-muted-foreground">
                       {isConfirmed ? (
                         <span>
                           {locale === "hi" ? "स्थानापन्न शिक्षक:" : "Assigned Cover:"}{" "}
@@ -497,14 +497,14 @@ export function SubstitutionCard({
 
       {/* Request Absence Coverage Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-lg w-full shadow-2xl space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-muted/40 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-3xl p-6 max-w-lg w-full shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-border pb-3">
               <div>
-                <h3 className="text-base font-semibold text-white">
+                <h3 className="text-base font-semibold text-foreground">
                   {locale === "hi" ? "अनुपस्थिति कवर का अनुरोध" : "Request Absence Cover"}
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-muted-foreground">
                   {locale === "hi"
                     ? "तिथि और अपनी कक्षाएं चुनें जिन्हें स्थानापन्न की आवश्यकता है"
                     : "Select date and scheduled periods requiring substitute cover"}
@@ -512,7 +512,7 @@ export function SubstitutionCard({
               </div>
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
               >
                 <XCircle className="w-5 h-5" />
               </button>
@@ -521,32 +521,32 @@ export function SubstitutionCard({
             <form onSubmit={handleSubmitAbsenceRequest} className="space-y-4">
               {/* Date Input */}
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label className="block text-xs font-medium text-foreground/80 mb-1.5">
                   {locale === "hi" ? "अनुपस्थिति की तिथि" : "Absence Date"}
                 </label>
                 <input
                   type="date"
                   value={requestDate}
                   onChange={(e) => handleDateChange(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full px-3 py-2 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500"
                   required
                 />
               </div>
 
               {/* Periods List */}
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label className="block text-xs font-medium text-foreground/80 mb-1.5">
                   {locale === "hi"
                     ? "कवर के लिए पीरियड चुनें"
                     : "Select Periods Requiring Coverage"}
                 </label>
 
                 {loadingPeriods ? (
-                  <div className="p-4 text-center text-xs text-slate-400 bg-slate-950/50 rounded-xl border border-slate-800">
+                  <div className="p-4 text-center text-xs text-muted-foreground bg-muted/40 rounded-xl border border-border">
                     {locale === "hi" ? "अवधि लोड हो रही है..." : "Loading timetable..."}
                   </div>
                 ) : availablePeriods.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-slate-400 bg-slate-950/50 rounded-xl border border-slate-800">
+                  <div className="p-4 text-center text-xs text-muted-foreground bg-muted/40 rounded-xl border border-border">
                     {locale === "hi"
                       ? "इस तिथि पर कोई अनुसूचित कक्षाएं नहीं मिलीं"
                       : "No scheduled periods found for your timetable on this date"}
@@ -562,11 +562,11 @@ export function SubstitutionCard({
                           className={`p-2.5 rounded-xl border cursor-pointer flex items-center justify-between text-xs transition-colors ${
                             isSelected
                               ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
-                              : "bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700"
+                              : "bg-muted/40 border-border text-foreground/80 hover:border-border"
                           }`}
                         >
                           <div>
-                            <span className="font-semibold text-white">
+                            <span className="font-semibold text-foreground">
                               Period {p.periodNumber}
                             </span>{" "}
                             ({p.startTime} - {p.endTime}) • {p.className}-
@@ -576,7 +576,7 @@ export function SubstitutionCard({
                             type="checkbox"
                             checked={isSelected}
                             onChange={() => {}}
-                            className="rounded border-slate-700 text-emerald-500 focus:ring-0"
+                            className="rounded border-border text-emerald-500 focus:ring-0"
                           />
                         </div>
                       );
@@ -587,7 +587,7 @@ export function SubstitutionCard({
 
               {/* Reason */}
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label className="block text-xs font-medium text-foreground/80 mb-1.5">
                   {locale === "hi" ? "कारण (वैकल्पिक)" : "Reason (Optional)"}
                 </label>
                 <input
@@ -599,16 +599,16 @@ export function SubstitutionCard({
                       ? "जैसे: चिकित्सा अवकाश, व्यक्तिगत कार्य"
                       : "e.g. Medical emergency, School event duty"
                   }
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500 placeholder:text-slate-600"
+                  className="w-full px-3 py-2 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 placeholder:text-slate-600"
                 />
               </div>
 
               {/* Modal Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs font-medium hover:bg-slate-800 transition-colors"
+                  className="px-4 py-2 rounded-xl border border-border text-foreground/80 text-xs font-medium hover:bg-muted transition-colors"
                 >
                   {locale === "hi" ? "रद्द करें" : "Cancel"}
                 </button>
@@ -617,7 +617,7 @@ export function SubstitutionCard({
                   disabled={
                     submittingRequest || selectedPeriodIds.length === 0
                   }
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
+                  className="px-5 py-2 rounded-xl bg-semantic-interactive hover:bg-emerald-500 text-foreground text-xs font-medium transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {submittingRequest
                     ? locale === "hi"
