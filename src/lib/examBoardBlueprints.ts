@@ -940,3 +940,693 @@ export const BLUEPRINT_CHANGELOG: ReadonlyArray<{
       "WP12a governed blueprint registry with CBSE/ICSE/STATE_BOARD/IGCSE/IB exam types, grade scales, term plans, and cocurricular areas.",
   },
 ];
+
+// ─── Class-Wise & Board-Aware Bell Schedule Presets (Pure Data) ──────────────
+
+export type BellDayPattern = "WEEKDAY" | "SATURDAY";
+
+export type BellScheduleProfile =
+  | "STANDARD_DAY"
+  | "EXTENDED_DAY"
+  | "MORNING_SHIFT"
+  | "AFTERNOON_SHIFT";
+
+export type BellPeriodType =
+  | "REGULAR"
+  | "ASSEMBLY"
+  | "BREAK"
+  | "LUNCH"
+  | "LAB"
+  | "PT"
+  | "LIBRARY"
+  | "FREE"
+  | "ZERO_PERIOD"
+  | "SNACK_BREAK"
+  | "REMEDIAL"
+  | "PREP"
+  | "ACTIVITY"
+  | "EVENING_GAMES";
+
+export interface BellSchedulePresetSlot {
+  periodNumber: number;
+  name: string;
+  startTime: string;
+  endTime: string;
+  periodType: BellPeriodType;
+}
+
+/** Formats "HH:MM" (or "HH:MM:SS") into 12-hour "h:mm AM/PM" for Indian school UIs. */
+export function formatTime12h(hhmm: string | null | undefined): string {
+  if (!hhmm) return "—";
+  const parts = String(hhmm).slice(0, 5).split(":");
+  const h = Number(parts[0]);
+  const m = Number(parts[1] ?? 0);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return String(hhmm);
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+function addMinsToHHMM(hhmm: string, mins: number): string {
+  const [h = 0, m = 0] = hhmm.split(":").map(Number);
+  const total = h * 60 + m + mins;
+  const nh = Math.floor(total / 60) % 24;
+  const nm = total % 60;
+  return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}`;
+}
+
+function makeStepper(start: string) {
+  let t = start;
+  return (mins: number) => {
+    const s = t;
+    t = addMinsToHHMM(t, mins);
+    return { startTime: s, endTime: t };
+  };
+}
+
+export const NON_INSTRUCTIONAL_BELL_TYPES = new Set<BellPeriodType>([
+  "ASSEMBLY",
+  "BREAK",
+  "LUNCH",
+  "SNACK_BREAK",
+]);
+
+export function hhmmToMinutes(hhmm: string): number {
+  const [h = 0, m = 0] = String(hhmm).slice(0, 5).split(":").map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+export function minutesToHHMM(mins: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(mins)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function computeBellCascadeSlots<
+  T extends BellSchedulePresetSlot & { id?: string },
+>(params: {
+  periods: T[];
+  editingId?: string | null;
+  updated: BellSchedulePresetSlot;
+  autoShiftSubsequent: boolean;
+}):
+  | {
+      ok: true;
+      slots: Array<BellSchedulePresetSlot & { id?: string }>;
+      shiftedCount: number;
+      deltaMinutes: number;
+      newDispersal: string;
+    }
+  | { ok: false; error: string } {
+  const sorted = [...params.periods].sort((a, b) => a.periodNumber - b.periodNumber);
+  const startM = hhmmToMinutes(params.updated.startTime);
+  const endM = hhmmToMinutes(params.updated.endTime);
+
+  if (endM <= startM) {
+    return { ok: false, error: "End time must be after start time." };
+  }
+  if (endM > 23 * 60 + 59) {
+    return { ok: false, error: "Period end time cannot exceed 11:59 PM." };
+  }
+
+  const targetIdx = params.editingId
+    ? sorted.findIndex((p) => p.id === params.editingId)
+    : sorted.findIndex((p) => p.periodNumber === params.updated.periodNumber);
+  const target = targetIdx >= 0 ? sorted[targetIdx] : undefined;
+
+  const earlierPeriods =
+    targetIdx >= 0
+      ? sorted.slice(0, targetIdx)
+      : sorted.filter((p) => p.periodNumber < params.updated.periodNumber);
+  const laterPeriods =
+    targetIdx >= 0
+      ? sorted.slice(targetIdx + 1)
+      : sorted.filter((p) => p.periodNumber > params.updated.periodNumber);
+
+  for (const p of earlierPeriods) {
+    const pS = hhmmToMinutes(p.startTime);
+    const pE = hhmmToMinutes(p.endTime);
+    if (startM < pE && pS < endM) {
+      return {
+        ok: false,
+        error: `Overlaps with earlier period "${p.name}" (${formatTime12h(p.startTime)}–${formatTime12h(p.endTime)}).`,
+      };
+    }
+  }
+
+  const deltaMinutes = target ? endM - hhmmToMinutes(target.endTime) : 0;
+  const resultSlots: Array<BellSchedulePresetSlot & { id?: string }> = [];
+
+  for (const p of earlierPeriods) {
+    resultSlots.push({ ...p });
+  }
+  resultSlots.push({
+    ...(target?.id ? { id: target.id } : {}),
+    ...params.updated,
+  });
+
+  let shiftedCount = 0;
+  for (const p of laterPeriods) {
+    const pS = hhmmToMinutes(p.startTime);
+    const pE = hhmmToMinutes(p.endTime);
+
+    if (params.autoShiftSubsequent && deltaMinutes !== 0) {
+      const ns = pS + deltaMinutes;
+      const ne = pE + deltaMinutes;
+      if (ne > 23 * 60 + 59) {
+        return {
+          ok: false,
+          error: `Shifting by +${deltaMinutes}m pushes "${p.name}" past 11:59 PM.`,
+        };
+      }
+      if (ns < 0) {
+        return {
+          ok: false,
+          error: `Shifting "${p.name}" pushes it before 12:00 AM.`,
+        };
+      }
+      if (ns < endM) {
+        return {
+          ok: false,
+          error: `Overlaps with "${p.name}" (${formatTime12h(minutesToHHMM(ns))}–${formatTime12h(minutesToHHMM(ne))}).`,
+        };
+      }
+      shiftedCount += 1;
+      resultSlots.push({
+        ...p,
+        startTime: minutesToHHMM(ns),
+        endTime: minutesToHHMM(ne),
+      });
+    } else {
+      if (startM < pE && pS < endM) {
+        return {
+          ok: false,
+          error: `Overlaps with "${p.name}" (${formatTime12h(p.startTime)}–${formatTime12h(p.endTime)}).`,
+        };
+      }
+      resultSlots.push({ ...p });
+    }
+  }
+
+  const last = resultSlots[resultSlots.length - 1];
+  return {
+    ok: true,
+    slots: resultSlots,
+    shiftedCount,
+    deltaMinutes,
+    newDispersal: last ? last.endTime : params.updated.endTime,
+  };
+}
+
+export function computeRetimeByPeriodType<
+  T extends BellSchedulePresetSlot & { id?: string },
+>(
+  periods: T[],
+  targetPeriodType: BellPeriodType | "ALL_INSTRUCTIONAL",
+  targetMinutes: number,
+):
+  | {
+      ok: true;
+      slots: Array<BellSchedulePresetSlot & { id?: string }>;
+      updatedCount: number;
+      instructionalCount: number;
+      newDispersal: string;
+    }
+  | { ok: false; error: string } {
+  if (!Number.isFinite(targetMinutes) || targetMinutes < 5 || targetMinutes > 180) {
+    return { ok: false, error: "Period length must be between 5 and 180 minutes." };
+  }
+  const sorted = [...periods].sort((a, b) => a.periodNumber - b.periodNumber);
+  if (sorted.length === 0) {
+    return { ok: false, error: "No periods to re-time." };
+  }
+
+  let cursor = hhmmToMinutes(sorted[0]!.startTime);
+  let updatedCount = 0;
+  let instructionalCount = 0;
+  const slots: Array<BellSchedulePresetSlot & { id?: string }> = [];
+
+  for (const p of sorted) {
+    const isBreak = NON_INSTRUCTIONAL_BELL_TYPES.has(p.periodType);
+    const shouldResize =
+      targetPeriodType === "ALL_INSTRUCTIONAL"
+        ? !isBreak
+        : p.periodType === targetPeriodType;
+
+    const dur = shouldResize
+      ? Math.round(targetMinutes)
+      : Math.max(5, hhmmToMinutes(p.endTime) - hhmmToMinutes(p.startTime));
+
+    if (cursor + dur > 23 * 60 + 59) {
+      return {
+        ok: false,
+        error: `Re-timing to ${targetMinutes}m pushes "${p.name}" past 11:59 PM.`,
+      };
+    }
+
+    if (shouldResize) updatedCount += 1;
+    if (!isBreak) instructionalCount += 1;
+    slots.push({
+      ...p,
+      startTime: minutesToHHMM(cursor),
+      endTime: minutesToHHMM(cursor + dur),
+    });
+    cursor += dur;
+  }
+
+  const last = slots[slots.length - 1];
+  return {
+    ok: true,
+    slots,
+    updatedCount,
+    instructionalCount,
+    newDispersal: last ? last.endTime : "—",
+  };
+}
+
+export function computeRetimeSlots<
+  T extends BellSchedulePresetSlot & { id?: string },
+>(
+  periods: T[],
+  targetInstructionalMinutes: number,
+) {
+  return computeRetimeByPeriodType(periods, "ALL_INSTRUCTIONAL", targetInstructionalMinutes);
+}
+
+export function isFiveDayBoard(board: SchoolBoard | string): boolean {
+  return board === "IGCSE" || board === "IB";
+}
+
+/**
+ * Pure preset generator for Indian & international school bell schedules
+ * across Board (CBSE/ICSE/STATE_BOARD/IGCSE/IB), ClassGroup, DayPattern,
+ * and Operating Profile (STANDARD_DAY, EXTENDED_DAY up to 6 PM, MORNING_SHIFT, AFTERNOON_SHIFT).
+ */
+export function getDefaultBellScheduleSlots(
+  board: SchoolBoard | string,
+  classGroup: ClassGroup,
+  dayPattern: BellDayPattern = "WEEKDAY",
+  profile: BellScheduleProfile = "STANDARD_DAY",
+): BellSchedulePresetSlot[] {
+  const isState = board === "STATE_BOARD";
+  const isIcse = board === "ICSE";
+  const isIntl = isFiveDayBoard(board);
+
+  // 1. SATURDAY Half-Day Presets
+  if (dayPattern === "SATURDAY") {
+    const satStart =
+      profile === "AFTERNOON_SHIFT"
+        ? "12:30"
+        : profile === "MORNING_SHIFT"
+          ? "07:00"
+          : isState || classGroup === "NURSERY_UKG"
+            ? "09:00"
+            : classGroup === "CLASS_9_10" || classGroup === "CLASS_11_12"
+              ? "07:50"
+              : "08:00";
+    const step = makeStepper(satStart);
+
+    if (classGroup === "NURSERY_UKG") {
+      return [
+        { periodNumber: 1, name: "Circle Time", ...step(20), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Art & Craft", ...step(35), periodType: "ACTIVITY" },
+        { periodNumber: 3, name: "Snack Break", ...step(20), periodType: "BREAK" },
+        { periodNumber: 4, name: "Outdoor Play", ...step(40), periodType: "PT" },
+        { periodNumber: 5, name: "Story & Music", ...step(35), periodType: "LIBRARY" },
+      ];
+    }
+    if (classGroup === "CLASS_1_5") {
+      return [
+        { periodNumber: 1, name: "Morning Assembly", ...step(15), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Period 1", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 3, name: "Period 2", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Short Break", ...step(20), periodType: "BREAK" },
+        { periodNumber: 5, name: "Period 3", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 6, name: "Library / Reading", ...step(35), periodType: "LIBRARY" },
+        { periodNumber: 7, name: "PT & Clubs", ...step(45), periodType: "ACTIVITY" },
+      ];
+    }
+    if (classGroup === "CLASS_6_8") {
+      return [
+        { periodNumber: 1, name: "Morning Assembly", ...step(15), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Period 1", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 3, name: "Period 2", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Period 3", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 5, name: "Short Break", ...step(20), periodType: "BREAK" },
+        { periodNumber: 6, name: "Period 4", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 7, name: "Lab / ATL", ...step(40), periodType: "LAB" },
+        { periodNumber: 8, name: "Clubs / House Activity", ...step(45), periodType: "ACTIVITY" },
+      ];
+    }
+    if (classGroup === "CLASS_9_10") {
+      return [
+        { periodNumber: 1, name: "Morning Assembly", ...step(15), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Period 1", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 3, name: "Period 2", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Period 3", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 5, name: "Short Break", ...step(20), periodType: "BREAK" },
+        { periodNumber: 6, name: "Period 4", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 7, name: "Practical Lab", ...step(50), periodType: "LAB" },
+        { periodNumber: 8, name: isIcse ? "SUPW / Remedial" : "Remedial & Test", ...step(50), periodType: "REMEDIAL" },
+      ];
+    }
+    // CLASS_11_12 Saturday Half-Day
+    return [
+      { periodNumber: 1, name: "Morning Roll Call", ...step(15), periodType: "ZERO_PERIOD" },
+      { periodNumber: 2, name: "Period 1", ...step(40), periodType: "REGULAR" },
+      { periodNumber: 3, name: "Period 2", ...step(40), periodType: "REGULAR" },
+      { periodNumber: 4, name: "Short Break", ...step(20), periodType: "BREAK" },
+      { periodNumber: 5, name: "Practical Lab", ...step(60), periodType: "LAB" },
+      { periodNumber: 6, name: "Weekly Test / Prep", ...step(60), periodType: "PREP" },
+      { periodNumber: 7, name: "Doubt Clearing", ...step(45), periodType: "REMEDIAL" },
+    ];
+  }
+
+  // 2. MORNING_SHIFT (07:00 AM – ~12:30/12:55 PM) & AFTERNOON_SHIFT (12:30 PM – ~05:45/06:00 PM)
+  if (profile === "MORNING_SHIFT" || profile === "AFTERNOON_SHIFT") {
+    const isAfternoon = profile === "AFTERNOON_SHIFT";
+    const start = isAfternoon ? "12:30" : classGroup === "NURSERY_UKG" ? "07:30" : "07:00";
+    const step = makeStepper(start);
+
+    if (classGroup === "NURSERY_UKG") {
+      return [
+        { periodNumber: 1, name: "Circle & Prayer", ...step(15), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Period 1", ...step(30), periodType: "REGULAR" },
+        { periodNumber: 3, name: "Period 2", ...step(30), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Snack Break", ...step(20), periodType: "BREAK" },
+        { periodNumber: 5, name: "Period 3", ...step(30), periodType: "REGULAR" },
+        { periodNumber: 6, name: "Activity & Play", ...step(35), periodType: "ACTIVITY" },
+        { periodNumber: 7, name: "Story & Rhymes", ...step(30), periodType: "LIBRARY" },
+        { periodNumber: 8, name: "Pack-Up & Dispersal", ...step(15), periodType: "FREE" },
+      ];
+    }
+    if (classGroup === "CLASS_1_5") {
+      return [
+        { periodNumber: 1, name: "Assembly", ...step(15), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Period 1", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 3, name: "Period 2", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Period 3", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 5, name: isAfternoon ? "Evening Snack Break" : "Short Break", ...step(20), periodType: isAfternoon ? "SNACK_BREAK" : "BREAK" },
+        { periodNumber: 6, name: "Period 4", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 7, name: "Period 5", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 8, name: "Period 6", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 9, name: "Games / Library", ...step(45), periodType: "PT" },
+      ];
+    }
+    if (classGroup === "CLASS_6_8") {
+      return [
+        { periodNumber: 1, name: "Assembly", ...step(15), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Period 1", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 3, name: "Period 2", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Period 3", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 5, name: isAfternoon ? "Afternoon Snack Break" : "Short Break", ...step(20), periodType: isAfternoon ? "SNACK_BREAK" : "BREAK" },
+        { periodNumber: 6, name: "Period 4", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 7, name: "Period 5", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 8, name: "Period 6 (Lab)", ...step(40), periodType: "LAB" },
+        { periodNumber: 9, name: "Period 7 (PT)", ...step(40), periodType: "PT" },
+      ];
+    }
+    // CLASS_9_10 & CLASS_11_12 Shift
+    return [
+      { periodNumber: 1, name: "Zero Period / Roll Call", ...step(15), periodType: "ZERO_PERIOD" },
+      { periodNumber: 2, name: "Period 1", ...step(40), periodType: "REGULAR" },
+      { periodNumber: 3, name: "Period 2", ...step(40), periodType: "REGULAR" },
+      { periodNumber: 4, name: "Period 3", ...step(40), periodType: "REGULAR" },
+      { periodNumber: 5, name: isAfternoon ? "Evening Tea Break" : "Short Break", ...step(20), periodType: isAfternoon ? "SNACK_BREAK" : "BREAK" },
+      { periodNumber: 6, name: "Period 4", ...step(40), periodType: "REGULAR" },
+      { periodNumber: 7, name: "Period 5", ...step(40), periodType: "REGULAR" },
+      { periodNumber: 8, name: "Practical Lab", ...step(50), periodType: "LAB" },
+      { periodNumber: 9, name: classGroup === "CLASS_11_12" ? "Remedial / Prep" : "Period 6", ...step(45), periodType: classGroup === "CLASS_11_12" ? "REMEDIAL" : "REGULAR" },
+    ];
+  }
+
+  // 3. EXTENDED_DAY (Morning to 5:00–6:00 PM: Day-Boarding / Integrated Coaching / Residential)
+  if (profile === "EXTENDED_DAY") {
+    if (classGroup === "NURSERY_UKG") {
+      // 08:30 AM – 03:30 PM (Day-care / Extended Early Years)
+      const step = makeStepper("08:30");
+      return [
+        { periodNumber: 1, name: "Morning Circle & Prayer", ...step(20), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Period 1 (Literacy)", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 3, name: "Period 2 (Numeracy)", ...step(35), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Fruit & Play Break", ...step(20), periodType: "BREAK" },
+        { periodNumber: 5, name: "Period 3 (EVS / Art)", ...step(40), periodType: "ACTIVITY" },
+        { periodNumber: 6, name: "Story & Rhymes", ...step(35), periodType: "LIBRARY" },
+        { periodNumber: 7, name: "Lunch Break", ...step(45), periodType: "LUNCH" },
+        { periodNumber: 8, name: "Quiet Rest / Nap", ...step(90), periodType: "FREE" },
+        { periodNumber: 9, name: "Afternoon Snack", ...step(25), periodType: "SNACK_BREAK" },
+        { periodNumber: 10, name: "Creative Play & Dispersal", ...step(75), periodType: "PT" },
+      ];
+    }
+    if (classGroup === "CLASS_1_5") {
+      // 08:00 AM – 04:45 PM (Day-Boarding Primary)
+      const step = makeStepper("08:00");
+      return [
+        { periodNumber: 1, name: "Morning Assembly", ...step(15), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Period 1", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 3, name: "Period 2", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Period 3", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 5, name: "Short Break", ...step(15), periodType: "BREAK" },
+        { periodNumber: 6, name: "Period 4", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 7, name: "Period 5", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 8, name: "Lunch Break", ...step(45), periodType: "LUNCH" },
+        { periodNumber: 9, name: "Period 6", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 10, name: "Clubs / Art / Music", ...step(45), periodType: "ACTIVITY" },
+        { periodNumber: 11, name: "Afternoon Snack Break", ...step(20), periodType: "SNACK_BREAK" },
+        { periodNumber: 12, name: "Supervised Homework Prep", ...step(60), periodType: "PREP" },
+        { periodNumber: 13, name: "Evening Games", ...step(45), periodType: "EVENING_GAMES" },
+      ];
+    }
+    if (classGroup === "CLASS_6_8") {
+      // 08:00 AM – 05:30 PM (Day-Boarding Middle Wing)
+      const step = makeStepper("08:00");
+      return [
+        { periodNumber: 1, name: "Morning Assembly", ...step(15), periodType: "ASSEMBLY" },
+        { periodNumber: 2, name: "Period 1", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 3, name: "Period 2", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Period 3", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 5, name: "Short Break", ...step(15), periodType: "BREAK" },
+        { periodNumber: 6, name: "Period 4", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 7, name: "Period 5", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 8, name: "Period 6", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 9, name: "Lunch Break", ...step(45), periodType: "LUNCH" },
+        { periodNumber: 10, name: "Practical Lab / ATL", ...step(45), periodType: "LAB" },
+        { periodNumber: 11, name: "Remedial / Doubt Clearing", ...step(45), periodType: "REMEDIAL" },
+        { periodNumber: 12, name: "Afternoon Snack Break", ...step(20), periodType: "SNACK_BREAK" },
+        { periodNumber: 13, name: "Supervised Study Prep", ...step(60), periodType: "PREP" },
+        { periodNumber: 14, name: "Evening Sports / NCC", ...step(45), periodType: "EVENING_GAMES" },
+      ];
+    }
+    if (classGroup === "CLASS_9_10") {
+      // 07:50 AM – 05:45 PM (Extended / Integrated Secondary)
+      const step = makeStepper("07:50");
+      return [
+        { periodNumber: 1, name: "Zero Period (Homeroom)", ...step(15), periodType: "ZERO_PERIOD" },
+        { periodNumber: 2, name: "Morning Assembly", ...step(15), periodType: "ASSEMBLY" },
+        { periodNumber: 3, name: "Period 1", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 4, name: "Period 2", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 5, name: "Period 3", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 6, name: "Short Break", ...step(15), periodType: "BREAK" },
+        { periodNumber: 7, name: "Period 4", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 8, name: "Period 5", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 9, name: "Period 6", ...step(40), periodType: "REGULAR" },
+        { periodNumber: 10, name: "Lunch Break", ...step(45), periodType: "LUNCH" },
+        { periodNumber: 11, name: "Practical Lab", ...step(50), periodType: "LAB" },
+        { periodNumber: 12, name: isIcse ? "SUPW / Clubs" : "Board Foundation / Remedial", ...step(50), periodType: "REMEDIAL" },
+        { periodNumber: 13, name: "Evening Tea / Snack Break", ...step(20), periodType: "SNACK_BREAK" },
+        { periodNumber: 14, name: "Supervised Study Prep", ...step(60), periodType: "PREP" },
+        { periodNumber: 15, name: "Evening Games", ...step(55), periodType: "EVENING_GAMES" },
+      ];
+    }
+    // CLASS_11_12 EXTENDED_DAY (07:45 AM – 06:00 PM: Integrated JEE/NEET/ISC/IBDP)
+    const step = makeStepper("07:45");
+    return [
+      { periodNumber: 1, name: "Zero Period (Mentoring)", ...step(20), periodType: "ZERO_PERIOD" },
+      { periodNumber: 2, name: "Morning Assembly", ...step(15), periodType: "ASSEMBLY" },
+      { periodNumber: 3, name: "Period 1", ...step(45), periodType: "REGULAR" },
+      { periodNumber: 4, name: "Period 2", ...step(45), periodType: "REGULAR" },
+      { periodNumber: 5, name: "Short Break", ...step(15), periodType: "BREAK" },
+      { periodNumber: 6, name: "Period 3", ...step(45), periodType: "REGULAR" },
+      { periodNumber: 7, name: "Period 4", ...step(45), periodType: "REGULAR" },
+      { periodNumber: 8, name: "Double Practical Lab", ...step(75), periodType: "LAB" },
+      { periodNumber: 9, name: "Lunch Break", ...step(45), periodType: "LUNCH" },
+      { periodNumber: 10, name: "Period 5 (Elective)", ...step(45), periodType: "REGULAR" },
+      { periodNumber: 11, name: isIntl ? "TOK / CAS / EE Block" : "Competitive / Remedial Block", ...step(60), periodType: isIntl ? "ACTIVITY" : "REMEDIAL" },
+      { periodNumber: 12, name: "Evening Snack Break", ...step(20), periodType: "SNACK_BREAK" },
+      { periodNumber: 13, name: "Supervised Prep / Problem Solving", ...step(75), periodType: "PREP" },
+      { periodNumber: 14, name: "Evening Sports / Fitness", ...step(45), periodType: "EVENING_GAMES" },
+    ];
+  }
+
+  // 4. STANDARD_DAY (Default, Board- & Wing-Differentiated)
+  const breakMins = isIcse || isIntl ? 20 : 15;
+  const lunchMins = isState || board === "IB" ? 40 : isIntl ? 35 : 30;
+  const start = isState
+    ? classGroup === "CLASS_11_12"
+      ? "08:30"
+      : "09:00"
+    : classGroup === "NURSERY_UKG"
+      ? "08:30"
+      : classGroup === "CLASS_11_12"
+        ? "07:45"
+        : classGroup === "CLASS_9_10"
+          ? "07:50"
+          : "08:00";
+  const step = makeStepper(start);
+
+  if (classGroup === "NURSERY_UKG") {
+    return [
+      { periodNumber: 1, name: "Morning Circle & Prayer", ...step(20), periodType: "ASSEMBLY" },
+      { periodNumber: 2, name: "Period 1", ...step(30), periodType: "REGULAR" },
+      { periodNumber: 3, name: "Period 2", ...step(30), periodType: "REGULAR" },
+      { periodNumber: 4, name: "Fruit & Play Break", ...step(25), periodType: "BREAK" },
+      { periodNumber: 5, name: "Period 3", ...step(30), periodType: "REGULAR" },
+      { periodNumber: 6, name: "Activity & Play", ...step(30), periodType: "ACTIVITY" },
+      { periodNumber: 7, name: "Tiffin / Lunch Break", ...step(30), periodType: "LUNCH" },
+      { periodNumber: 8, name: "Story & Rhymes", ...step(30), periodType: "LIBRARY" },
+      { periodNumber: 9, name: "Pack-Up & Dispersal", ...step(15), periodType: "FREE" },
+    ];
+  }
+
+  if (classGroup === "CLASS_1_5") {
+    const pLen = isIntl ? 45 : 35;
+    return [
+      { periodNumber: 1, name: "Morning Assembly", ...step(15), periodType: "ASSEMBLY" },
+      { periodNumber: 2, name: "Period 1", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 3, name: "Period 2", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 4, name: "Period 3", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 5, name: "Short Break", ...step(breakMins), periodType: "BREAK" },
+      { periodNumber: 6, name: "Period 4", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 7, name: "Period 5", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 8, name: "Lunch Break", ...step(lunchMins), periodType: "LUNCH" },
+      { periodNumber: 9, name: "Period 6", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 10, name: "Period 7 (Games)", ...step(30), periodType: "PT" },
+      { periodNumber: 11, name: "Period 8 (Library)", ...step(30), periodType: "LIBRARY" },
+    ];
+  }
+
+  if (classGroup === "CLASS_6_8") {
+    const pLen = isIntl ? 45 : 40;
+    return [
+      { periodNumber: 1, name: "Morning Assembly", ...step(15), periodType: "ASSEMBLY" },
+      { periodNumber: 2, name: "Period 1", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 3, name: "Period 2", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 4, name: "Period 3", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 5, name: "Short Break", ...step(breakMins), periodType: "BREAK" },
+      { periodNumber: 6, name: "Period 4", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 7, name: "Period 5", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 8, name: "Lunch Break", ...step(lunchMins), periodType: "LUNCH" },
+      { periodNumber: 9, name: "Period 6", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 10, name: "Period 7 (Lab)", ...step(40), periodType: "LAB" },
+      { periodNumber: 11, name: isIcse ? "Period 8 (SUPW / PT)" : "Period 8 (PT)", ...step(40), periodType: isIcse ? "ACTIVITY" : "PT" },
+    ];
+  }
+
+  if (classGroup === "CLASS_9_10") {
+    const pLen = isIntl ? 50 : 40;
+    return [
+      { periodNumber: 1, name: isIntl ? "Homeroom / Form Time" : "Morning Assembly", ...step(15), periodType: isIntl ? "ZERO_PERIOD" : "ASSEMBLY" },
+      { periodNumber: 2, name: "Period 1", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 3, name: "Period 2", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 4, name: "Period 3", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 5, name: "Short Break", ...step(breakMins), periodType: "BREAK" },
+      { periodNumber: 6, name: "Period 4", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 7, name: "Period 5", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 8, name: "Lunch Break", ...step(lunchMins), periodType: "LUNCH" },
+      { periodNumber: 9, name: "Period 6", ...step(pLen), periodType: "REGULAR" },
+      { periodNumber: 10, name: "Period 7 (Practical Lab)", ...step(45), periodType: "LAB" },
+      {
+        periodNumber: 11,
+        name: isIcse ? "SUPW / Clubs" : isIntl ? "Clubs / Co-Curricular" : "Period 8 (Library / PT)",
+        ...step(45),
+        periodType: isIcse || isIntl ? "ACTIVITY" : "LIBRARY",
+      },
+    ];
+  }
+
+  // CLASS_11_12 STANDARD_DAY (Distinct Senior Secondary: Zero Period, Double Practical Lab, Elective/TOK/Remedial)
+  const pLen = isIntl ? 50 : 45;
+  return [
+    { periodNumber: 1, name: isIntl ? "Advisory / Homeroom" : "Zero Period / Assembly", ...step(15), periodType: "ZERO_PERIOD" },
+    { periodNumber: 2, name: "Period 1", ...step(pLen), periodType: "REGULAR" },
+    { periodNumber: 3, name: "Period 2", ...step(pLen), periodType: "REGULAR" },
+    { periodNumber: 4, name: "Short Break", ...step(breakMins), periodType: "BREAK" },
+    { periodNumber: 5, name: "Period 3", ...step(pLen), periodType: "REGULAR" },
+    { periodNumber: 6, name: "Period 4", ...step(pLen), periodType: "REGULAR" },
+    { periodNumber: 7, name: "Double Practical Lab", ...step(70), periodType: "LAB" },
+    { periodNumber: 8, name: "Lunch Break", ...step(lunchMins), periodType: "LUNCH" },
+    { periodNumber: 9, name: "Period 5 (Elective)", ...step(pLen), periodType: "REGULAR" },
+    {
+      periodNumber: 10,
+      name: board === "IB" ? "TOK / Extended Essay" : "Remedial / Board Prep",
+      ...step(45),
+      periodType: board === "IB" ? "PREP" : "REMEDIAL",
+    },
+    {
+      periodNumber: 11,
+      name: board === "IB" ? "CAS / Independent Study" : "Library / Self-Study",
+      ...step(40),
+      periodType: board === "IB" ? "ACTIVITY" : "LIBRARY",
+    },
+  ];
+}
+
+export interface BellScheduleSeedRow {
+  schoolId: string;
+  classId: string | null;
+  dayPattern: BellDayPattern;
+  periodNumber: number;
+  name: string;
+  startTime: string;
+  endTime: string;
+  periodType: BellPeriodType;
+  isActive: boolean;
+}
+
+/**
+ * Builds complete, idempotent bell_schedule insert rows for:
+ * 1) School-wide fallback (classId: null) for WEEKDAY + SATURDAY (for 6-day boards)
+ * 2) Every created class in the school, tailored to its ClassGroup (NURSERY_UKG .. CLASS_11_12)
+ */
+export function buildDefaultBellScheduleRows(
+  schoolId: string,
+  board: SchoolBoard | string,
+  schoolType: string | null | undefined,
+  createdClasses: Array<{ id: string; gradeLevel: string; displayName?: string }>,
+): BellScheduleSeedRow[] {
+  const rows: BellScheduleSeedRow[] = [];
+  const includeSaturday = !isFiveDayBoard(board);
+
+  const fallbackGroup: ClassGroup =
+    schoolType === "PRIMARY"
+      ? "CLASS_1_5"
+      : schoolType === "SENIOR_SECONDARY"
+        ? "CLASS_11_12"
+        : "CLASS_6_8";
+
+  // 1. School-wide fallback (classId: null)
+  for (const slot of getDefaultBellScheduleSlots(board, fallbackGroup, "WEEKDAY")) {
+    rows.push({ schoolId, classId: null, dayPattern: "WEEKDAY", ...slot, isActive: true });
+  }
+  if (includeSaturday) {
+    for (const slot of getDefaultBellScheduleSlots(board, fallbackGroup, "SATURDAY")) {
+      rows.push({ schoolId, classId: null, dayPattern: "SATURDAY", ...slot, isActive: true });
+    }
+  }
+
+  // 2. Every class's tailored Weekday & Saturday schedule
+  for (const cls of createdClasses) {
+    const group = mapGradeLevelToClassGroup(cls.gradeLevel || cls.displayName || "CLASS_1");
+    for (const slot of getDefaultBellScheduleSlots(board, group, "WEEKDAY")) {
+      rows.push({ schoolId, classId: cls.id, dayPattern: "WEEKDAY", ...slot, isActive: true });
+    }
+    if (includeSaturday) {
+      for (const slot of getDefaultBellScheduleSlots(board, group, "SATURDAY")) {
+        rows.push({ schoolId, classId: cls.id, dayPattern: "SATURDAY", ...slot, isActive: true });
+      }
+    }
+  }
+
+  return rows;
+}
