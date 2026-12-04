@@ -46,6 +46,12 @@ export const periodTypeEnum = pgEnum("period_type", [
   "PT",
   "LIBRARY",
   "FREE",
+  "ZERO_PERIOD",
+  "SNACK_BREAK",
+  "REMEDIAL",
+  "PREP",
+  "ACTIVITY",
+  "EVENING_GAMES",
 ]);
 
 export const dayOfWeekEnum = pgEnum("day_of_week", [
@@ -477,6 +483,13 @@ export const bellSchedule = pgTable(
     schoolId: uuid("school_id")
       .notNull()
       .references(() => schools.id, { onDelete: "restrict" }),
+    classId: uuid("class_id").references(() => classes.id, {
+      onDelete: "cascade",
+    }),
+    dayPattern: text("day_pattern")
+      .$type<"WEEKDAY" | "SATURDAY">()
+      .notNull()
+      .default("WEEKDAY"),
     periodNumber: integer("period_number").notNull(), // 1, 2, 3…
     name: text("name").notNull(), // "Period 1", "Lunch Break", "Assembly"
     startTime: time("start_time").notNull(), // "08:00"
@@ -485,11 +498,12 @@ export const bellSchedule = pgTable(
     isActive: boolean("is_active").notNull().default(true),
   },
   (t) => ({
-    schoolPeriodUnique: unique("bell_schedule_school_period_unique").on(
-      t.schoolId,
-      t.periodNumber,
-    ),
     schoolIdx: index("bell_schedule_school_idx").on(t.schoolId),
+    classDayIdx: index("bell_schedule_class_day_idx").on(
+      t.schoolId,
+      t.classId,
+      t.dayPattern,
+    ),
   }),
 );
 
@@ -1117,6 +1131,10 @@ export const bellScheduleRelations = relations(bellSchedule, ({ one }) => ({
   school: one(schools, {
     fields: [bellSchedule.schoolId],
     references: [schools.id],
+  }),
+  class: one(classes, {
+    fields: [bellSchedule.classId],
+    references: [classes.id],
   }),
 }));
 

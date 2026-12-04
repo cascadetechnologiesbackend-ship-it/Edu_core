@@ -663,6 +663,8 @@ export async function seedSingleDemoSchool(config: DemoSchoolConfig): Promise<{
   for (const b of bellSchedules) {
     await db.insert(bellSchedule).values({
       schoolId,
+      classId: null,
+      dayPattern: "WEEKDAY",
       periodNumber: b.periodNumber,
       name: b.name,
       startTime: b.startTime,
