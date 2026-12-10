@@ -49,14 +49,14 @@ export function TeacherTodayStrip({
       <div
         data-testid="teacher-today-strip"
         className={cn(
-          "rounded-2xl p-4 transition-all border bg-gradient-to-r from-indigo-950/40 via-slate-900 to-slate-950 border-indigo-500/30 text-indigo-200 shadow-sm",
+          "rounded-2xl p-4 transition-all border bg-gradient-to-r from-indigo-50/90 via-card to-card dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-950 border-indigo-200 dark:border-indigo-500/30 text-indigo-900 dark:text-indigo-200 shadow-sm",
           className
         )}
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors bg-indigo-500/20 border-indigo-400/30 text-indigo-300">
-              <Coffee className="w-4 h-4 text-indigo-400" />
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors bg-indigo-500/15 dark:bg-indigo-500/20 border-indigo-300 dark:border-indigo-400/30 text-indigo-700 dark:text-indigo-300">
+              <Coffee className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             </div>
 
             <div>
@@ -65,7 +65,7 @@ export function TeacherTodayStrip({
               </div>
 
               <div className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-1.5 mt-0.5">
-                <span className="text-indigo-200 font-bold">
+                <span className="text-indigo-700 dark:text-indigo-200 font-bold">
                   {holidayTitle
                     ? `${holidayTitle} • ${locale === "hi" ? "अवकाश" : "School Closed"}`
                     : locale === "hi"
@@ -81,9 +81,9 @@ export function TeacherTodayStrip({
 
           <span
             data-testid="rest-day-badge"
-            className="inline-flex items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-400/30 shrink-0 shadow-sm"
+            className="inline-flex items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-400/30 shrink-0 shadow-sm"
           >
-            <Coffee className="w-3 h-3 text-indigo-400" />
+            <Coffee className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
             {holidayTitle || (locale === "hi" ? "विश्राम दिवस" : "Rest Day")}
           </span>
         </div>
@@ -96,14 +96,14 @@ export function TeacherTodayStrip({
       <div
         data-testid="teacher-today-strip"
         className={cn(
-          "rounded-2xl p-4 transition-all border bg-gradient-to-r from-amber-950/40 via-slate-900 to-slate-950 border-amber-500/30 text-amber-200 shadow-sm",
+          "rounded-2xl p-4 transition-all border bg-gradient-to-r from-amber-50/90 via-card to-card dark:from-amber-950/40 dark:via-slate-900 dark:to-slate-950 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 shadow-sm",
           className
         )}
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors bg-amber-500/20 border-amber-400/30 text-amber-300">
-              <AlertTriangle className="w-4 h-4 text-amber-400" />
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors bg-amber-500/15 dark:bg-amber-500/20 border-amber-300 dark:border-amber-400/30 text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             </div>
 
             <div>
@@ -112,7 +112,7 @@ export function TeacherTodayStrip({
               </div>
 
               <div className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-1.5 mt-0.5">
-                <span className="text-amber-300 font-bold">
+                <span className="text-amber-800 dark:text-amber-300 font-bold">
                   {locale === "hi"
                     ? "समय सारिणी अप्रकाशित है — व्यवस्थापक से संपर्क करें"
                     : "Timetable Not Published — Notify Admin"}
@@ -123,9 +123,9 @@ export function TeacherTodayStrip({
 
           <span
             data-testid="setup-missing-badge"
-            className="inline-flex items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30 shrink-0 shadow-sm"
+            className="inline-flex items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-400/30 shrink-0 shadow-sm"
           >
-            <AlertTriangle className="w-3 h-3 text-amber-400" />
+            <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
             {locale === "hi" ? "सेटअप लंबित" : "Setup Pending"}
           </span>
         </div>
@@ -141,7 +141,7 @@ export function TeacherTodayStrip({
       className={cn(
         "rounded-2xl p-4 transition-all border",
         isCalm
-          ? "bg-gradient-to-r from-emerald-950/40 via-slate-900 to-teal-950/40 border-emerald-500/40 text-emerald-300 shadow-lg shadow-emerald-950/30"
+          ? "bg-gradient-to-r from-emerald-50/90 via-card to-teal-50/70 dark:from-emerald-950/40 dark:via-slate-900 dark:to-teal-950/40 border-emerald-200 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-300 shadow-sm dark:shadow-lg dark:shadow-emerald-950/30"
           : "glass-surface border-border text-foreground/90 shadow-sm",
         className
       )}

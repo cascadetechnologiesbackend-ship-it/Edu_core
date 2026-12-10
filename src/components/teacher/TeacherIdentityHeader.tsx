@@ -38,7 +38,7 @@ export function TeacherIdentityHeader({
   return (
     <div
       className={cn(
-        "rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-slate-900/95 via-slate-900/90 to-emerald-950/40 border border-white/[0.12] shadow-level-2 relative overflow-hidden backdrop-blur-xl",
+        "rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-card via-card/95 to-emerald-50/70 dark:from-slate-900/95 dark:via-slate-900/90 dark:to-emerald-950/40 border border-border dark:border-white/[0.12] shadow-level-2 relative overflow-hidden backdrop-blur-xl",
         className
       )}
     >
@@ -46,7 +46,7 @@ export function TeacherIdentityHeader({
         {/* Left: Avatar & Teacher Identity */}
         <div className="flex items-center gap-3.5">
           <div className="relative">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-foreground font-bold flex items-center justify-center text-base shadow-level-1 border border-emerald-400/30">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center text-base shadow-level-1 border border-emerald-400/30">
               {initials || <GraduationCap className="w-6 h-6" />}
             </div>
             {isClassTeacher && (
@@ -65,7 +65,7 @@ export function TeacherIdentityHeader({
                 {teacherName}
               </h1>
               {isClassTeacher && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                   <Sparkles className="w-2.5 h-2.5" />
                   {locale === "hi"
                     ? `कक्षा अध्यापक${classTeacherSectionName ? ` (${classTeacherSectionName})` : ""}`
@@ -78,7 +78,7 @@ export function TeacherIdentityHeader({
               <School className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               <span className="truncate max-w-[240px] sm:max-w-xs">{schoolName}</span>
               {isDemo && (
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
+                <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 shrink-0">
                   [DEMO]
                 </span>
               )}
@@ -91,9 +91,9 @@ export function TeacherIdentityHeader({
           {subjectsTaught.slice(0, 3).map((sub, idx) => (
             <span
               key={`sub-${idx}`}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20"
             >
-              <BookOpen className="w-3 h-3 text-emerald-400" />
+              <BookOpen className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
               {sub}
             </span>
           ))}
