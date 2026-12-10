@@ -44,6 +44,20 @@ const nextConfig = {
   // Enabled per Requirement 17.6 for production readiness
   reactStrictMode: true,
 
+  // Deterministic build-time version & build ID for role-targeted update detection
+  env: {
+    NEXT_PUBLIC_APP_VERSION:
+      process.env.NEXT_PUBLIC_APP_VERSION ||
+      process.env.npm_package_version ||
+      "11.68.0",
+    NEXT_PUBLIC_BUILD_ID:
+      process.env.NEXT_PUBLIC_BUILD_ID ||
+      process.env.RENDER_GIT_COMMIT ||
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      process.env.GITHUB_SHA ||
+      Date.now().toString(36),
+  },
+
   // ESLint is checked in CI; ignore in Next.js cloud container builds to avoid devDependency drift
   eslint: {
     ignoreDuringBuilds: true,

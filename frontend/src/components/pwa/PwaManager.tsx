@@ -97,35 +97,9 @@ export function PwaManager() {
           scope: normalizedBasePath ? `${normalizedBasePath}/` : "/",
           updateViaCache: "none",
         })
-        .then((registration) => {
-          if (registration.waiting) {
-            setWaitingWorker(registration.waiting);
-            setUpdateAvailable(true);
-          }
-
-          registration.addEventListener("updatefound", () => {
-            const installing = registration.installing;
-            if (installing) {
-              installing.addEventListener("statechange", () => {
-                if (installing.state === "installed" && navigator.serviceWorker.controller) {
-                  setWaitingWorker(installing);
-                  setUpdateAvailable(true);
-                }
-              });
-            }
-          });
-        })
         .catch((err) => {
           console.warn("[PWA] Service Worker registration skipped:", err);
         });
-
-      let refreshing = false;
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (!refreshing) {
-          refreshing = true;
-          window.location.reload();
-        }
-      });
     }
 
     // 4. Install prompt interception
@@ -221,28 +195,6 @@ export function PwaManager() {
         >
           <WifiOff className="w-4 h-4 flex-shrink-0" />
           <span>You are currently offline. Edits are queued to protect records.</span>
-        </div>
-      )}
-
-      {/* SW Update Toast */}
-      {updateAvailable && (
-        <div
-          role="status"
-          className="fixed bottom-4 right-4 z-[99999] bg-slate-900 border border-indigo-500/50 text-white p-4 rounded-xl shadow-2xl flex items-center gap-3 animate-fade-in max-w-sm"
-        >
-          <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center flex-shrink-0">
-            <RefreshCw className="w-4 h-4 text-white" />
-          </div>
-          <div className="flex-1 min-w-0 text-xs">
-            <p className="font-semibold text-sm">Update Available</p>
-            <p className="text-slate-400">A new version of SchoolMitra ERP is ready.</p>
-          </div>
-          <button
-            onClick={handleUpdateReload}
-            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors flex-shrink-0"
-          >
-            Reload
-          </button>
         </div>
       )}
 

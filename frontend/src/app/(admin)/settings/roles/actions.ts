@@ -755,7 +755,7 @@ export async function resetStaffCredentialAction(input: {
         };
       });
 
-    const isPrivileged = ["SCHOOL_ADMIN", "PRINCIPAL", "HR_MANAGER"].includes(primaryRole);
+    const isPrivileged = primaryRole === "SCHOOL_ADMIN";
     const tempPassword = isPrivileged
       ? generateStewardSecretPassword()
       : generateRoleTempPassword(primaryRole, phone);
@@ -778,7 +778,11 @@ export async function resetStaffCredentialAction(input: {
     });
 
     const defaultDashboard = ROLE_CONFIGS[primaryRole]?.defaultDashboard || "/dashboard";
-    const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3002";
+    const baseUrl =
+      process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.NEXT_PUBLIC_PWA_URL ||
+      process.env.NEXTAUTH_URL ||
+      "https://app.schoolmitra.in";
     const cleanPhone = phone.replace(/\D/g, "").slice(-10);
 
     const delivery = await sendStaffWelcomeNotification({
@@ -879,7 +883,7 @@ export async function appointStewardAction(input: AppointStewardInput) {
         };
       }
 
-      generatedTempPassword = generateStewardSecretPassword();
+      generatedTempPassword = generateRoleTempPassword(seatRole, cleanMobile);
       const passwordHash = await bcrypt.hash(generatedTempPassword, 12);
       stewardName = `${firstName} ${lastName}`.trim();
       stewardEmail = emailNorm;
@@ -1103,7 +1107,11 @@ export async function appointStewardAction(input: AppointStewardInput) {
       });
     }
 
-    const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3002";
+    const baseUrl =
+      process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.NEXT_PUBLIC_PWA_URL ||
+      process.env.NEXTAUTH_URL ||
+      "https://app.schoolmitra.in";
     const roleDisplayName = ROLE_CONFIGS[seatRole]?.displayName || seatRole;
     let delivery: Awaited<ReturnType<typeof sendStaffWelcomeNotification>> = {
       whatsapp: { delivered: false, unconfigured: true },

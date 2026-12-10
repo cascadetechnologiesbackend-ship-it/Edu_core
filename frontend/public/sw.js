@@ -86,7 +86,7 @@ self.addEventListener("install", (event) => {
       )
     )
   );
-  self.skipWaiting();
+  // Wait for explicit SKIP_WAITING message from AppUpdateToaster before activating
 });
 
 self.addEventListener("activate", (event) => {
