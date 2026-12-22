@@ -74,7 +74,10 @@ import {
   auditLogs,
 } from "./schema";
 import bcrypt from "bcryptjs";
-import { CONSENT_PURPOSES, MANDATORY_PURPOSE_IDS } from "@schoolmitra/dpdp";
+import {
+  SEED_CONSENT_PURPOSES as CONSENT_PURPOSES,
+  SEED_MANDATORY_PURPOSE_IDS as MANDATORY_PURPOSE_IDS,
+} from "./dpdpPurposes";
 import crypto from "crypto";
 import { eq, sql } from "drizzle-orm";
 
