@@ -1,0 +1,600 @@
+import Fastify, { type FastifyInstance, type FastifyRequest, type FastifyReply } from "fastify";
+import fastifyCookie from "@fastify/cookie";
+import fastifyCors from "@fastify/cors";
+import fastifyHelmet from "@fastify/helmet";
+import fastifyRateLimit from "@fastify/rate-limit";
+import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
+import { sql, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { schools, users, userRoles, roles, superAdminUsers } from "@/db/schema";
+import { staff, designations } from "@/db/schema/hr";
+import { appRouter } from "./root";
+import { createTRPCContext } from "./trpc";
+import {
+  SESSION_COOKIE_NAME,
+  signSessionToken,
+  verifySessionToken,
+  type AuthSession,
+} from "@/lib/auth/sessionToken";
+import { authenticateCredentials } from "@/lib/auth/credentialsService";
+import {
+  createRefreshSession,
+  rotateRefreshSession,
+  revokeAllUserSessions,
+} from "@/lib/auth/refreshToken";
+import {
+  confirmTenantTotpSetup,
+  confirmTotpSetup,
+  initiateTenantTotpSetup,
+  initiateTotpSetup,
+} from "@/lib/auth/totp";
+import { signImpersonationToken } from "@/lib/impersonation";
+import {
+  getCachedSession,
+  requireAuth,
+  runWithRequestAuthContext,
+} from "../lib/serverAuth";
+import { withAuthContext, withPlatformContext, withTenant } from "@schoolmitra/database/tenant";
+import { isRedisAvailable, redis } from "@/lib/rateLimiter";
+import { persistSecurityAuditEvent } from "@/lib/auditLogger";
+import { isDemoEmail } from "@/lib/demoGuardrails";
+
+const serverStartTime = Date.now();
+
+function parseTargetRoles(raw: string | undefined): string[] {
+  if (!raw || !raw.trim()) return ["ALL"];
+  const parsed = raw
+    .split(",")
+    .map((r) => r.trim().toUpperCase())
+    .filter(Boolean);
+  return parsed.length > 0 ? parsed : ["ALL"];
+}
+
+function getClientIp(req: FastifyRequest): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0]?.trim() || req.ip || "0.0.0.0";
+  }
+  return req.ip || "0.0.0.0";
+}
+
+function extractRequestTokens(req: FastifyRequest): {
+  sessionToken: string | null;
+  impersonationToken: string | null;
+} {
+  const authHeader = req.headers.authorization;
+  const bearer =
+    typeof authHeader === "string" && authHeader.startsWith("Bearer ")
+      ? authHeader.slice("Bearer ".length).trim()
+      : null;
+
+  const cookies = (req.cookies || {}) as Record<string, string | undefined>;
+  return {
+    sessionToken: bearer || cookies[SESSION_COOKIE_NAME] || null,
+    impersonationToken: cookies["sm_impersonation"] || null,
+  };
+}
+
+async function resolveVerifiedSession(req: FastifyRequest): Promise<{
+  session: AuthSession | null;
+  impersonationToken: string | null;
+}> {
+  const { sessionToken, impersonationToken } = extractRequestTokens(req);
+  const session = await verifySessionToken(sessionToken);
+  return { session, impersonationToken };
+}
+
+function setSessionCookie(reply: FastifyReply, token: string) {
+  reply.setCookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 8 * 60 * 60,
+  });
+}
+
+function setRefreshCookie(reply: FastifyReply, token: string) {
+  reply.setCookie("schoolmitra_refresh", token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/api/auth/refresh",
+    maxAge: 7 * 24 * 60 * 60,
+  });
+}
+
+function clearAuthCookies(reply: FastifyReply) {
+  reply.clearCookie(SESSION_COOKIE_NAME, { path: "/" });
+  reply.clearCookie("schoolmitra_refresh", { path: "/api/auth/refresh" });
+  reply.clearCookie("sm_impersonation", { path: "/" });
+}
+
+export async function buildBackendApp(): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: process.env.NODE_ENV !== "test",
+    trustProxy: true,
+  });
+
+  const allowedOrigins = (
+    process.env.CORS_ORIGIN ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "http://localhost:3002"
+  )
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  await app.register(fastifyHelmet, {
+    contentSecurityPolicy: false,
+  });
+
+  await app.register(fastifyCors, {
+    origin: allowedOrigins.length > 0 ? allowedOrigins : true,
+    credentials: true,
+  });
+
+  await app.register(fastifyCookie);
+
+  await app.register(fastifyRateLimit, {
+    max: process.env.NODE_ENV === "test" ? 10_000 : 300,
+    timeWindow: "1 minute",
+  });
+
+  // ─── Health & Version Probes ────────────────────────────────────────────────
+  app.get("/api/health", async (_req, reply) => {
+    let dbHealthy = false;
+    let redisHealthy = false;
+
+    try {
+      await db.execute(sql`SELECT 1`);
+      dbHealthy = true;
+    } catch {
+      dbHealthy = false;
+    }
+
+    if (isRedisAvailable()) {
+      try {
+        await redis.ping();
+        redisHealthy = true;
+      } catch {
+        redisHealthy = false;
+      }
+    }
+
+    const status = dbHealthy ? "healthy" : "unhealthy";
+    return reply.code(dbHealthy ? 200 : 503).send({
+      ok: dbHealthy,
+      status,
+      service: "educore-backend",
+      db: dbHealthy ? "connected" : "disconnected",
+      redis: redisHealthy ? "connected" : "unavailable",
+      version: process.env.NEXT_PUBLIC_APP_VERSION || "11.67.2",
+      buildId:
+        process.env.NEXT_PUBLIC_BUILD_ID ||
+        process.env.RENDER_GIT_COMMIT ||
+        String(serverStartTime),
+      uptimeSeconds: Math.floor((Date.now() - serverStartTime) / 1000),
+    });
+  });
+
+  app.get("/api/version", async (_req, reply) => {
+    reply.header("Cache-Control", "no-store, no-cache, must-revalidate");
+    return reply.code(200).send({
+      version: process.env.NEXT_PUBLIC_APP_VERSION || "11.67.2",
+      buildId:
+        process.env.NEXT_PUBLIC_BUILD_ID ||
+        process.env.RENDER_GIT_COMMIT ||
+        process.env.VERCEL_GIT_COMMIT_SHA ||
+        "dev",
+      targetRoles: parseTargetRoles(process.env.UPDATE_TARGET_ROLES),
+    });
+  });
+
+  // ─── Auth REST Endpoints ────────────────────────────────────────────────────
+  app.post("/api/auth/login", async (req, reply) => {
+    const body = (req.body || {}) as {
+      email?: string;
+      password?: string;
+      totpCode?: string;
+      demoToken?: string;
+    };
+
+    const result = await authenticateCredentials({
+      email: body.email || "",
+      ...(body.password !== undefined ? { password: body.password } : {}),
+      totpCode: body.totpCode ?? null,
+      demoToken: body.demoToken ?? null,
+      ip: getClientIp(req),
+      userAgent:
+        typeof req.headers["user-agent"] === "string"
+          ? req.headers["user-agent"]
+          : "Unknown",
+    });
+
+    if (!result.ok) {
+      const statusCode =
+        result.code === "RATE_LIMIT_EXCEEDED"
+          ? 429
+          : result.code === "ACCOUNT_LOCKED"
+            ? 423
+            : result.code === "TOTP_REQUIRED" || result.code === "INVALID_TOTP"
+              ? 403
+              : result.code === "MISSING_CREDENTIALS"
+                ? 400
+                : 401;
+      return reply.code(statusCode).send({
+        error: result.code,
+        message: result.message,
+      });
+    }
+
+    const sessionToken = await signSessionToken(result.user);
+    reply.clearCookie("sm_impersonation", { path: "/" });
+    setSessionCookie(reply, sessionToken);
+    if (result.refreshToken) {
+      setRefreshCookie(reply, result.refreshToken);
+    }
+
+    return reply.code(200).send({
+      user: result.user,
+      token: sessionToken,
+    });
+  });
+
+  app.post("/api/auth/logout", async (req, reply) => {
+    const { session } = await resolveVerifiedSession(req);
+    if (session?.user?.id) {
+      try {
+        await revokeAllUserSessions(session.user.id);
+      } catch (err) {
+        console.error("[AuthLogout] Failed to revoke DB refresh sessions:", err);
+      }
+    }
+    clearAuthCookies(reply);
+    return reply.code(200).send({ success: true });
+  });
+
+  app.post("/api/auth/refresh", async (req, reply) => {
+    const cookies = (req.cookies || {}) as Record<string, string | undefined>;
+    const rawRefresh = cookies["schoolmitra_refresh"];
+    if (!rawRefresh) {
+      return reply.code(401).send({ error: "NO_REFRESH_TOKEN" });
+    }
+
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "unknown";
+
+    const rotated = await rotateRefreshSession(rawRefresh, ip, ua);
+    if (!rotated) {
+      clearAuthCookies(reply);
+      return reply.code(401).send({ error: "INVALID_REFRESH_TOKEN" });
+    }
+
+    // Re-hydrate active user/super-admin strictly from DB
+    const [sa] = await withPlatformContext(async (tx) => {
+      return await tx
+        .select({
+          id: superAdminUsers.id,
+          email: superAdminUsers.email,
+          fullName: superAdminUsers.fullName,
+          isActive: superAdminUsers.isActive,
+        })
+        .from(superAdminUsers)
+        .where(eq(superAdminUsers.id, rotated.userId))
+        .limit(1);
+    });
+
+    if (sa && sa.isActive) {
+      const token = await signSessionToken({
+        id: sa.id,
+        email: sa.email,
+        name: sa.fullName,
+        schoolId: null,
+        role: "SUPER_ADMIN",
+        mustChangePassword: false,
+        sessionVersion: 1,
+        isDemo: false,
+      });
+      setSessionCookie(reply, token);
+      setRefreshCookie(reply, rotated.newToken);
+      return reply.code(200).send({ ok: true });
+    }
+
+    const [u] = await withAuthContext(async (tx) => {
+      return await tx
+        .select({
+          id: users.id,
+          email: users.email,
+          schoolId: users.schoolId,
+          isActive: users.isActive,
+          mustChangePassword: users.mustChangePassword,
+          sessionVersion: users.sessionVersion,
+        })
+        .from(users)
+        .where(eq(users.id, rotated.userId))
+        .limit(1);
+    });
+
+    if (!u || !u.isActive) {
+      clearAuthCookies(reply);
+      return reply.code(401).send({ error: "USER_INACTIVE" });
+    }
+
+    const queryRoles = async (tx: any) =>
+      await tx
+        .select({ roleName: roles.name })
+        .from(userRoles)
+        .innerJoin(roles, eq(userRoles.roleId, roles.id))
+        .where(eq(userRoles.userId, u.id));
+    const rolesList: { roleName: string }[] = await (u.schoolId
+      ? withTenant(u.schoolId, queryRoles)
+      : withAuthContext(queryRoles));
+    let role = rolesList[0]?.roleName ?? "STUDENT";
+    if (u.schoolId) {
+      try {
+        const staffInfo = await withTenant(u.schoolId, async (tx) => {
+          const [s] = await tx
+            .select({ mappedRole: designations.mappedRole })
+            .from(staff)
+            .innerJoin(designations, eq(staff.designationId, designations.id))
+            .where(eq(staff.userId, u.id))
+            .limit(1);
+          return s;
+        });
+        if (
+          staffInfo?.mappedRole &&
+          rolesList.some((r) => r.roleName === staffInfo.mappedRole)
+        ) {
+          role = staffInfo.mappedRole;
+        }
+      } catch {}
+    }
+
+    const token = await signSessionToken({
+      id: u.id,
+      email: u.email,
+      name: u.email.split("@")[0] ?? "User",
+      schoolId: u.schoolId,
+      role,
+      mustChangePassword: Boolean(u.mustChangePassword),
+      sessionVersion: u.sessionVersion ?? 1,
+      isDemo: isDemoEmail(u.email),
+    });
+    setSessionCookie(reply, token);
+    setRefreshCookie(reply, rotated.newToken);
+    return reply.code(200).send({ ok: true });
+  });
+
+  app.get("/api/auth/me", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    return await runWithRequestAuthContext(
+      { session, rawImpersonationToken: impersonationToken },
+      async () => {
+        try {
+          const liveSession = await getCachedSession();
+          if (!liveSession) {
+            return reply.code(401).send({ error: "UNAUTHORIZED" });
+          }
+          const ctx = await requireAuth();
+          return reply.code(200).send({ user: ctx });
+        } catch (err: any) {
+          const msg = err instanceof Error ? err.message : "UNAUTHORIZED";
+          return reply.code(msg.startsWith("FORBIDDEN") ? 403 : 401).send({
+            error: msg,
+          });
+        }
+      },
+    );
+  });
+
+  app.post("/api/auth/totp/setup", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    return await runWithRequestAuthContext(
+      { session, rawImpersonationToken: impersonationToken },
+      async () => {
+        try {
+          const ctx = await requireAuth();
+          if (ctx.role === "SUPER_ADMIN" && !ctx.isImpersonating) {
+            const setup = await initiateTotpSetup(ctx.userId);
+            return reply.code(200).send(setup);
+          }
+          if (!ctx.schoolId) {
+            return reply.code(400).send({ error: "Missing school context" });
+          }
+          const setup = await initiateTenantTotpSetup(ctx.userId, ctx.schoolId);
+          return reply.code(200).send(setup);
+        } catch (err: any) {
+          const msg = err instanceof Error ? err.message : "UNAUTHORIZED";
+          return reply.code(msg.startsWith("FORBIDDEN") ? 403 : 401).send({
+            error: msg,
+          });
+        }
+      },
+    );
+  });
+
+  app.post("/api/auth/totp/verify", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const body = (req.body || {}) as { code?: string };
+    const code = body.code?.trim() || "";
+    if (!code) {
+      return reply.code(400).send({ error: "TOTP code is required" });
+    }
+
+    return await runWithRequestAuthContext(
+      { session, rawImpersonationToken: impersonationToken },
+      async () => {
+        try {
+          const ctx = await requireAuth();
+          const verified =
+            ctx.role === "SUPER_ADMIN" && !ctx.isImpersonating
+              ? await confirmTotpSetup(ctx.userId, code)
+              : ctx.schoolId
+                ? await confirmTenantTotpSetup(ctx.userId, ctx.schoolId, code)
+                : false;
+
+          if (!verified) {
+            return reply.code(400).send({ verified: false, error: "Invalid TOTP code" });
+          }
+          return reply.code(200).send({ verified: true });
+        } catch (err: any) {
+          const msg = err instanceof Error ? err.message : "UNAUTHORIZED";
+          return reply.code(msg.startsWith("FORBIDDEN") ? 403 : 401).send({
+            error: msg,
+          });
+        }
+      },
+    );
+  });
+
+  app.post("/api/auth/impersonate", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const body = (req.body || {}) as { schoolId?: string };
+    const schoolId = body.schoolId?.trim() || "";
+    if (!schoolId) {
+      return reply.code(400).send({ error: "schoolId is required" });
+    }
+
+    return await runWithRequestAuthContext(
+      { session, rawImpersonationToken: impersonationToken },
+      async () => {
+        try {
+          const ctx = await requireAuth(["SUPER_ADMIN"]);
+          const [targetSchool] = await withPlatformContext(async (tx) => {
+            return await tx
+              .select({
+                id: schools.id,
+                name: schools.name,
+                isActive: schools.isActive,
+                status: schools.status,
+                deletedAt: schools.deletedAt,
+              })
+              .from(schools)
+              .where(eq(schools.id, schoolId))
+              .limit(1);
+          });
+
+          if (
+            !targetSchool ||
+            !targetSchool.isActive ||
+            targetSchool.deletedAt != null ||
+            (targetSchool.status && targetSchool.status !== "ACTIVE")
+          ) {
+            return reply
+              .code(404)
+              .send({ error: "Target school not found or inactive" });
+          }
+
+          const token = signImpersonationToken({
+            superAdminId: ctx.userId,
+            superAdminEmail: ctx.email,
+            schoolId: targetSchool.id,
+            schoolName: targetSchool.name,
+            role: "SCHOOL_ADMIN",
+          });
+
+          reply.setCookie("sm_impersonation", token, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === "production",
+            sameSite: "lax",
+            path: "/",
+            maxAge: 60 * 60,
+          });
+
+          await persistSecurityAuditEvent({
+            event: "IMPERSONATION_START",
+            action: "WRITE",
+            tableName: "schools",
+            recordId: targetSchool.id,
+            purposeId: "platform_governance",
+            userId: ctx.userId,
+            userEmail: ctx.email,
+            userRole: "SUPER_ADMIN",
+            schoolId: targetSchool.id,
+            ipAddress: getClientIp(req),
+            userAgent:
+              typeof req.headers["user-agent"] === "string"
+                ? req.headers["user-agent"]
+                : "Unknown",
+            metadata: { targetSchoolName: targetSchool.name },
+          }).catch(() => {});
+
+          return reply.code(200).send({
+            success: true,
+            schoolId: targetSchool.id,
+            schoolName: targetSchool.name,
+          });
+        } catch (err: any) {
+          const msg = err instanceof Error ? err.message : "UNAUTHORIZED";
+          return reply.code(msg.startsWith("FORBIDDEN") ? 403 : 401).send({
+            error: msg,
+          });
+        }
+      },
+    );
+  });
+
+  app.delete("/api/auth/impersonate", async (_req, reply) => {
+    reply.clearCookie("sm_impersonation", { path: "/" });
+    return reply.code(200).send({ success: true });
+  });
+
+  // ─── tRPC Adapter (/trpc/*) ─────────────────────────────────────────────────
+  await app.register(fastifyTRPCPlugin, {
+    prefix: "/trpc",
+    trpcOptions: {
+      router: appRouter,
+      createContext: async ({ req }: { req: FastifyRequest }) => {
+        const { session } = await resolveVerifiedSession(req);
+        return await createTRPCContext({ req, session });
+      },
+    },
+  });
+
+  return app;
+}
+
+async function startHttpServer() {
+  try {
+    const dotenv = await import("dotenv");
+    dotenv.config({ path: ".env" });
+    dotenv.config({ path: "../.env", override: false });
+  } catch {}
+
+  const app = await buildBackendApp();
+  const port = Number(process.env.BACKEND_PORT || process.env.PORT || 4000);
+  const host = process.env.HOSTNAME || "0.0.0.0";
+
+  const shutdown = async (signal: string) => {
+    console.log(`[BackendHTTP] Received ${signal}, shutting down gracefully...`);
+    try {
+      await app.close();
+      process.exit(0);
+    } catch (err) {
+      console.error("[BackendHTTP] Error during shutdown:", err);
+      process.exit(1);
+    }
+  };
+
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+
+  await app.listen({ port, host });
+  console.log(`[BackendHTTP] Standalone Fastify server listening on http://${host}:${port}`);
+}
+
+const isDirectEntry =
+  typeof require !== "undefined" &&
+  typeof module !== "undefined" &&
+  require.main === module;
+
+if (isDirectEntry || process.env.START_HTTP_SERVER === "true") {
+  startHttpServer().catch((err) => {
+    console.error("[BackendHTTP] Fatal startup error:", err);
+    process.exit(1);
+  });
+}

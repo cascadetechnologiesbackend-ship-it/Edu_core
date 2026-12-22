@@ -20,6 +20,8 @@ vi.mock("@/db", () => {
   };
 });
 
+vi.mock("../../../../database/src/client", async () => await import("@/db"));
+
 describe("Migration 0029 Fail-Closed PostgreSQL RLS", () => {
   const migrationPath = path.resolve(
     __dirname,

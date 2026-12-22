@@ -100,7 +100,7 @@ export function assertRouteAccess(
       `[SECURITY AUDIT] UNAUTHORIZED_ROUTE_ATTEMPT: route=${pathname} actor=${actor} role=${userRole} timestamp=${auditRecord.timestamp}`,
     );
 
-    if (typeof window === "undefined") {
+    if (typeof (globalThis as { window?: unknown }).window === "undefined") {
       persistUnauthorizedRouteAudit({
         userId: user?.id,
         userEmail: user?.email,

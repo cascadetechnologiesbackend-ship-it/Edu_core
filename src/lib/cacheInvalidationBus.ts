@@ -45,7 +45,7 @@ function dispatchInvalidationEvent(event: CacheInvalidationEvent): void {
 }
 
 export function ensureCacheInvalidationSubscriber(): void {
-  if (typeof window !== "undefined") return;
+  if (typeof (globalThis as { window?: unknown }).window !== "undefined") return;
   if (subscriberSubscribed || subscriberConnecting) return;
   if (!isRedisAvailable()) return;
   if (typeof (redis as { duplicate?: unknown }).duplicate !== "function") return;
@@ -130,7 +130,7 @@ export function ensureCacheInvalidationSubscriber(): void {
 export async function publishCacheInvalidation(
   event: CacheInvalidationEvent,
 ): Promise<void> {
-  if (typeof window !== "undefined") return;
+  if (typeof (globalThis as { window?: unknown }).window !== "undefined") return;
   ensureCacheInvalidationSubscriber();
   if (!isRedisAvailable()) return;
 

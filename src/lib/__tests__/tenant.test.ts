@@ -18,6 +18,8 @@ vi.mock("@/db", () => {
   };
 });
 
+vi.mock("../../../../database/src/client", async () => await import("@/db"));
+
 describe("Tenant Isolation withTenant helper", () => {
   beforeEach(() => {
     vi.clearAllMocks();

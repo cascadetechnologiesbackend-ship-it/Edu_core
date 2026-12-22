@@ -1,35 +1,15 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { db } from "@/db";
 import { schools, superAdminUsers } from "@/db/schema";
 import { eq } from "drizzle-orm";
-
-const cookieMap = new Map<string, string>();
-const mockAuth = vi.fn();
-
-vi.mock("next/headers", () => ({
-  cookies: () => ({
-    get: (name: string) => {
-      const value = cookieMap.get(name);
-      return value !== undefined ? { name, value } : undefined;
-    },
-  }),
-}));
-
-vi.mock("@/lib/auth", () => ({
-  auth: () => mockAuth(),
-}));
-
 import { signImpersonationToken } from "../impersonation";
-import { getCachedSession, requireAuth } from "../serverAuth";
+import { getCachedSession, requireAuth, runWithRequestAuthContext } from "../serverAuth";
 
 describe("Live PostgreSQL Super Admin Auth & Impersonation Integration (R0)", () => {
   let realSuperAdmin: { id: string; email: string } | null = null;
   let realActiveSchool: { id: string; name: string } | null = null;
 
   beforeEach(async () => {
-    cookieMap.clear();
-    mockAuth.mockReset();
-
     const [sa] = await db
       .select({ id: superAdminUsers.id, email: superAdminUsers.email })
       .from(superAdminUsers)
@@ -48,46 +28,60 @@ describe("Live PostgreSQL Super Admin Auth & Impersonation Integration (R0)", ()
   it("authenticates real super_admin_users row against PostgreSQL via withPlatformContext", async () => {
     if (!realSuperAdmin) return;
 
-    mockAuth.mockResolvedValue({
+    const sessionPayload = {
       user: {
         id: realSuperAdmin.id,
         role: "SUPER_ADMIN",
         email: realSuperAdmin.email,
+        schoolId: null,
       },
-    });
+    };
 
-    const session = await getCachedSession();
+    const { session, ctx } = await runWithRequestAuthContext(
+      { session: sessionPayload },
+      async () => ({
+        session: await getCachedSession(),
+        ctx: await requireAuth(["SUPER_ADMIN"]),
+      }),
+    );
+
     expect(session).not.toBeNull();
     expect(session?.user?.id).toBe(realSuperAdmin.id);
-
-    const ctx = await requireAuth(["SUPER_ADMIN"]);
     expect(ctx.role).toBe("SUPER_ADMIN");
     expect(ctx.schoolId).toBeNull();
   });
 
   it("rejects unknown UUID against real super_admin_users table", async () => {
-    mockAuth.mockResolvedValue({
+    const unknownSession = {
       user: {
         id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
         role: "SUPER_ADMIN",
         email: "nonexistent@schoolmitra.com",
+        schoolId: null,
       },
-    });
+    };
 
-    await expect(getCachedSession()).resolves.toBeNull();
-    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow("UNAUTHORIZED");
+    await expect(
+      runWithRequestAuthContext({ session: unknownSession }, () => getCachedSession()),
+    ).resolves.toBeNull();
+    await expect(
+      runWithRequestAuthContext({ session: unknownSession }, () =>
+        requireAuth(["SUPER_ADMIN"]),
+      ),
+    ).rejects.toThrow("UNAUTHORIZED");
   });
 
   it("enforces live PostgreSQL impersonation boundary (allows tenant, blocks SUPER_ADMIN platform mutation, rejects expired)", async () => {
     if (!realSuperAdmin || !realActiveSchool) return;
 
-    mockAuth.mockResolvedValue({
+    const sessionPayload = {
       user: {
         id: realSuperAdmin.id,
         role: "SUPER_ADMIN",
         email: realSuperAdmin.email,
+        schoolId: null,
       },
-    });
+    };
 
     const validToken = signImpersonationToken({
       superAdminId: realSuperAdmin.id,
@@ -96,17 +90,22 @@ describe("Live PostgreSQL Super Admin Auth & Impersonation Integration (R0)", ()
       schoolName: realActiveSchool.name,
       role: "SCHOOL_ADMIN",
     });
-    cookieMap.set("sm_impersonation", validToken);
 
-    const schoolCtx = await requireAuth(["SCHOOL_ADMIN"]);
+    const schoolCtx = await runWithRequestAuthContext(
+      { session: sessionPayload, rawImpersonationToken: validToken },
+      () => requireAuth(["SCHOOL_ADMIN"]),
+    );
     expect(schoolCtx.role).toBe("SCHOOL_ADMIN");
     expect(schoolCtx.schoolId).toBe(realActiveSchool.id);
     expect(schoolCtx.isImpersonating).toBe(true);
 
-    // Platform mutation denied during impersonation
-    await expect(requireAuth(["SUPER_ADMIN"])).rejects.toThrow(/FORBIDDEN/);
+    await expect(
+      runWithRequestAuthContext(
+        { session: sessionPayload, rawImpersonationToken: validToken },
+        () => requireAuth(["SUPER_ADMIN"]),
+      ),
+    ).rejects.toThrow(/FORBIDDEN/);
 
-    // Forged / expired token rejected against real DB flow
     const expiredToken = signImpersonationToken(
       {
         superAdminId: realSuperAdmin.id,
@@ -117,7 +116,12 @@ describe("Live PostgreSQL Super Admin Auth & Impersonation Integration (R0)", ()
       },
       -1,
     );
-    cookieMap.set("sm_impersonation", expiredToken);
-    await expect(requireAuth(["SCHOOL_ADMIN"])).rejects.toThrow(/UNAUTHORIZED/);
+
+    await expect(
+      runWithRequestAuthContext(
+        { session: sessionPayload, rawImpersonationToken: expiredToken },
+        () => requireAuth(["SCHOOL_ADMIN"]),
+      ),
+    ).rejects.toThrow(/UNAUTHORIZED/);
   });
 });
