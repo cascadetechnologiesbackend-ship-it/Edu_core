@@ -3,10 +3,9 @@ export const dynamic = "force-dynamic";
 import React from "react";
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/layout/AdminShell";
-import { getCachedSession } from "@/lib/serverAuth";
-import { getCachedSchool } from "@/lib/schoolCache";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
-import { SessionProvider } from "next-auth/react";
+import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
 import type { UserRole } from "@/lib/roleConfig";
 import { DeferredAdminPalettes } from "@/components/ui/DeferredAdminPalettes";
 
@@ -23,7 +22,8 @@ export default async function AccountantLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await getCachedSession();
+  const authState = await getBackendServerAuth();
+  const session = authState?.user ? { user: authState.user } : null;
 
   if (!session?.user) {
     redirect("/login?error=SessionExpired");
@@ -44,17 +44,7 @@ export default async function AccountantLayout({
     redirect(access.redirectUrl || "/dashboard");
   }
 
-  let schoolName = "SchoolMitra ERP";
-  if (session.user.schoolId) {
-    const school = await getCachedSchool(session.user.schoolId);
-    if (school?.name) {
-      schoolName = school.name;
-    }
-  }
-
-  const authBasePath = process.env.NEXT_PUBLIC_BASE_PATH
-    ? `${process.env.NEXT_PUBLIC_BASE_PATH}/api/auth`
-    : "/api/auth";
+  const schoolName = authState?.school?.name || "SchoolMitra ERP";
 
   const effectiveRole: UserRole =
     session.user.role === "ACCOUNTANT"
@@ -62,11 +52,11 @@ export default async function AccountantLayout({
       : (session.user.role as UserRole);
 
   return (
-    <SessionProvider session={session} basePath={authBasePath}>
+    <AuthSessionProvider session={session}>
       <AdminShell
         currentUser={{
           id: session.user.id,
-          name: session.user.name,
+          name: session.user.name ?? null,
           email: session.user.email,
           role: session.user.role,
         }}
@@ -79,6 +69,6 @@ export default async function AccountantLayout({
         {children}
       </AdminShell>
       <DeferredAdminPalettes userRole={effectiveRole} includeGlobalPalette={false} />
-    </SessionProvider>
+    </AuthSessionProvider>
   );
 }

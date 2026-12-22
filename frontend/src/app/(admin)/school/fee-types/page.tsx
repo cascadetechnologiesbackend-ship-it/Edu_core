@@ -11,11 +11,12 @@ import { createFeeHead, toggleFeeHeadStatus } from "./actions";
 
 export default async function FeeTypesPage() {
   const session = await auth();
-  if (!session?.user?.schoolId) redirect("/login");
+  const schoolId = session?.user?.schoolId;
+  if (!session?.user || !schoolId) redirect("/login");
 
-  const heads = await withTenant(session.user.schoolId, (tx) =>
+  const heads = await withTenant(schoolId, (tx) =>
     tx.query.feeHeads.findMany({
-      where: eq(feeHeads.schoolId, session.user.schoolId),
+      where: eq(feeHeads.schoolId, schoolId),
       orderBy: [desc(feeHeads.priority), desc(feeHeads.createdAt)],
     }),
   );

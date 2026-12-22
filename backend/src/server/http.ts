@@ -33,7 +33,10 @@ import {
   getCachedSession,
   requireAuth,
   runWithRequestAuthContext,
+  validateImpersonationTokenForUser,
 } from "../lib/serverAuth";
+import { getCachedSchool } from "../lib/schoolCache";
+import { isAccountLocked } from "../lib/accountLockout";
 import { withAuthContext, withPlatformContext, withTenant } from "@schoolmitra/database/tenant";
 import { isRedisAvailable, redis } from "@/lib/rateLimiter";
 import { persistSecurityAuditEvent } from "@/lib/auditLogger";
@@ -369,6 +372,20 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
     return reply.code(200).send({ ok: true });
   });
 
+  app.get("/api/auth/lockout", async (req, reply) => {
+    const query = (req.query || {}) as { email?: string };
+    const email = typeof query.email === "string" ? query.email.trim() : "";
+    if (!email) {
+      return reply.code(200).send({ locked: false });
+    }
+    try {
+      const locked = await isAccountLocked(email);
+      return reply.code(200).send({ locked });
+    } catch {
+      return reply.code(200).send({ locked: false });
+    }
+  });
+
   app.get("/api/auth/me", async (req, reply) => {
     const { session, impersonationToken } = await resolveVerifiedSession(req);
     return await runWithRequestAuthContext(
@@ -380,7 +397,71 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
             return reply.code(401).send({ error: "UNAUTHORIZED" });
           }
           const ctx = await requireAuth();
-          return reply.code(200).send({ user: ctx });
+
+          let impersonation: {
+            schoolId: string;
+            schoolName: string;
+            role: "SCHOOL_ADMIN";
+            superAdminId: string;
+            superAdminEmail: string;
+            exp: number;
+          } | null = null;
+
+          if (impersonationToken && liveSession.user.role === "SUPER_ADMIN") {
+            const impCheck = await validateImpersonationTokenForUser(impersonationToken, {
+              id: liveSession.user.id,
+              role: liveSession.user.role,
+            });
+            if (impCheck.status === "active") {
+              impersonation = impCheck.state;
+            }
+          }
+
+          let school: {
+            id: string;
+            name: string;
+            code: string | null;
+            board: string | null;
+            status: string | null;
+            isActive: boolean;
+          } | null = null;
+
+          if (ctx.schoolId) {
+            const cachedSchool = await getCachedSchool(ctx.schoolId).catch(() => null);
+            if (cachedSchool) {
+              school = {
+                id: cachedSchool.id,
+                name: cachedSchool.name,
+                code: cachedSchool.code ?? null,
+                board: cachedSchool.board ?? null,
+                status: cachedSchool.status ?? null,
+                isActive: Boolean(cachedSchool.isActive),
+              };
+            }
+          }
+
+          return reply.code(200).send({
+            user: {
+              id: ctx.userId,
+              userId: ctx.userId,
+              schoolId: ctx.schoolId,
+              role: ctx.role,
+              baseRole: liveSession.user.role,
+              email: ctx.email,
+              name: liveSession.user.name ?? null,
+              isActive: true,
+              mustChangePassword: Boolean(liveSession.user.mustChangePassword),
+              isDemo: Boolean(liveSession.user.isDemo),
+              ...(ctx.isImpersonating
+                ? {
+                    isImpersonating: true,
+                    impersonatedBySuperAdminId: ctx.impersonatedBySuperAdminId,
+                  }
+                : {}),
+            },
+            school,
+            impersonation,
+          });
         } catch (err: any) {
           const msg = err instanceof Error ? err.message : "UNAUTHORIZED";
           return reply.code(msg.startsWith("FORBIDDEN") ? 403 : 401).send({

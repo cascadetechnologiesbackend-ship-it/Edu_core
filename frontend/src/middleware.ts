@@ -1,8 +1,9 @@
-import NextAuth from "next-auth";
-import { authConfig } from "@/lib/auth/auth.config";
 import { NextResponse, type NextRequest } from "next/server";
-
-const { auth } = NextAuth(authConfig);
+import {
+  SESSION_COOKIE_NAME,
+  evaluateMiddlewareRequest,
+  verifySessionJwt,
+} from "@/lib/authSessionEdge";
 
 // Edge-safe per-IP sliding window guard for public abuse targets (DDoS/brute-force defense)
 const edgeRateMap = new Map<string, number[]>();
@@ -24,6 +25,39 @@ function isEdgeRateLimited(ip: string, bucket: string, limit: number): boolean {
   return false;
 }
 
+function buildNormalizedRedirectUrl(
+  targetPath: string,
+  req: NextRequest,
+  basePath: string,
+  includeCallbackUrl?: string,
+): URL {
+  const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const forwardedProto =
+    req.headers.get("x-forwarded-proto") ||
+    (req.nextUrl.protocol ? req.nextUrl.protocol.replace(":", "") : "http");
+
+  const fullPath =
+    basePath && !targetPath.startsWith(basePath) ? `${basePath}${targetPath}` : targetPath;
+
+  const baseOrigin = forwardedHost
+    ? `${forwardedProto}://${forwardedHost}`
+    : req.nextUrl.origin;
+
+  const redirectUrl = new URL(fullPath, baseOrigin);
+
+  if (includeCallbackUrl && targetPath === "/login") {
+    const cbFull =
+      basePath && !includeCallbackUrl.startsWith(basePath)
+        ? `${basePath}${includeCallbackUrl}`
+        : includeCallbackUrl;
+    if (cbFull && !cbFull.includes("/login")) {
+      redirectUrl.searchParams.set("callbackUrl", new URL(cbFull, baseOrigin).toString());
+    }
+  }
+
+  return redirectUrl;
+}
+
 export default async function middleware(req: NextRequest) {
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
   const rawPath = req.nextUrl.pathname;
@@ -34,7 +68,8 @@ export default async function middleware(req: NextRequest) {
 
   const isSensitivePublicPost =
     req.method === "POST" &&
-    (pathname.startsWith("/api/auth/callback") ||
+    (pathname.startsWith("/api/auth/login") ||
+      pathname.startsWith("/api/auth/callback") ||
       pathname.startsWith("/api/onboard") ||
       pathname.startsWith("/onboard") ||
       pathname.startsWith("/claim-account") ||
@@ -55,61 +90,45 @@ export default async function middleware(req: NextRequest) {
     }
   }
 
-  if (pathname.startsWith("/api/auth")) {
+  if (pathname.startsWith("/api/auth") || pathname.startsWith("/trpc")) {
     return NextResponse.next();
   }
 
   const start = performance.now();
-  const res = await (auth as any)(req);
+  const rawSessionToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const session = await verifySessionJwt(rawSessionToken);
+  const decision = evaluateMiddlewareRequest({ pathname, session });
   const durationMs = Math.round((performance.now() - start) * 100) / 100;
+  const timingHeader = `auth;dur=${durationMs};desc="Auth Gateway"`;
 
-  if (res && res.headers) {
-    const existing = res.headers.get("Server-Timing");
-    const timingHeader = `auth;dur=${durationMs};desc="Auth Gateway"`;
-    res.headers.set("Server-Timing", existing ? `${existing}, ${timingHeader}` : timingHeader);
+  if (decision.action === "unauthorized") {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: { "Server-Timing": timingHeader } },
+    );
+  }
 
-    // CRITICAL: Normalize redirect location header to keep corporate domain (cascade-erp.in)
-    const location = res.headers.get("location");
-    if (location) {
-      const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
-      const forwardedProto = req.headers.get("x-forwarded-proto") || "https";
-      if (forwardedHost) {
-        try {
-          const locUrl = new URL(location, `${forwardedProto}://${forwardedHost}`);
-          if (locUrl.hostname.includes("onrender.com") || locUrl.hostname !== forwardedHost || (basePath && !locUrl.pathname.startsWith(basePath))) {
-            locUrl.protocol = `${forwardedProto}:`;
-            locUrl.host = forwardedHost;
-            if (basePath && !locUrl.pathname.startsWith(basePath)) {
-              locUrl.pathname = `${basePath}${locUrl.pathname}`;
-            }
-            if (locUrl.searchParams.has("callbackUrl")) {
-              const cb = locUrl.searchParams.get("callbackUrl");
-              if (cb) {
-                try {
-                  const cbUrl = new URL(cb, `${forwardedProto}://${forwardedHost}`);
-                  if (cbUrl.hostname.includes("onrender.com") || cbUrl.hostname !== forwardedHost) {
-                    cbUrl.protocol = `${forwardedProto}:`;
-                    cbUrl.host = forwardedHost;
-                  }
-                  if (basePath && !cbUrl.pathname.startsWith(basePath)) {
-                    cbUrl.pathname = `${basePath}${cbUrl.pathname}`;
-                  }
-                  locUrl.searchParams.set("callbackUrl", cbUrl.toString());
-                } catch {}
-              }
-            }
-            res.headers.set("location", locUrl.toString());
-          }
-        } catch {}
-      }
-    }
-
+  if (decision.action === "redirect") {
+    const callbackTarget =
+      decision.location === "/login"
+        ? `${pathname}${req.nextUrl.search || ""}`
+        : undefined;
+    const redirectUrl = buildNormalizedRedirectUrl(
+      decision.location,
+      req,
+      basePath,
+      callbackTarget,
+    );
+    const res = NextResponse.redirect(redirectUrl);
+    res.headers.set("Server-Timing", timingHeader);
     return res;
   }
 
+  const res = NextResponse.next();
+  res.headers.set("Server-Timing", timingHeader);
   return res;
 }
 
 export const config = {
-  matcher: ["/((?!api/auth|api/trpc|_next/static|_next/image|favicon.ico|manifest.json|icon.svg).*)"],
+  matcher: ["/((?!api/auth|trpc|api/trpc|_next/static|_next/image|favicon.ico|manifest.json|icon.svg).*)"],
 };

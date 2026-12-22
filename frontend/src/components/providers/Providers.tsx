@@ -3,7 +3,10 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { SessionProvider, useSession } from "next-auth/react";
+import {
+  AuthSessionProvider,
+  useAuthSession,
+} from "@/components/providers/AuthSessionProvider";
 import { useRouter } from "next/navigation";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "sonner";
@@ -21,7 +24,7 @@ import { getScopeIdentityKey } from "@/lib/queryKeys";
 import { WebVitalsReporter } from "@/components/telemetry/WebVitalsReporter";
 
 function SessionCacheIsolationGuard() {
-  const { data: session, status } = useSession();
+  const { data: session, status } = useAuthSession();
   const router = useRouter();
   const prevAuthenticatedKeyRef = useRef<string | null>(null);
   const didInitialUnauthWipeRef = useRef(false);
@@ -108,16 +111,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   registerQueryClient(queryClient);
 
-  const authBasePath = process.env.NEXT_PUBLIC_BASE_PATH
-    ? `${process.env.NEXT_PUBLIC_BASE_PATH}/api/auth`
-    : "/api/auth";
-
   return (
-    <SessionProvider
-      basePath={authBasePath}
-      refetchOnWindowFocus={false}
-      refetchWhenOffline={false}
-    >
+    <AuthSessionProvider>
       <QueryClientProvider client={queryClient}>
         <SessionCacheIsolationGuard />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
@@ -127,6 +122,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
           {children}
         </ThemeProvider>
       </QueryClientProvider>
-    </SessionProvider>
+    </AuthSessionProvider>
   );
 }

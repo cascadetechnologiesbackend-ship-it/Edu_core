@@ -1,9 +1,10 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { signIn, getSession } from "next-auth/react";
+import { signInWithCredentials } from "@/lib/authClient";
+import { authApi } from "@/lib/apiClient";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import Link from "next/link";
@@ -218,55 +219,41 @@ export default function LoginForm() {
 
     try {
       const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-      const dashboardPath = basePath ? `${basePath}/dashboard` : "/dashboard";
-      const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
-      const fullCallbackUrl = new URL(dashboardPath, origin).toString();
-
-      const result = await signIn("credentials", {
+      const result = await signInWithCredentials({
         email: data.email,
         password: data.password,
-        totpCode: data.totpCode || undefined,
-        callbackUrl: fullCallbackUrl,
-        redirect: false,
+        ...(data.totpCode ? { totpCode: data.totpCode } : {}),
       });
 
-      if (result?.error && result.error !== "SessionExpired") {
-        if (result.error.includes("TOTP_REQUIRED") || result.error === "TOTP_REQUIRED") {
+      if (!result.ok) {
+        if (result.error === "TOTP_REQUIRED") {
           setRequiresTOTP(true);
           setServerError("Two-factor authentication required. Please enter your 6-digit authenticator code.");
-        } else if (result.error.includes("INVALID_TOTP") || result.error === "INVALID_TOTP") {
+        } else if (result.error === "INVALID_TOTP") {
           setRequiresTOTP(true);
           setServerError("Invalid 2FA code. Please verify your authenticator app and try again.");
-        } else if (result.error.toLowerCase().includes("locked")) {
+        } else if (result.error === "ACCOUNT_LOCKED" || result.error.toLowerCase().includes("locked")) {
           setServerError("Account is temporarily locked due to too many failed attempts. Please try again in 15 minutes.");
         } else if (
-          result.error.includes("RATE_LIMIT_EXCEEDED") ||
+          result.error === "RATE_LIMIT_EXCEEDED" ||
           result.error.toLowerCase().includes("rate") ||
           result.error.toLowerCase().includes("too many")
         ) {
           setServerError("Too many login attempts. Please wait a moment and try again.");
-        } else if (result.error === "Configuration") {
-          setServerError("Authentication service configuration error. Please contact your administrator.");
         } else {
           try {
-            const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-            const lockoutRes = await fetch(`${basePath}/api/auth/lockout?email=${encodeURIComponent(data.email)}`);
-            if (lockoutRes.ok) {
-              const lockoutData = await lockoutRes.json();
-              if (lockoutData.locked) {
-                setServerError("Account is temporarily locked due to too many failed attempts. Please try again in 15 minutes.");
-                return;
-              }
+            const lockoutData = await authApi.lockout(data.email);
+            if (lockoutData.ok && lockoutData.data?.locked) {
+              setServerError("Account is temporarily locked due to too many failed attempts. Please try again in 15 minutes.");
+              return;
             }
           } catch {}
           setServerError("Invalid email or password. Please try again.");
         }
       } else {
-        const session = await getSession();
-        const role = (session?.user as any)?.role as UserRole;
-        const mustChangePassword = (session?.user as any)?.mustChangePassword;
+        const role = result.user.role as UserRole;
+        const mustChangePassword = Boolean(result.user.mustChangePassword);
 
-        const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
         const defaultDashboard = (role && ROLE_CONFIGS[role]?.defaultDashboard) || "/dashboard";
         const targetDashboard =
           basePath && !defaultDashboard.startsWith(basePath)
@@ -293,28 +280,12 @@ export default function LoginForm() {
             ? `${basePath}/force-password-change?next=${encodeURIComponent(finalRedirect)}`
             : `/force-password-change?next=${encodeURIComponent(finalRedirect)}`;
           window.location.replace(forceUrl);
-        } else if (result.error === "Configuration") {
-          setServerError("Authentication service configuration error. Please contact your administrator.");
         } else {
           window.location.replace(finalRedirect);
         }
       }
     } catch (err) {
       console.error("[LOGIN ERROR]", err);
-      try {
-        const session = await getSession();
-        if (session?.user) {
-          const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-          const role = (session.user as any)?.role as UserRole;
-          const defaultDashboard = (role && ROLE_CONFIGS[role]?.defaultDashboard) || "/dashboard";
-          const targetDashboard =
-            basePath && !defaultDashboard.startsWith(basePath)
-              ? `${basePath}${defaultDashboard}`
-              : defaultDashboard;
-          window.location.replace(targetDashboard);
-          return;
-        }
-      } catch {}
       setServerError("Something went wrong. Please check your network connection and try again.");
     } finally {
       setIsLoading(false);

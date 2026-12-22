@@ -2,7 +2,7 @@
 
 import React, { useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { signInWithCredentials } from "@/lib/authClient";
 import Link from "next/link";
 import {
   GraduationCap,
@@ -76,10 +76,9 @@ function ClaimStudentAccountForm() {
 
         if (res.email) {
           try {
-            await signIn("credentials", {
+            await signInWithCredentials({
               email: res.email,
               password: newPassword,
-              redirect: false,
             });
           } catch {}
         }

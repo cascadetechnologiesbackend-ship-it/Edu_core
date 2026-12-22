@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import { usePathname } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import { useReportWebVitals } from "next/web-vitals";
 
 export type DeviceTier = "low" | "mid" | "high";
@@ -48,7 +48,7 @@ export interface WebVitalsBatch {
 
 export function WebVitalsReporter() {
   const pathname = usePathname();
-  const { data: session } = useSession();
+  const { data: session } = useAuthSession();
 
   const bufferRef = useRef<MetricPayload[]>([]);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);

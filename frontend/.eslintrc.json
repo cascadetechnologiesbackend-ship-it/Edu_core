@@ -6,5 +6,42 @@
     "react-hooks/exhaustive-deps": "warn",
     "@next/next/no-img-element": "warn",
     "schoolmitra/no-unguarded-server-action": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/middleware.ts",
+        "src/app/(auth)/**/*.ts",
+        "src/app/(auth)/**/*.tsx",
+        "src/app/api/auth/**/*.ts",
+        "src/app/api/auth/**/*.tsx",
+        "src/app/**/layout.tsx",
+        "src/lib/apiClient.ts",
+        "src/lib/serverApiClient.ts",
+        "src/lib/authSessionEdge.ts",
+        "src/lib/authClient.ts",
+        "src/components/providers/AuthSessionProvider.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              "@schoolmitra/database",
+              "@schoolmitra/database/*",
+              "@schoolmitra/backend",
+              "@schoolmitra/backend/*",
+              "drizzle-orm",
+              "drizzle-orm/*",
+              "pg",
+              "ioredis",
+              "bullmq",
+              "next-auth",
+              "next-auth/*"
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

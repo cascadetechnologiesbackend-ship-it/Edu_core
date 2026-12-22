@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useSession } from "next-auth/react";
+import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import { usePathname } from "next/navigation";
 import { Sparkles, X, RefreshCw } from "lucide-react";
 import {
@@ -58,7 +58,7 @@ export function isUpdateRelevantForApp(
 }
 
 export function AppUpdateToaster() {
-  const { data: session } = useSession();
+  const { data: session } = useAuthSession();
   const pathname = usePathname();
   const scopeOverride = useSyncExternalStore(
     subscribeEffectiveSessionScopeOverride,

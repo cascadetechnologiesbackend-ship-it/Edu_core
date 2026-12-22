@@ -1,35 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { SignJWT } from "jose";
 
-const capturedConfig = vi.hoisted(() => ({ current: null as any }));
-
-vi.mock("next-auth", () => ({
-  default: (cfg: any) => {
-    capturedConfig.current = cfg;
-    return {
-      auth: vi.fn(),
-      signIn: vi.fn(),
-      signOut: vi.fn(),
-      handlers: {},
-    };
-  },
-}));
-
-vi.mock("next-auth/providers/credentials", () => ({
-  default: (cfg: any) => cfg,
-}));
+const cookieRef = vi.hoisted(() => ({ token: "" as string | undefined }));
 
 vi.mock("next/headers", () => ({
-  cookies: () => ({ set: vi.fn(), get: vi.fn() }),
+  cookies: () => ({
+    get: (name: string) =>
+      name === "schoolmitra_session" && cookieRef.token
+        ? { value: cookieRef.token }
+        : undefined,
+  }),
   headers: () => new Headers(),
-}));
-
-vi.mock("@schoolmitra/backend/lib/demoGuardrails", () => ({
-  isDemoEmail: vi.fn(() => false),
 }));
 
 let dbRows: {
   superAdmin: Array<{ isActive: boolean }>;
-  user: Array<{ mustChangePassword?: boolean; isActive: boolean }>;
+  user: Array<{ mustChangePassword?: boolean; isActive: boolean; sessionVersion?: number }>;
+  userRoles: Array<{ id: string }>;
 };
 
 function getTableName(tbl: any): string {
@@ -44,10 +31,19 @@ const mockTx = {
   select: vi.fn(() => ({
     from: (table: any) => {
       const name = getTableName(table);
-      const rows = name === "super_admin_users" ? dbRows.superAdmin : dbRows.user;
+      const resolveRows = () => {
+        if (name === "super_admin_users") return dbRows.superAdmin;
+        if (name === "user_roles") return dbRows.userRoles;
+        return dbRows.user;
+      };
       return {
         where: () => ({
-          limit: async () => rows,
+          limit: async () => resolveRows(),
+        }),
+        innerJoin: () => ({
+          where: () => ({
+            limit: async () => resolveRows(),
+          }),
         }),
       };
     },
@@ -60,83 +56,71 @@ vi.mock("@/lib/tenant", () => ({
   withPlatformContext: vi.fn(async (cb) => cb(mockTx)),
 }));
 
-import "../auth/index";
+import { auth } from "../auth/index";
 
-describe("NextAuth jwt() and session() Super Admin Synchronous Revocation (R0)", () => {
+async function mintCookie(payload: Record<string, unknown>): Promise<string> {
+  const secret =
+    process.env.AUTH_SECRET ||
+    process.env.NEXTAUTH_SECRET ||
+    "default-schoolmitra-auth-secret-key-32chars-min-len";
+  return await new SignJWT(payload)
+    .setProtectedHeader({ alg: "HS256" })
+    .setExpirationTime("1h")
+    .sign(new TextEncoder().encode(secret));
+}
+
+describe("Fastify Cookie Strangler Auth() Super Admin & User Synchronous Revocation (R0)", () => {
   const superAdminId = "a1111111-1111-4111-8111-111111111111";
 
   beforeEach(() => {
     vi.clearAllMocks();
+    cookieRef.token = undefined;
     dbRows = {
       superAdmin: [],
       user: [],
+      userRoles: [{ id: "ur-1" }],
     };
   });
 
-  it("allows active super_admin_users in both jwt() and session() without falling back to users", async () => {
+  it("allows active super_admin_users under Fastify schoolmitra_session cookie", async () => {
     dbRows.superAdmin = [{ isActive: true }];
-    const token = await capturedConfig.current.callbacks.jwt({
-      token: {
-        id: superAdminId,
-        role: "SUPER_ADMIN",
-        email: "superadmin@schoolmitra.com",
-        schoolId: null,
-      },
+    cookieRef.token = await mintCookie({
+      id: superAdminId,
+      role: "SUPER_ADMIN",
+      email: "superadmin@schoolmitra.com",
+      schoolId: null,
     });
 
-    expect(token.id).toBe(superAdminId);
-    expect(token.isDeactivated).toBeUndefined();
-
-    const session = await capturedConfig.current.callbacks.session({
-      session: { user: { id: superAdminId, role: "SUPER_ADMIN", email: "superadmin@schoolmitra.com" } },
-      token,
-    });
+    const session = await auth();
     expect(session?.user?.id).toBe(superAdminId);
+    expect(session?.user?.role).toBe("SUPER_ADMIN");
   });
 
-  it("revokes deactivated super_admin_users immediately in jwt() and session()", async () => {
+  it("revokes deactivated super_admin_users immediately", async () => {
     dbRows.superAdmin = [{ isActive: false }];
     dbRows.user = [{ isActive: true }];
-
-    const token = await capturedConfig.current.callbacks.jwt({
-      token: {
-        id: superAdminId,
-        role: "SUPER_ADMIN",
-        email: "superadmin@schoolmitra.com",
-        schoolId: null,
-      },
+    cookieRef.token = await mintCookie({
+      id: superAdminId,
+      role: "SUPER_ADMIN",
+      email: "superadmin@schoolmitra.com",
+      schoolId: null,
     });
 
-    expect(token.isDeactivated).toBe(true);
-    expect(token.id).toBeUndefined();
-    expect(token.role).toBeUndefined();
-
-    const sessionFromDeactivatedToken = await capturedConfig.current.callbacks.session({
-      session: { user: { id: superAdminId, role: "SUPER_ADMIN" } },
-      token,
-    });
-    expect(sessionFromDeactivatedToken).toBeNull();
-
-    const directSession = await capturedConfig.current.callbacks.session({
-      session: { user: { id: superAdminId, role: "SUPER_ADMIN" } },
-      token: { id: superAdminId, role: "SUPER_ADMIN", schoolId: null },
-    });
-    expect(directSession).toBeNull();
+    const session = await auth();
+    expect(session).toBeNull();
   });
 
-  it("revokes missing super_admin_users records immediately", async () => {
-    dbRows.superAdmin = [];
-    dbRows.user = [{ isActive: true }];
-
-    const token = await capturedConfig.current.callbacks.jwt({
-      token: {
-        id: superAdminId,
-        role: "SUPER_ADMIN",
-        email: "missing@schoolmitra.com",
-        schoolId: null,
-      },
+  it("revokes tenant users whose sessionVersion is lower than DB sessionVersion", async () => {
+    dbRows.user = [{ isActive: true, sessionVersion: 3, mustChangePassword: false }];
+    cookieRef.token = await mintCookie({
+      id: "u-1",
+      role: "TEACHER",
+      email: "teacher@school.edu",
+      schoolId: "s-1",
+      sessionVersion: 2,
     });
 
-    expect(token.isDeactivated).toBe(true);
+    const session = await auth();
+    expect(session).toBeNull();
   });
 });

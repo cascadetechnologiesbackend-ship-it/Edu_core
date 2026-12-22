@@ -1,21 +1,22 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
-import type { Session } from "next-auth";
+import { getCachedSession } from "@/lib/serverAuth";
 import crypto from "crypto";
+
+export type ApiSession = NonNullable<Awaited<ReturnType<typeof getCachedSession>>>;
 
 export function withAuth(
   handler: (
     req: Request,
-    session: Session,
+    session: ApiSession,
   ) => Promise<NextResponse> | NextResponse,
 ) {
   return async (req: Request) => {
     try {
-      const session = await auth();
+      const session = await getCachedSession();
       if (!session?.user?.id) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
-      return await handler(req, session as Session);
+      return await handler(req, session);
     } catch (error: unknown) {
       const errorId = crypto.randomUUID();
       console.error(`[API_AUTH_ERROR] [ID:${errorId}]`, error);
