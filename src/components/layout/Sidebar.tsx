@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useSession } from "next-auth/react";
+import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import { secureSignOut } from "@/lib/authClient";
 import { getRoleConfig, type UserRole, type NavItem } from "../../lib/roleConfig";
 import {
@@ -101,7 +101,7 @@ export function Sidebar({
   let isSessionLoading = false;
 
   // React cache() and server-side currentUser resolution bypass client fetch waterfall
-  const sessionContext = useSession();
+  const sessionContext = useAuthSession();
   if (!currentUser) {
     sessionRole = sessionContext?.data?.user?.role;
     sessionUser = sessionContext?.data?.user || null;

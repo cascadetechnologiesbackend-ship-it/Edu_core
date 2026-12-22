@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import { secureSignOut } from "@/lib/authClient";
 import { useState, useEffect, useRef } from "react";
 import { useTheme } from "next-themes";
@@ -68,7 +68,7 @@ export function Header({
 }: HeaderProps) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
-  const sessionContext = useSession();
+  const sessionContext = useAuthSession();
   const user = currentUser || sessionContext?.data?.user;
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);

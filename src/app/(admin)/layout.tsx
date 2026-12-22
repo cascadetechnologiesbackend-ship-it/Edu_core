@@ -2,12 +2,11 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/layout/AdminShell";
-import { getCachedSession, validateImpersonationTokenForUser } from "@/lib/serverAuth";
-import { getCachedSchool } from "@/lib/schoolCache";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
 import { ImpersonationBanner } from "@/components/platform/ImpersonationBanner";
-import { SessionProvider } from "next-auth/react";
+import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
+import type { UserRole } from "@/lib/roleConfig";
 import { FpsOverlay } from "@/components/dev/FpsOverlay";
 import { DeferredAdminPalettes } from "@/components/ui/DeferredAdminPalettes";
 
@@ -24,35 +23,19 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // React cache() memoized session guarantees single fetch across RSC layout and child pages
-  const session = await getCachedSession();
+  const authState = await getBackendServerAuth();
 
-  if (!session?.user) {
+  if (!authState?.user) {
     redirect("/login?error=SessionExpired");
   }
+
+  const session = { user: authState.user };
 
   if (session.user.isActive === false) {
     redirect("/login?error=AccountDeactivated");
   }
 
-  // Check impersonation state (strictly verified signature, expiry, superAdminId match, and active school)
-  const cookieStore = cookies();
-  const impCookie = cookieStore.get("sm_impersonation");
-  const impCheck = impCookie?.value
-    ? await validateImpersonationTokenForUser(impCookie.value, {
-        id: session.user.id,
-        role: session.user.role,
-      })
-    : { status: "none" as const };
-
-  if (impCheck.status === "invalid") {
-    if (session.user.role === "SUPER_ADMIN") {
-      redirect("/super-admin/dashboard");
-    }
-    redirect("/login?error=SessionExpired");
-  }
-
-  const verifiedImpersonation = impCheck.status === "active" ? impCheck.state : null;
+  const verifiedImpersonation = authState.impersonation ?? null;
 
   const impersonationData = verifiedImpersonation
     ? {
@@ -100,20 +83,12 @@ export default async function AdminLayout({
   }
 
   // Super admins belong in the platform management group, UNLESS currently impersonating a school!
-  if (session.user.role === "SUPER_ADMIN" && !impersonationData?.schoolId) {
+  const effectiveRole = impersonationData ? "SCHOOL_ADMIN" : session.user.role;
+  if (effectiveRole === "SUPER_ADMIN" && !impersonationData?.schoolId) {
     redirect("/super-admin/dashboard");
   }
 
-  // Effective role for sidebar and navigation
-  const effectiveRole = impersonationData ? "SCHOOL_ADMIN" : session.user.role;
-
-  let schoolName = impersonationData?.schoolName;
-  if (!schoolName && session.user.schoolId) {
-    try {
-      const sch = await getCachedSchool(session.user.schoolId);
-      schoolName = sch?.name;
-    } catch {}
-  }
+  const schoolName = impersonationData?.schoolName || authState.school?.name;
 
   const currentUser = {
     id: session.user.id,
@@ -123,12 +98,8 @@ export default async function AdminLayout({
     image: session.user.image ?? null,
   };
 
-  const authBasePath = process.env.NEXT_PUBLIC_BASE_PATH
-    ? `${process.env.NEXT_PUBLIC_BASE_PATH}/api/auth`
-    : "/api/auth";
-
   return (
-    <SessionProvider session={session} basePath={authBasePath}>
+    <AuthSessionProvider session={session}>
       <div className="flex flex-col flex-1 min-h-0 overflow-hidden bg-background">
         {/* Impersonation Banner at top of School Admin Portal */}
         {impersonationData && (
@@ -150,9 +121,9 @@ export default async function AdminLayout({
           {children}
         </AdminShell>
 
-        <DeferredAdminPalettes userRole={effectiveRole} includeGlobalPalette={true} />
+        <DeferredAdminPalettes userRole={effectiveRole as UserRole} includeGlobalPalette={true} />
         <FpsOverlay />
       </div>
-    </SessionProvider>
+    </AuthSessionProvider>
   );
 }

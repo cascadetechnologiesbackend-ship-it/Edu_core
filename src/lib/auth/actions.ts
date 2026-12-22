@@ -1,17 +1,36 @@
 "use server";
-// PUBLIC: NextAuth sign-out — safe without pre-existing session and does not access tenant data
+// PUBLIC: Fastify cookie clear & redirect on logout
 
-import { signOut } from "@/lib/auth";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { authApi } from "@/lib/apiClient";
 
 export async function logoutAction() {
   try {
-    cookies().set("sm_impersonation", "", {
+    await authApi.logout().catch(() => {});
+  } catch {}
+
+  try {
+    const cookieStore = cookies();
+    cookieStore.set("sm_impersonation", "", {
       path: "/",
       maxAge: 0,
       httpOnly: true,
       sameSite: "lax",
     });
+    cookieStore.set("schoolmitra_session", "", {
+      path: "/",
+      maxAge: 0,
+      httpOnly: true,
+      sameSite: "lax",
+    });
+    cookieStore.set("schoolmitra_refresh", "", {
+      path: "/api/auth/refresh",
+      maxAge: 0,
+      httpOnly: true,
+      sameSite: "strict",
+    });
   } catch {}
-  await signOut({ redirectTo: "/login" });
+
+  redirect("/login");
 }

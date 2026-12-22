@@ -23,23 +23,24 @@ export default async function BellSchedulePage({
     redirect("/login");
   }
 
+  const schoolId = session.user.schoolId;
   const resolvedParams = searchParams ? await Promise.resolve(searchParams) : {};
   const role = session.user.role;
   const isAdmin = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(role);
 
   const [schoolRow, activeYear] = await Promise.all([
     db.query.schools.findFirst({
-      where: eq(schools.id, session.user.schoolId),
+      where: eq(schools.id, schoolId),
       columns: { board: true },
     }),
-    getActiveAcademicYear(session.user.schoolId).catch(() => null),
+    getActiveAcademicYear(schoolId).catch(() => null),
   ]);
 
   const classList = activeYear
-    ? await withTenant(session.user.schoolId, async (tx) =>
+    ? await withTenant(schoolId, async (tx) =>
         tx.query.classes.findMany({
           where: and(
-            eq(classes.schoolId, session.user.schoolId),
+            eq(classes.schoolId, schoolId),
             eq(classes.academicYearId, activeYear.id),
             eq(classes.isActive, true),
             isNull(classes.deletedAt),

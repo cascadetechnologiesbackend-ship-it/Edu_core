@@ -520,24 +520,26 @@ export async function updateSelfProfileAction(
 
     const reqCtx = getClientRequestContext();
     // 5. Audit Log (No Plaintext PII logged)
-    await tx.insert(auditLogs).values({
-      userId,
-      userEmail: "[audit-redacted]",
-      userRole: session.user.role,
-      schoolId: session.user.schoolId || null,
-      action: "WRITE",
-      tableName: "persons",
-      recordId: person?.id || userId,
-      purposeId: "self_service_profile_update",
-      ipAddress: reqCtx.ipAddress,
-      userAgent: reqCtx.userAgent,
-      metadata: {
-        updatedKeys: Object.keys(validated).filter(
-          (k) => k !== "hasGivenDpdpConsent" && validated[k as keyof typeof validated] !== undefined
-        ),
-        dpdpConsentGranted: validated.hasGivenDpdpConsent ?? false,
-      },
-    });
+    if (session.user.schoolId) {
+      await tx.insert(auditLogs).values({
+        userId,
+        userEmail: "[audit-redacted]",
+        userRole: session.user.role,
+        schoolId: session.user.schoolId,
+        action: "WRITE",
+        tableName: "persons",
+        recordId: person?.id || userId,
+        purposeId: "self_service_profile_update",
+        ipAddress: reqCtx.ipAddress,
+        userAgent: reqCtx.userAgent,
+        metadata: {
+          updatedKeys: Object.keys(validated).filter(
+            (k) => k !== "hasGivenDpdpConsent" && validated[k as keyof typeof validated] !== undefined
+          ),
+          dpdpConsentGranted: validated.hasGivenDpdpConsent ?? false,
+        },
+      });
+    }
   });
 
   return { success: true };

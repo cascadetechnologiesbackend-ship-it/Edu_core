@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { SESSION_COOKIE_NAME, verifySessionJwt } from "@/lib/authSessionEdge";
 import { db } from "@/db";
 import { schools, users, userRoles, roles, superAdminUsers } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
@@ -34,8 +34,18 @@ export interface VerifiedImpersonationState {
 
 export { invalidateSchoolCache };
 
+async function readSessionCookie(): Promise<string | undefined> {
+  try {
+    const { cookies } = await import("next/headers");
+    return cookies().get(SESSION_COOKIE_NAME)?.value;
+  } catch {
+    return undefined;
+  }
+}
+
 export const getCachedSession = safeCache(async () => {
-  const session = await auth();
+  const rawToken = await readSessionCookie();
+  const session = await verifySessionJwt(rawToken);
   if (!session?.user?.id) {
     return null;
   }
@@ -51,7 +61,7 @@ export const getCachedSession = safeCache(async () => {
   };
 
   try {
-    const { userActive, hasRole } = await runInContext(async (tx) => {
+    const { userActive, hasRole, mustChangePassword } = await runInContext(async (tx) => {
       const client = tx || db;
 
       if (isSuperAdmin) {
@@ -62,17 +72,30 @@ export const getCachedSession = safeCache(async () => {
           .limit(1);
 
         const active = Boolean(superAdmin && superAdmin.isActive);
-        return { userActive: active, hasRole: active };
+        return { userActive: active, hasRole: active, mustChangePassword: false };
       }
 
       const [u] = await client
-        .select({ isActive: users.isActive })
+        .select({
+          isActive: users.isActive,
+          sessionVersion: users.sessionVersion,
+          mustChangePassword: users.mustChangePassword,
+        })
         .from(users)
         .where(eq(users.id, session.user.id))
         .limit(1);
 
       if (!u || !u.isActive) {
-        return { userActive: false, hasRole: false };
+        return { userActive: false, hasRole: false, mustChangePassword: false };
+      }
+
+      const tokenVer =
+        typeof session.user.sessionVersion === "number"
+          ? session.user.sessionVersion
+          : 1;
+      const dbVer = typeof u.sessionVersion === "number" ? u.sessionVersion : 1;
+      if (tokenVer < dbVer) {
+        return { userActive: false, hasRole: false, mustChangePassword: false };
       }
 
       const roleRows = await client
@@ -87,18 +110,28 @@ export const getCachedSession = safeCache(async () => {
         )
         .limit(1);
 
-      return { userActive: true, hasRole: roleRows.length > 0 };
+      return {
+        userActive: true,
+        hasRole: roleRows.length > 0,
+        mustChangePassword: Boolean(u.mustChangePassword),
+      };
     });
 
     if (!userActive || !hasRole) {
       return null;
     }
+
+    return {
+      ...session,
+      user: {
+        ...session.user,
+        mustChangePassword,
+      },
+    };
   } catch (err) {
     console.error("getCachedSession: user active/role status check failed - failing closed", err);
     return null;
   }
-
-  return session;
 });
 
 export async function validateImpersonationTokenForUser(

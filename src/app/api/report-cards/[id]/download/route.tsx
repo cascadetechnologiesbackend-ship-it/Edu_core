@@ -57,7 +57,7 @@ export async function GET(
       // Strict cross-tenant boundary
       if (!isSuperAdmin && snapshot.schoolId !== userSchoolId) {
         await logExamIsolationViolation({
-          schoolId: userSchoolId,
+          schoolId: userSchoolId!,
           userId: session.user.id,
           userEmail: session.user.email,
           userRole,
@@ -246,7 +246,7 @@ export async function GET(
     // Strict cross-tenant boundary: staff must belong to the report card's school
     if (!isSuperAdmin && reportCard.schoolId !== userSchoolId) {
       await logExamIsolationViolation({
-        schoolId: userSchoolId,
+        schoolId: userSchoolId!,
         userId: session.user.id,
         userEmail: session.user.email,
         userRole,

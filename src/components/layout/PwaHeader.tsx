@@ -1,6 +1,6 @@
 "use client";
 
-import { useSession } from "next-auth/react";
+import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import Link from "next/link";
 import { secureSignOut } from "@/lib/authClient";
 import { LogOut, Sun, Moon, Sparkles, Search } from "lucide-react";
@@ -36,7 +36,7 @@ export default function PwaHeader({
 }: PwaHeaderProps) {
   let sessionData = userSession;
   try {
-    const sessionContext = useSession();
+    const sessionContext = useAuthSession();
     sessionData = sessionContext?.data || userSession;
   } catch (err) {
     // Graceful fallback if SessionProvider is missing or unmounted

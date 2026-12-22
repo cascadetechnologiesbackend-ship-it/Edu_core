@@ -87,11 +87,7 @@ export function generateStewardSecretPassword(): string {
   const specials = "!@#$%";
   const all = uppers + lowers + digits + specials;
   const pick = (pool: string, byteVal: number) => pool[byteVal % pool.length]!;
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const nodeCrypto = typeof window === "undefined" ? require("crypto") : null;
-  const bytes: Uint8Array = nodeCrypto
-    ? nodeCrypto.randomBytes(12)
-    : globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const chars = [
     pick(uppers, bytes[0]!),
     pick(lowers, bytes[1]!),
