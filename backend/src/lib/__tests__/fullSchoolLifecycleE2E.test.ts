@@ -3,9 +3,6 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
-
-vi.mock("next-auth", () => ({ default: vi.fn() }));
-vi.mock("@/lib/auth", () => ({ auth: vi.fn().mockResolvedValue(null) }));
 import {
   academicYears,
   accountLedgerTransactions,

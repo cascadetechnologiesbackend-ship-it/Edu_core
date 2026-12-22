@@ -1,17 +1,76 @@
+import crypto from "node:crypto";
 import { initTRPC, TRPCError } from "@trpc/server";
-import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import superjson from "superjson";
 import { ZodError } from "zod";
-import type { Session } from "next-auth";
 import type { Role } from "@schoolmitra/validators";
+import type { AuthSession } from "@/lib/auth/sessionToken";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rateLimiter";
+import { trpcLogger } from "@/lib/logger";
+import { withTenant, withPlatformContext } from "@schoolmitra/database/tenant";
+import {
+  runWithRequestAuthContext,
+  validateImpersonationTokenForUser,
+} from "../lib/serverAuth";
 
-// ─── Context ─────────────────────────────────────────────────────────────────
+// ─── Request & Context Helpers (Framework-Agnostic) ──────────────────────────
+
+export interface TRPCRequestLike {
+  headers: Headers | Record<string, string | string[] | undefined>;
+  cookies?:
+    | Record<string, string | undefined>
+    | { get?(name: string): { value: string } | undefined };
+}
+
+function getHeaderValue(
+  headers: TRPCRequestLike["headers"] | undefined,
+  name: string,
+): string | undefined {
+  if (!headers) return undefined;
+  if (typeof (headers as Headers).get === "function") {
+    return (headers as Headers).get(name) ?? undefined;
+  }
+  const rec = headers as Record<string, string | string[] | undefined>;
+  const raw = rec[name] ?? rec[name.toLowerCase()];
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
+function getCookieValue(
+  req: TRPCRequestLike | undefined,
+  name: string,
+): string | undefined {
+  if (!req) return undefined;
+  const cookiesObj = req.cookies as any;
+  if (cookiesObj) {
+    if (typeof cookiesObj.get === "function") {
+      const val = cookiesObj.get(name)?.value;
+      if (val) return val;
+    } else if (typeof cookiesObj[name] === "string") {
+      return cookiesObj[name];
+    }
+  }
+  const rawCookieHeader = getHeaderValue(req.headers, "cookie");
+  if (!rawCookieHeader) return undefined;
+  for (const part of rawCookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      const v = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(v);
+      } catch {
+        return v;
+      }
+    }
+  }
+  return undefined;
+}
 
 export interface TRPCContext {
   db: typeof db;
-  session: Session | null;
-  req: NextRequest;
+  session: AuthSession | null;
+  req: TRPCRequestLike;
   ip: string;
   userAgent: string;
 }
@@ -20,14 +79,13 @@ export async function createTRPCContext({
   req,
   session,
 }: {
-  req: NextRequest;
-  session: Session | null;
+  req: TRPCRequestLike;
+  session: AuthSession | null;
 }): Promise<TRPCContext> {
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    req.headers.get("x-real-ip") ??
-    "unknown";
-  const userAgent = req.headers.get("user-agent") ?? "unknown";
+  const forwarded = getHeaderValue(req.headers, "x-forwarded-for");
+  const realIp = getHeaderValue(req.headers, "x-real-ip");
+  const ip = forwarded?.split(",")[0]?.trim() ?? realIp ?? "unknown";
+  const userAgent = getHeaderValue(req.headers, "user-agent") ?? "unknown";
 
   return {
     db,
@@ -59,16 +117,14 @@ const t = initTRPC.context<TRPCContext>().create({
 export const createTRPCRouter = t.router;
 export const createCallerFactory = t.createCallerFactory;
 
-import { checkRateLimit, RATE_LIMITS } from "@/lib/rateLimiter";
-import { trpcLogger } from "@/lib/logger";
-
 /**
  * Logging middleware — PII-safe structured logging.
  * NEVER logs PII field values.
  */
 const timingMiddleware = t.middleware(async ({ ctx, next, path }) => {
   const start = Date.now();
-  const requestId = ctx.req?.headers?.get("x-request-id") || crypto.randomUUID();
+  const requestId =
+    getHeaderValue(ctx.req?.headers, "x-request-id") || crypto.randomUUID();
   try {
     const result = await next();
     const durationMs = Date.now() - start;
@@ -101,7 +157,7 @@ const timingMiddleware = t.middleware(async ({ ctx, next, path }) => {
 /**
  * Rate Limiting Middleware
  */
-const rateLimitMiddleware = t.middleware(async ({ ctx, next, path }) => {
+const rateLimitMiddleware = t.middleware(async ({ ctx, next }) => {
   if (process.env.NODE_ENV !== "development") {
     const isAuth = !!ctx.session?.user?.id;
     const limits = isAuth
@@ -123,9 +179,6 @@ const rateLimitMiddleware = t.middleware(async ({ ctx, next, path }) => {
   return next({ ctx });
 });
 
-import { withTenant, withPlatformContext } from "@/lib/tenant";
-import { sql } from "drizzle-orm";
-
 /**
  * Auth middleware — ensures user is authenticated and sets PostgreSQL session RLS context (S5-T2, S6-T2).
  * - For tenant users (schoolId set): runs within withTenant(schoolId) setting app.current_school_id
@@ -140,23 +193,12 @@ const isAuthed = t.middleware(async ({ ctx, next }) => {
     });
   }
 
-  const session = ctx.session as Session & {
-    user: NonNullable<Session["user"]>;
-  };
+  const session = ctx.session;
   const schoolId = session.user.schoolId;
   const role = session.user.role;
-
-  let rawImpCookie: string | undefined;
-  try {
-    rawImpCookie = ctx.req?.cookies?.get?.("sm_impersonation")?.value;
-    if (!rawImpCookie) {
-      const { cookies } = await import("next/headers");
-      rawImpCookie = cookies().get("sm_impersonation")?.value;
-    }
-  } catch {}
+  const rawImpCookie = getCookieValue(ctx.req, "sm_impersonation");
 
   if (rawImpCookie) {
-    const { validateImpersonationTokenForUser } = await import("@/lib/serverAuth");
     const impCheck = await validateImpersonationTokenForUser(rawImpCookie, {
       id: session.user.id ?? "",
       role: String(role || ""),
@@ -168,7 +210,7 @@ const isAuthed = t.middleware(async ({ ctx, next }) => {
       });
     }
     if (impCheck.status === "active") {
-      const impersonatedSession = {
+      const impersonatedSession: AuthSession = {
         ...session,
         user: {
           ...session.user,
@@ -178,49 +220,62 @@ const isAuthed = t.middleware(async ({ ctx, next }) => {
           impersonatedBySuperAdminId: session.user.id,
         },
       };
-      return await withTenant(impCheck.state.schoolId, async (tx) => {
-        return next({
-          ctx: {
-            ...ctx,
-            session: impersonatedSession,
-            db: tx as any,
-          },
-        });
-      });
+      return await runWithRequestAuthContext(
+        { session, rawImpersonationToken: rawImpCookie },
+        () =>
+          withTenant(impCheck.state.schoolId, async (tx) => {
+            return next({
+              ctx: {
+                ...ctx,
+                session: impersonatedSession,
+                db: tx as any,
+              },
+            });
+          }),
+      );
     }
   }
 
   if (schoolId) {
-    return await withTenant(schoolId, async (tx) => {
-      return next({
-        ctx: {
-          ...ctx,
-          session,
-          db: tx as any,
-        },
-      });
-    });
+    return await runWithRequestAuthContext(
+      { session, rawImpersonationToken: rawImpCookie ?? null },
+      () =>
+        withTenant(schoolId, async (tx) => {
+          return next({
+            ctx: {
+              ...ctx,
+              session,
+              db: tx as any,
+            },
+          });
+        }),
+    );
   }
 
   if (role === "SUPER_ADMIN") {
-    // Non-impersonated SUPER_ADMIN: platform read-only cross-tenant access via PLATFORM_ADMIN
-    return await withPlatformContext(async (tx) => {
-      return next({
-        ctx: {
-          ...ctx,
-          session,
-          db: tx as any,
-        },
-      });
-    });
+    return await runWithRequestAuthContext(
+      { session, rawImpersonationToken: null },
+      () =>
+        withPlatformContext(async (tx) => {
+          return next({
+            ctx: {
+              ...ctx,
+              session,
+              db: tx as any,
+            },
+          });
+        }),
+    );
   }
 
-  return next({
-    ctx: {
-      ...ctx,
-      session,
-    },
-  });
+  return await runWithRequestAuthContext({ session, rawImpersonationToken: null }, () =>
+    next({
+      ctx: {
+        ...ctx,
+        session,
+      },
+    }),
+  );
 });
 
 /**
@@ -235,19 +290,11 @@ export function withRole(allowedRoles: readonly Role[]) {
 
     const userRole = ctx.session.user.role as Role | undefined;
     let effectiveRole = userRole;
-    let isImpersonating = Boolean((ctx.session.user as any).isImpersonating);
+    let isImpersonating = Boolean(ctx.session.user.isImpersonating);
 
-    // Check if SUPER_ADMIN has an impersonation cookie when middleware is composed standalone
     if (userRole === "SUPER_ADMIN") {
-      let impCookie = ctx.req?.cookies?.get?.("sm_impersonation")?.value;
-      if (!impCookie) {
-        try {
-          const { cookies } = await import("next/headers");
-          impCookie = cookies().get("sm_impersonation")?.value;
-        } catch {}
-      }
+      const impCookie = getCookieValue(ctx.req, "sm_impersonation");
       if (impCookie) {
-        const { validateImpersonationTokenForUser } = await import("@/lib/serverAuth");
         const impCheck = await validateImpersonationTokenForUser(impCookie, {
           id: ctx.session.user.id ?? "",
           role: userRole,

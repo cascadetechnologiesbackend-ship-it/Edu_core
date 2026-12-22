@@ -324,6 +324,11 @@ vi.mock("@/db", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/tenant", async () => {
+  const mod = (await import("@/db")) as any;
+  return { withTenant: mod.withTenant };
+});
+
 import { sendParentTeacherMessage } from "../app/(parent)/parent/messages/actions";
 import {
   validateMessageRecipient,

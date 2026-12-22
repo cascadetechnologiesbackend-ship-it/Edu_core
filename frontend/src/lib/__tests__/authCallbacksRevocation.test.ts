@@ -23,7 +23,7 @@ vi.mock("next/headers", () => ({
   headers: () => new Headers(),
 }));
 
-vi.mock("@/lib/demoGuardrails", () => ({
+vi.mock("@schoolmitra/backend/lib/demoGuardrails", () => ({
   isDemoEmail: vi.fn(() => false),
 }));
 
@@ -96,7 +96,7 @@ describe("NextAuth jwt() and session() Super Admin Synchronous Revocation (R0)",
 
   it("revokes deactivated super_admin_users immediately in jwt() and session()", async () => {
     dbRows.superAdmin = [{ isActive: false }];
-    dbRows.user = [{ isActive: true }]; // Must never mask deactivated superAdminUsers
+    dbRows.user = [{ isActive: true }];
 
     const token = await capturedConfig.current.callbacks.jwt({
       token: {
@@ -117,7 +117,6 @@ describe("NextAuth jwt() and session() Super Admin Synchronous Revocation (R0)",
     });
     expect(sessionFromDeactivatedToken).toBeNull();
 
-    // Direct session() invocation with a fresh unverified token also fails closed
     const directSession = await capturedConfig.current.callbacks.session({
       session: { user: { id: superAdminId, role: "SUPER_ADMIN" } },
       token: { id: superAdminId, role: "SUPER_ADMIN", schoolId: null },

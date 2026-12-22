@@ -6,10 +6,8 @@ import { db } from "@/db";
 import { users, userRoles, roles, superAdminUsers } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { withAuthContext, withPlatformContext, withTenant } from "@/lib/tenant";
-import { isDemoEmail } from "@/lib/demoGuardrails";
+import { isDemoEmail } from "@schoolmitra/backend/lib/demoGuardrails";
 
-// Per-invocation marker (GC'd immediately when auth() completes) preventing duplicate users.isActive
-// DB roundtrips between jwt() -> session() within a single auth() call while keeping zero cross-request caching.
 const liveVerifiedTokenRefs = new WeakSet<object>();
 
 export const { auth, signIn, signOut, handlers } = NextAuth({
@@ -180,7 +178,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
 
         let verifiedDemoPayload: { userId: string; schoolId: string; email: string } | null = null;
         if (demoToken) {
-          const { verifyDemoLaunchToken } = await import("./demoToken");
+          const { verifyDemoLaunchToken } = await import("@schoolmitra/backend/lib/auth/demoToken");
           const payload = verifyDemoLaunchToken(demoToken);
           if (!payload || payload.email !== email) {
             return null;
@@ -189,16 +187,14 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
         }
         const isDemoLaunch = Boolean(verifiedDemoPayload);
 
-        // Check rate limiting on login endpoint
-        const { checkRateLimit, RATE_LIMITS } = await import("@/lib/rateLimiter");
+        const { checkRateLimit, RATE_LIMITS } = await import("@schoolmitra/backend/lib/rateLimiter");
         const isRateAllowed = await checkRateLimit(`login:${email}`, RATE_LIMITS.LOGIN.max, RATE_LIMITS.LOGIN.windowMs);
         if (!isRateAllowed) {
           throw new Error("RATE_LIMIT_EXCEEDED");
         }
 
-        // Check for lockout before hitting DB
         const { isAccountLocked, recordFailedAttempt, clearLockout } =
-          await import("@/lib/accountLockout");
+          await import("@schoolmitra/backend/lib/accountLockout");
 
         if (await isAccountLocked(email)) {
           throw new Error(
@@ -217,7 +213,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
               ua = headerStore.get("user-agent") || "Unknown";
             } catch { }
 
-            const { persistSecurityAuditEvent } = await import("@/lib/auditLogger");
+            const { persistSecurityAuditEvent } = await import("@schoolmitra/backend/lib/auditLogger");
             await persistSecurityAuditEvent({
               event: "FAILED_LOGIN",
               action: "FAILED_LOGIN",
@@ -240,7 +236,6 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           }
         };
 
-        // 1. Check super_admin_users first (never permitted via demoLaunch)
         if (!isDemoLaunch) {
           const { superAdminUsers } = await import("@/db/schema/core");
           const [superAdmin] = await db
@@ -266,19 +261,15 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           if (superAdmin && superAdmin.isActive) {
             const isValid = await bcrypt.compare(password, superAdmin.passwordHash);
             if (isValid) {
-              // Check TOTP enforcement for SUPER_ADMIN
               if (superAdmin.totpEnabled) {
                 if (!totpCode) {
-                  // Return partial credential signal or require TOTP
                   throw new Error("TOTP_REQUIRED");
                 }
 
-                // Verify TOTP token using otplib with 1-step window skew tolerance (Flaw Audit P1 #11)
                 const { authenticator } = await import("otplib");
-                const { decryptData } = await import("@/lib/encryption");
+                const { decryptData } = await import("@schoolmitra/backend/lib/encryption");
 
                 let secret = superAdmin.totpSecret;
-                // Attempt decryption if secret was encrypted
                 if (secret && secret.includes(":")) {
                   const decrypted = decryptData(secret);
                   if (decrypted) secret = decrypted;
@@ -294,7 +285,6 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
               }
 
               await clearLockout(email);
-              // Mint refresh session cookie and clear any stale impersonation cookie
               try {
                 const { cookies, headers } = await import("next/headers");
                 const cookieStore = cookies();
@@ -307,7 +297,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
                 const headerStore = headers();
                 const ip = headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "127.0.0.1";
                 const ua = headerStore.get("user-agent") ?? "unknown";
-                const { createRefreshSession } = await import("./refreshToken");
+                const { createRefreshSession } = await import("@schoolmitra/backend/lib/auth/refreshToken");
                 const rawToken = await createRefreshSession(superAdmin.id, ip, ua);
                 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
                 cookieStore.set("schoolmitra_refresh", rawToken, {
@@ -323,7 +313,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
                 id: superAdmin.id,
                 email: superAdmin.email,
                 name: superAdmin.fullName,
-                schoolId: null, // Super admins have no school ID
+                schoolId: null,
                 role: "SUPER_ADMIN",
               };
             } else {
@@ -334,10 +324,6 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           }
         }
 
-        // 2. Fetch regular user (Project only necessary columns - Flaw Audit P1 #10)
-        // S4-T0: Use withAuthContext() to set app.current_role = 'SYSTEM_AUTH' in the
-        // transaction. Migration 0030 added Arm 3 to the users RLS policy permitting
-        // reads under this sentinel role, preventing login lockout from FORCE RLS.
         const [user] = await withAuthContext(async (tx) => {
           return await tx
             .select({
@@ -362,7 +348,6 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           return null;
         }
 
-        // Verify password OR verify signed DB-backed demo launch token
         let isValid = false;
         if (isDemoLaunch && verifiedDemoPayload) {
           if (user.id === verifiedDemoPayload.userId && user.schoolId === verifiedDemoPayload.schoolId && user.schoolId) {
@@ -384,13 +369,12 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           return null;
         }
 
-        // Check TOTP enforcement for tenant users (e.g., SCHOOL_ADMIN, PRINCIPAL, HR_MANAGER)
         if (user.totpEnabled) {
           if (!totpCode) {
             throw new Error("TOTP_REQUIRED");
           }
           const { authenticator } = await import("otplib");
-          const { decryptData } = await import("@/lib/encryption");
+          const { decryptData } = await import("@schoolmitra/backend/lib/encryption");
 
           let secret = user.totpSecret;
           if (secret && secret.includes(":")) {
@@ -407,10 +391,8 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           }
         }
 
-        // Clear lockout on success
         await clearLockout(email);
 
-        // Fetch user roles and sort by privilege hierarchy
         const queryUserRoles = async (tx: any) => {
           return await tx
             .select({ roleName: roles.name })
@@ -442,7 +424,6 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           .map((r: { roleName: string }) => r.roleName)
           .sort((a: string, b: string) => (ROLE_HIERARCHY[b] ?? -1) - (ROLE_HIERARCHY[a] ?? -1));
 
-        // DECIDE-18: Resolve primary role by staff.designation.mappedRole first; fall back to highest privilege
         let resolvedRole = sortedRoles[0] ?? "STUDENT";
         if (user.schoolId) {
           try {
@@ -463,7 +444,6 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           } catch { }
         }
 
-        // Mint refresh session cookie and clear any stale impersonation cookie
         try {
           const { cookies, headers } = await import("next/headers");
           const cookieStore = cookies();
@@ -476,7 +456,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           const headerStore = headers();
           const ip = headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "127.0.0.1";
           const ua = headerStore.get("user-agent") ?? "unknown";
-          const { createRefreshSession } = await import("./refreshToken");
+          const { createRefreshSession } = await import("@schoolmitra/backend/lib/auth/refreshToken");
           const rawToken = await createRefreshSession(user.id, ip, ua);
           const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
           cookieStore.set("schoolmitra_refresh", rawToken, {
@@ -488,7 +468,6 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
           });
         } catch { }
 
-        // Return user object for NextAuth
         return {
           id: user.id,
           email: user.email,

@@ -33,19 +33,15 @@ function getSafeRedirect(path: string, nextUrl: URL, headers?: Headers) {
   return Response.redirect(new URL(fullPath, nextUrl));
 }
 
-const configuredBasePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-
 export const authConfig: NextAuthConfig = {
-  // trustHost: required for deployments behind a reverse proxy (Render, Vercel, Railway, AWS ALB)
-  // NextAuth v5 validates the HOST header against AUTH_URL or requires trustHost: true.
   trustHost: true,
   basePath: "/api/auth",
   secret: resolveAuthSecret(),
-  providers: [], // Providers like Credentials with DB access go in index.ts
+  providers: [],
   session: {
     strategy: "jwt",
-    maxAge: 8 * 60 * 60, // 8 hours - ERP admin sessions are long-lived
-    updateAge: 60 * 60,  // Only re-sign JWT token every 1 hour
+    maxAge: 8 * 60 * 60,
+    updateAge: 60 * 60,
   },
   pages: {
     signIn: "/login",
@@ -59,7 +55,6 @@ export const authConfig: NextAuthConfig = {
       try {
         if (url.startsWith("/")) {
           const fullPath = basePath && !url.startsWith(basePath) ? `${basePath}${url}` : url;
-          // Strip out error query params if redirect target points back to login with error
           if (fullPath.includes("/login") && fullPath.includes("error=")) {
             return new URL(defaultTarget, baseUrl).toString();
           }
@@ -67,7 +62,6 @@ export const authConfig: NextAuthConfig = {
         }
 
         const parsed = new URL(url);
-        // If redirect target has error parameter from previous session expiration, redirect to dashboard
         if (parsed.pathname.includes("/login") && parsed.searchParams.has("error")) {
           return new URL(defaultTarget, baseUrl).toString();
         }
@@ -95,7 +89,6 @@ export const authConfig: NextAuthConfig = {
           ? rawPath.slice(basePath.length) || "/"
           : rawPath;
 
-      // Strictly match static asset extensions to prevent dot-truncation middleware auth bypass
       const isStaticAsset =
         /\.(ico|png|jpg|jpeg|svg|webp|gif|css|js|woff2?|ttf|eot|map|txt|json|webmanifest)$/i.test(
           pathname,
@@ -109,10 +102,10 @@ export const authConfig: NextAuthConfig = {
         return true;
       }
 
-      // Webhook, health, telemetry, pincode and demo endpoints
       if (
         pathname.startsWith("/api/webhooks") ||
         pathname.startsWith("/api/health") ||
+        pathname.startsWith("/api/version") ||
         pathname.startsWith("/api/telemetry") ||
         pathname.startsWith("/api/pincode") ||
         pathname.startsWith("/api/demo")
@@ -120,7 +113,6 @@ export const authConfig: NextAuthConfig = {
         return true;
       }
 
-      // Public pages accessible without login (Landing page, Tenant Onboarding & Public TC Verification)
       const isPublicRoute =
         pathname === "/" ||
         pathname.startsWith("/onboard") ||
@@ -158,14 +150,10 @@ export const authConfig: NextAuthConfig = {
         return true;
       }
 
-      // Logged-in requests proceed to server layout and page guards where assertRouteAccess
-      // securely enforces role permissions and persists UNAUTHORIZED_ROUTE_ATTEMPT to audit_logs.
-
       return isLoggedIn;
     },
     async jwt({ token, user, trigger, session }) {
       if (user) {
-        // user is only available the first time JWT is created
         token.id = user.id;
         token.schoolId = user.schoolId;
         token.role = user.role;

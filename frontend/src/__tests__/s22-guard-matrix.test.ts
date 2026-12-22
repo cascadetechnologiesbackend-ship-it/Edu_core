@@ -337,6 +337,10 @@ vi.mock("@/db", async (importOriginal) => {
 });
 
 // Import actions to test
+vi.mock("@/lib/tenant", async () => {
+  const mod = (await import("@/db")) as any;
+  return { withTenant: mod.withTenant };
+});
 import {
   sendParentTeacherMessage,
   getAdminModerationConversationsAction,

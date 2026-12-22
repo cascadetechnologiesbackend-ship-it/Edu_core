@@ -36,7 +36,6 @@ import {
 import { encryptData } from "../encryption";
 import { withTenant } from "../tenant";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
-import { authConfig } from "../auth/auth.config";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 
@@ -534,27 +533,6 @@ describe("Phase D1-L4: Claim Distribution and Tracking Engine", { timeout: 35000
         expect(row).toHaveProperty("claimStatus");
         expect(row).toHaveProperty("expiryDate");
       }
-    });
-  });
-
-  describe("6. Public Verification Route Accessibility via Auth Middleware", () => {
-    it("permits unauthenticated access to /claim-account and /claim-student-account", () => {
-      const authorizedFn = authConfig.callbacks?.authorized;
-      expect(authorizedFn).toBeDefined();
-
-      const reqParent = {
-        nextUrl: new URL("http://localhost:3000/claim-account?token=abc123def456"),
-        headers: new Headers(),
-      };
-      const allowedParent = (authorizedFn as any)({ auth: null, request: reqParent });
-      expect(allowedParent).toBe(true);
-
-      const reqStudent = {
-        nextUrl: new URL("http://localhost:3000/claim-student-account?token=xyz789"),
-        headers: new Headers(),
-      };
-      const allowedStudent = (authorizedFn as any)({ auth: null, request: reqStudent });
-      expect(allowedStudent).toBe(true);
     });
   });
 });
