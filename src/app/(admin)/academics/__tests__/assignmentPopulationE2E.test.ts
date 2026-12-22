@@ -261,6 +261,11 @@ vi.mock("@/db", () => ({
   withTenant: vi.fn(async (_schoolId: string, cb: any) => cb(mockTx)),
 }));
 
+vi.mock("@/lib/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => cb(mockTx)),
+  withPlatformContext: vi.fn(async (cb: any) => cb(mockTx)),
+}));
+
 vi.mock("@/lib/encryption", () => ({
   decryptData: vi.fn((val: string) => val || ""),
   encryptData: vi.fn((val: string) => `enc_${val}`),

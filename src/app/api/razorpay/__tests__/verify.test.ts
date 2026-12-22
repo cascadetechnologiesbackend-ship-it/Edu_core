@@ -71,6 +71,11 @@ vi.mock("@/db", () => ({
   },
 }));
 
+vi.mock("@/lib/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => cb(mockTx)),
+  withPlatformContext: vi.fn(async (cb: any) => cb(mockTx)),
+}));
+
 vi.mock("@/workers/financeAutomation", () => ({
   archiveReceiptPdfToS3: vi.fn().mockResolvedValue({ success: true, s3Key: "test.pdf" }),
 }));
