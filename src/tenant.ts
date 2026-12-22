@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { db, type Db } from "./index";
+import { db, type Db } from "./client";
 import crypto from "node:crypto";
 
 export type TenantTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -14,11 +14,23 @@ export interface TenantCapability {
 
 export class TenantSecurityService {
   public static getSigningSecret(): string {
-    const secret =
+    const hmacKey =
       process.env.DATABASE_TENANT_HMAC_KEY ||
       process.env.ENCRYPTION_KEY ||
-      "default-dev-tenant-hmac-key-must-be-at-least-32-chars";
-    return secret;
+      process.env.AUTH_SECRET;
+    if (process.env.NODE_ENV === "production") {
+      if (!hmacKey || hmacKey.length < 32) {
+        throw new Error(
+          "FATAL: DATABASE_TENANT_HMAC_KEY (or ENCRYPTION_KEY) must be configured and at least 32 characters in production.",
+        );
+      }
+      return hmacKey;
+    }
+
+    return (
+      hmacKey ||
+      "default-dev-tenant-hmac-key-must-be-at-least-32-chars"
+    );
   }
 
   public static generateTenantCapability(
