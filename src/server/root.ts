@@ -15,6 +15,15 @@ import { accountingRouter } from "./routers/accounting";
 import { transportRouter } from "./routers/transport";
 import { libraryRouter } from "./routers/library";
 import { examsRouter } from "./routers/exams";
+import { platformRouter } from "./routers/platform";
+import { principalRouter } from "./routers/principal";
+import { driverRouter } from "./routers/driver";
+import { studentRouter } from "./routers/student";
+import { teacherRouter } from "./routers/teacher";
+import { parentRouter } from "./routers/parent";
+import { communicationRouter } from "./routers/communication";
+import { adminOpsRouter } from "./routers/adminOps";
+import { accountRouter } from "./routers/account";
 
 export const appRouter = createTRPCRouter({
   academics: academicsRouter,
@@ -33,6 +42,15 @@ export const appRouter = createTRPCRouter({
   transport: transportRouter,
   library: libraryRouter,
   exams: examsRouter,
+  platform: platformRouter,
+  principal: principalRouter,
+  driver: driverRouter,
+  student: studentRouter,
+  teacher: teacherRouter,
+  parent: parentRouter,
+  communication: communicationRouter,
+  adminOps: adminOpsRouter,
+  account: accountRouter,
 });
 
 export type AppRouter = typeof appRouter;

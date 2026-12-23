@@ -126,8 +126,16 @@ const timingMiddleware = t.middleware(async ({ ctx, next, path }) => {
   const start = Date.now();
   const requestId =
     getHeaderValue(ctx.req?.headers, "x-request-id") || crypto.randomUUID();
+  const rawImpCookie = getCookieValue(ctx.req, "sm_impersonation") ?? null;
   try {
-    const result = await next();
+    const result = await runWithClientRequestContext(
+      { ipAddress: ctx.ip, userAgent: ctx.userAgent },
+      () =>
+        runWithRequestAuthContext(
+          { session: ctx.session ?? null, rawImpersonationToken: rawImpCookie },
+          () => next(),
+        ),
+    );
     const durationMs = Date.now() - start;
 
     trpcLogger.info({
@@ -422,3 +430,10 @@ export const parentProcedure = t.procedure
   .use(rateLimitMiddleware)
   .use(isAuthed)
   .use(withRole(["PARENT"]));
+
+/** Super Admin platform procedure — strictly SUPER_ADMIN without active impersonation */
+export const superAdminProcedure = t.procedure
+  .use(timingMiddleware)
+  .use(rateLimitMiddleware)
+  .use(isAuthed)
+  .use(withRole(["SUPER_ADMIN"]));

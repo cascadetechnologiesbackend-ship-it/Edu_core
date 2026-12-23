@@ -18,7 +18,10 @@ describe("Phase D1-L7: School Onboarding Honesty Law & Anti-Fabrication Suite", 
     });
 
     it("verifies readiness computed from database query getDayOneReadiness", () => {
-      expect(content).toContain("getDayOneReadiness(schoolId)");
+      expect(content).toContain('serverTrpcQuery');
+      expect(content).toContain("adminOps.getDayOnePageData");
+      const serviceContent = getFileContent("backend/src/lib/admin/adminOpsService.ts");
+      expect(serviceContent).toContain("getDayOneReadiness(schoolId)");
     });
 
     it("verifies Onboarding North Star metric badge is rendered on surface", () => {
