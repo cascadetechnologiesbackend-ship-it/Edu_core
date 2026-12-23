@@ -11,8 +11,12 @@ import {
   checkApplicantPenDuplicateSchema,
   confirmParentNotificationSchema,
   createAdmissionApplicationSchema,
+  createEntranceAssessmentSchema,
   createMidYearApplicationSchema,
+  duplicateOverrideSchema,
   getPreviousGradeLevel,
+  recordEntranceScoreSchema,
+  rteVerificationSchema,
   verifyTransferCertificateSchema,
   waitlistEntryActionSchema,
 } from "@schoolmitra/validators";
@@ -20,7 +24,38 @@ import { generateUploadUrl } from "@/lib/s3";
 import { logAuditEvent } from "@/lib/auditLogger";
 import crypto from "crypto";
 import { encryptData } from "@/lib/encryption";
-import { AdmissionsScreeningService } from "@/lib/admissionsScreeningService";
+import { withTenant } from "@/lib/tenant";
+import { getCachedSchool } from "@/lib/schoolCache";
+import {
+  AdmissionsScreeningService,
+  overrideApplicationDuplicateFlag,
+} from "@/lib/admissionsScreeningService";
+import {
+  approveAndReleaseMeritList,
+  createEntranceAssessment,
+  recordEntranceScore,
+} from "@/lib/entranceMeritService";
+import {
+  exportRteComplianceCsv,
+  verifyRteApplication,
+} from "@/lib/rteComplianceService";
+import {
+  dispatchConsentOtpService,
+  enrollApplicantWithWelcome,
+  getAdmissionDetailData,
+  getAdmissionsDashboardData,
+  getEntrancePageData,
+  getMidYearAdmissionWizardData,
+  getNewAdmissionWizardData,
+  getRteCompliancePageData,
+  getTcVerificationPageData,
+  rejectAdmissionDocumentService,
+  submitAdmissionWizardApplicationService,
+  submitMidYearApplicationService,
+  updateAdmissionApplicationStatus,
+  verifyAdmissionDocumentService,
+  verifyConsentOtpService,
+} from "@/lib/admissions/admissionsService";
 import { previewMidYearFeeProration } from "@/lib/feeAssignmentEngine";
 import { verifyApplicationTransferCertificate } from "@/lib/midYearTransferService";
 import { StudentLifecycleEngine } from "@/lib/studentLifecycleEngine";
@@ -47,6 +82,336 @@ function resolveTenantSchoolId(ctx: {
 }
 
 export const admissionsRouter = createTRPCRouter({
+  getDashboard: principalProcedure
+    .input(z.object({ filter: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      return await getAdmissionsDashboardData(schoolId, input?.filter);
+    }),
+
+  getNewWizardData: principalProcedure.query(async ({ ctx }) => {
+    const schoolId = resolveTenantSchoolId(ctx);
+    const school = await getCachedSchool(schoolId);
+    if (!school) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "School not found." });
+    }
+    return await getNewAdmissionWizardData({
+      id: school.id,
+      name: school.name,
+      udiseCode: school.udiseCode ?? null,
+    });
+  }),
+
+  getMidYearWizardData: principalProcedure.query(async ({ ctx }) => {
+    const schoolId = resolveTenantSchoolId(ctx);
+    const school = await getCachedSchool(schoolId);
+    if (!school) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "School not found." });
+    }
+    return await getMidYearAdmissionWizardData({
+      id: school.id,
+      name: school.name,
+      udiseCode: school.udiseCode ?? null,
+    });
+  }),
+
+  getDetail: principalProcedure
+    .input(z.object({ applicationId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      const detail = await getAdmissionDetailData(schoolId, input.applicationId);
+      if (!detail) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Admission application not found.",
+        });
+      }
+      return detail;
+    }),
+
+  getTcVerificationData: principalProcedure
+    .input(z.object({ applicationId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      const school = await getCachedSchool(schoolId);
+      if (!school) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "School not found." });
+      }
+      const data = await getTcVerificationPageData(
+        { id: school.id, name: school.name, udiseCode: school.udiseCode ?? null },
+        input.applicationId,
+      );
+      if (!data) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Admission application not found.",
+        });
+      }
+      return data;
+    }),
+
+  dispatchConsentOtp: principalProcedure
+    .input(z.object({ mobile: z.string().min(6) }))
+    .mutation(async ({ input }) => {
+      return await dispatchConsentOtpService(input.mobile);
+    }),
+
+  verifyConsentOtp: principalProcedure
+    .input(z.object({ mobile: z.string().min(1), otp: z.string().min(1) }))
+    .mutation(async ({ input }) => {
+      return await verifyConsentOtpService(input.mobile, input.otp);
+    }),
+
+  submitWizardApplication: principalProcedure
+    .input(
+      z.object({
+        formData: z.record(z.any()),
+        consentData: z.record(z.any()).optional(),
+        documentKeys: z.record(z.any()).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      const user = ctx.session!.user!;
+      return await submitAdmissionWizardApplicationService(
+        schoolId,
+        {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        },
+        input.formData,
+        input.consentData ?? {},
+        input.documentKeys ?? {},
+      );
+    }),
+
+  submitMidYearWizardApplication: principalProcedure
+    .input(
+      z.object({
+        formData: z.record(z.any()),
+        consentData: z.record(z.any()).optional(),
+        documentKeys: z.record(z.any()).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      const school = await getCachedSchool(schoolId);
+      if (!school) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "School not found." });
+      }
+      const user = ctx.session!.user!;
+      return await submitMidYearApplicationService(
+        { id: school.id, name: school.name, udiseCode: school.udiseCode ?? null },
+        {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        },
+        input.formData,
+        input.consentData ?? {},
+        input.documentKeys ?? {},
+      );
+    }),
+
+  updateStatus: principalProcedure
+    .input(
+      z.object({
+        applicationId: z.string().uuid(),
+        newStatus: z.string().min(1),
+        options: z
+          .object({
+            classId: z.string().uuid().optional(),
+            sectionId: z.string().uuid().optional(),
+            joiningDate: z.string().optional(),
+            allowPrincipalDropboxOverride: z.boolean().optional(),
+          })
+          .optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      const user = ctx.session!.user!;
+      return await updateAdmissionApplicationStatus(
+        schoolId,
+        {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        },
+        input.applicationId,
+        input.newStatus,
+        input.options,
+      );
+    }),
+
+  enrollApplicant: principalProcedure
+    .input(
+      z.object({
+        applicationId: z.string().uuid(),
+        options: z
+          .object({
+            classId: z.string().uuid().optional(),
+            sectionId: z.string().uuid().optional(),
+            joiningDate: z.string().optional(),
+            allowPrincipalDropboxOverride: z.boolean().optional(),
+          })
+          .default({}),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      const user = ctx.session!.user!;
+      return await enrollApplicantWithWelcome(
+        schoolId,
+        {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        },
+        input.applicationId,
+        input.options,
+      );
+    }),
+
+  verifyDocument: principalProcedure
+    .input(z.object({ documentId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      const user = ctx.session!.user!;
+      return await verifyAdmissionDocumentService(
+        schoolId,
+        {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        },
+        input.documentId,
+      );
+    }),
+
+  rejectDocument: principalProcedure
+    .input(
+      z.object({
+        documentId: z.string().uuid(),
+        rejectionReason: z.string().optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      const user = ctx.session!.user!;
+      return await rejectAdmissionDocumentService(
+        schoolId,
+        {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        },
+        input.documentId,
+        input.rejectionReason,
+      );
+    }),
+
+  entrance: createTRPCRouter({
+    getData: principalProcedure.query(async ({ ctx }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      return await getEntrancePageData(schoolId);
+    }),
+    createAssessment: principalProcedure
+      .input(createEntranceAssessmentSchema)
+      .mutation(async ({ ctx, input }) => {
+        const schoolId = resolveTenantSchoolId(ctx);
+        const user = ctx.session!.user!;
+        return await createEntranceAssessment(schoolId, input, {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        });
+      }),
+    recordScore: principalProcedure
+      .input(recordEntranceScoreSchema)
+      .mutation(async ({ ctx, input }) => {
+        const schoolId = resolveTenantSchoolId(ctx);
+        const user = ctx.session!.user!;
+        return await recordEntranceScore(schoolId, input, {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        });
+      }),
+    approveMeritList: principalProcedure
+      .input(
+        z.object({
+          assessmentId: z.string().uuid(),
+          availableGeneralSeats: z.number().int().nonnegative(),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => {
+        const schoolId = resolveTenantSchoolId(ctx);
+        const user = ctx.session!.user!;
+        if (user.role !== "SUPER_ADMIN" && user.role !== "PRINCIPAL") {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Only Principal or Super Admin may approve and release the merit list.",
+          });
+        }
+        return await approveAndReleaseMeritList(
+          schoolId,
+          input.assessmentId,
+          input.availableGeneralSeats,
+          {
+            userId: user.id,
+            email: user.email || "admin@schoolmitra.internal",
+            role: user.role,
+          },
+        );
+      }),
+    overrideDuplicateFlag: principalProcedure
+      .input(duplicateOverrideSchema)
+      .mutation(async ({ ctx, input }) => {
+        const schoolId = resolveTenantSchoolId(ctx);
+        const user = ctx.session!.user!;
+        if (user.role !== "SUPER_ADMIN" && user.role !== "PRINCIPAL") {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Only Principal or Super Admin may override duplicate applicant flags.",
+          });
+        }
+        return await overrideApplicationDuplicateFlag(
+          schoolId,
+          input.applicationId,
+          input.reason,
+          {
+            userId: user.id,
+            email: user.email || "admin@schoolmitra.internal",
+            role: user.role,
+          },
+        );
+      }),
+  }),
+
+  rte: createTRPCRouter({
+    getData: principalProcedure.query(async ({ ctx }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      return await getRteCompliancePageData(schoolId);
+    }),
+    verifyApplication: principalProcedure
+      .input(rteVerificationSchema)
+      .mutation(async ({ ctx, input }) => {
+        const schoolId = resolveTenantSchoolId(ctx);
+        const user = ctx.session!.user!;
+        return await verifyRteApplication(schoolId, input, {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        });
+      }),
+    exportCsv: principalProcedure.query(async ({ ctx }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      return await exportRteComplianceCsv(schoolId);
+    }),
+  }),
+
   getUploadUrl: protectedProcedure
     .input(
       z.object({
@@ -240,67 +605,72 @@ export const admissionsRouter = createTRPCRouter({
         });
       }
 
-      const applicationNumber = await generateApplicationNumber(targetSchoolId, undefined, ctx.db);
+      const application = await withTenant(targetSchoolId, async (tx) => {
+        const applicationNumber = await generateApplicationNumber(targetSchoolId, undefined, tx);
 
-      const [application] = await ctx.db
-        .insert(admissionApplications)
-        .values({
-          schoolId: targetSchoolId,
-          academicYearId: input.academicYearId,
-          applicationNumber,
-          applicantNameEncrypted: encryptData(input.applicantName),
-          dateOfBirth: new Date(input.dateOfBirth),
-          gender: input.gender,
-          category: input.category,
-          gradeAppliedFor: input.gradeAppliedFor,
-          preferredClassId: input.preferredClassId ?? null,
-          preferredSectionId: input.preferredSectionId ?? null,
-          entranceScore:
-            input.entranceScore != null ? String(input.entranceScore) : null,
-          interviewScore:
-            input.interviewScore != null ? String(input.interviewScore) : null,
-          previousSchool: input.previousSchool ?? null,
-          fatherNameEncrypted: encryptData(input.fatherName),
-          motherNameEncrypted: encryptData(input.motherName),
-          guardianNameEncrypted: input.guardianName
-            ? encryptData(input.guardianName)
-            : null,
-          primaryContactMobileEncrypted: encryptData(
-            input.primaryContactMobile,
-          ),
-          primaryContactEmailEncrypted: encryptData(input.primaryContactEmail),
-          addressEncrypted: encryptData(input.address),
-          pincode: input.pincode,
-          isRteApplicant: input.isRteApplicant,
-          isTransferStudent: input.isTransferStudent ?? false,
-          knownPenNumber: input.knownPenNumber ?? null,
-          knownApaarId: input.knownApaarId ?? null,
-          initialApaarConsentChoice: input.initialApaarConsentChoice ?? "UNDECIDED",
-          udiseSocialCategory: input.udiseSocialCategory ?? input.category,
-          motherTongue: input.motherTongue ?? null,
-          isCwsn: Boolean(input.isCwsn),
-          cwsnImpairmentCode: input.isCwsn
-            ? (input.cwsnImpairmentCode ?? null)
-            : null,
-          hasSiblingInSchool: input.hasSiblingInSchool,
-          siblingStudentId: input.siblingStudentId ?? null,
-        })
-        .returning({
-          id: admissionApplications.id,
-          applicationNumber: admissionApplications.applicationNumber,
-        });
+        const [created] = await tx
+          .insert(admissionApplications)
+          .values({
+            schoolId: targetSchoolId,
+            academicYearId: input.academicYearId,
+            applicationNumber,
+            applicantNameEncrypted: encryptData(input.applicantName),
+            dateOfBirth: new Date(input.dateOfBirth),
+            gender: input.gender,
+            category: input.category,
+            gradeAppliedFor: input.gradeAppliedFor,
+            preferredClassId: input.preferredClassId ?? null,
+            preferredSectionId: input.preferredSectionId ?? null,
+            entranceScore:
+              input.entranceScore != null ? String(input.entranceScore) : null,
+            interviewScore:
+              input.interviewScore != null ? String(input.interviewScore) : null,
+            previousSchool: input.previousSchool ?? null,
+            fatherNameEncrypted: encryptData(input.fatherName),
+            motherNameEncrypted: encryptData(input.motherName),
+            guardianNameEncrypted: input.guardianName
+              ? encryptData(input.guardianName)
+              : null,
+            primaryContactMobileEncrypted: encryptData(
+              input.primaryContactMobile,
+            ),
+            primaryContactEmailEncrypted: encryptData(input.primaryContactEmail),
+            addressEncrypted: encryptData(input.address),
+            pincode: input.pincode,
+            isRteApplicant: input.isRteApplicant,
+            isTransferStudent: input.isTransferStudent ?? false,
+            knownPenNumber: input.knownPenNumber ?? null,
+            knownApaarId: input.knownApaarId ?? null,
+            initialApaarConsentChoice: input.initialApaarConsentChoice ?? "UNDECIDED",
+            udiseSocialCategory: input.udiseSocialCategory ?? input.category,
+            motherTongue: input.motherTongue ?? null,
+            isCwsn: Boolean(input.isCwsn),
+            cwsnImpairmentCode: input.isCwsn
+              ? (input.cwsnImpairmentCode ?? null)
+              : null,
+            hasSiblingInSchool: input.hasSiblingInSchool,
+            siblingStudentId: input.siblingStudentId ?? null,
+          })
+          .returning({
+            id: admissionApplications.id,
+            applicationNumber: admissionApplications.applicationNumber,
+          });
+
+        if (created) {
+          await tx.insert(admissionWorkflowSteps).values({
+            applicationId: created.id,
+            schoolId: targetSchoolId,
+            stepNumber: 1,
+            stepName: "APPLICATION_SUBMITTED",
+            status: "COMPLETED",
+            completedAt: new Date(),
+            notes: "Application submitted successfully",
+          });
+        }
+        return created;
+      });
 
       if (application) {
-        await ctx.db.insert(admissionWorkflowSteps).values({
-          applicationId: application.id,
-          schoolId: targetSchoolId,
-          stepNumber: 1,
-          stepName: "APPLICATION_SUBMITTED",
-          status: "COMPLETED",
-          completedAt: new Date(),
-          notes: "Application submitted successfully",
-        });
-
         // Log the PII write
         await logAuditEvent(ctx, {
           action: "WRITE",
@@ -396,7 +766,7 @@ export const admissionsRouter = createTRPCRouter({
       const resolvedLastClass =
         input.lastClassCompleted ?? getPreviousGradeLevel(input.gradeAppliedFor);
 
-      return await ctx.db.transaction(async (tx: any) => {
+      return await withTenant(schoolId, async (tx: any) => {
         const applicationNumber = await generateMidYearApplicationNumber(
           schoolId,
           { year: new Date(input.joiningDate).getUTCFullYear() },
