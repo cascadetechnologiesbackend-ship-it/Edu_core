@@ -12,6 +12,9 @@ import { settingsRouter } from "./routers/settings";
 import { hrRouter } from "./routers/hr";
 import { feesRouter } from "./routers/fees";
 import { accountingRouter } from "./routers/accounting";
+import { transportRouter } from "./routers/transport";
+import { libraryRouter } from "./routers/library";
+import { examsRouter } from "./routers/exams";
 
 export const appRouter = createTRPCRouter({
   academics: academicsRouter,
@@ -27,6 +30,9 @@ export const appRouter = createTRPCRouter({
   hr: hrRouter,
   fees: feesRouter,
   accounting: accountingRouter,
+  transport: transportRouter,
+  library: libraryRouter,
+  exams: examsRouter,
 });
 
 export type AppRouter = typeof appRouter;
