@@ -3,25 +3,11 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { requireAuth } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
-import { eq } from "drizzle-orm";
-import {
-  getDayOneReadiness,
-  emitDayOneJourneyFinishedIfReady,
-  type ReadinessCheckItem,
-} from "@/lib/dayOneReadiness";
-import {
-  OnboardingMetricBadge,
-  OnboardingMetricServerBadge,
-} from "@/components/telemetry/OnboardingMetricBadge";
-import { getNorthStarMetricsSummary } from "@/lib/northStarTelemetry";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
+import { OnboardingMetricBadge, type MetricReadout } from "@/components/telemetry/OnboardingMetricBadge";
 import {
   CheckCircle2,
   Clock,
-  AlertCircle,
   AlertTriangle,
   ArrowRight,
   Sparkles,
@@ -40,6 +26,42 @@ export const metadata: Metadata = {
   title: "Open the school for Day One — Day One Cockpit",
   description: "Operational readiness cockpit and onboarding journey completion for Day One operations.",
 };
+
+type CheckStatus = "READY" | "IN_PROGRESS" | "NOT_STARTED" | "UNKNOWN";
+
+interface ReadinessCheckItem {
+  id: string;
+  order: number;
+  title: string;
+  description: string;
+  status: CheckStatus;
+  statusLabel: string;
+  counts: Record<string, number | string | null>;
+  deepLink: {
+    label: string;
+    href: string;
+  };
+  unknownReason?: string;
+}
+
+interface DayOneReadinessReport {
+  schoolId: string;
+  schoolName: string;
+  isReadyForDayOne: boolean;
+  totalChecks: number;
+  readyChecksCount: number;
+  checks: ReadinessCheckItem[];
+  finishedStateMessage?: string;
+}
+
+type DayOnePageResponse =
+  | { allowed: false; redirectUrl: string }
+  | {
+      allowed: true;
+      schoolId: string;
+      readiness: DayOneReadinessReport;
+      onboardingDays: MetricReadout | null;
+    };
 
 const CHECK_ICONS: Record<string, React.ElementType> = {
   academic_year: Calendar,
@@ -62,52 +84,20 @@ export default async function DayOneCockpitPage({
   const resolvedSearchParams = await searchParams;
   const isWelcome = resolvedSearchParams?.welcome === "true";
 
-  // 1. Auth & Route Guard
-  const ctx = await requireAuth();
-  const access = assertRouteAccess(
-    ctx.role,
-    "/admin/day-one",
-    ctx.schoolId
-      ? { id: ctx.userId, email: ctx.email, schoolId: ctx.schoolId }
-      : { id: ctx.userId, email: ctx.email }
-  );
-
-  if (!access.allowed) {
-    redirect(access.redirectUrl || "/dashboard");
-  }
-
-  // 2. Resolve School
-  let schoolId = ctx.schoolId || "";
-  if (resolvedSearchParams?.schoolId && ctx.role === "SUPER_ADMIN") {
-    schoolId = resolvedSearchParams.schoolId;
-  } else if (!schoolId && ctx.role === "SUPER_ADMIN") {
-    const activeSchool = await db.query.schools.findFirst({
-      where: eq(schools.isActive, true),
-      columns: { id: true },
+  let data: DayOnePageResponse;
+  try {
+    data = await serverTrpcQuery<DayOnePageResponse>("adminOps.getDayOnePageData", {
+      ...(resolvedSearchParams?.schoolId ? { schoolId: resolvedSearchParams.schoolId } : {}),
     });
-    schoolId = activeSchool?.id || "";
+  } catch {
+    redirect("/login");
   }
 
-  if (!schoolId) {
-    redirect("/dashboard");
+  if (!data.allowed) {
+    redirect(data.redirectUrl || "/dashboard");
   }
 
-  // 3. Database Truth: Compute the 8 Day One Readiness Checks
-  const readiness = await getDayOneReadiness(schoolId);
-
-  // 4. North Star Metric Summary Readout
-  const northStarSummary = await getNorthStarMetricsSummary(schoolId).catch(() => null);
-
-  // 5. Emit J10 Journey Finished Telemetry if all checks pass and not already emitted
-  if (readiness.isReadyForDayOne) {
-    await emitDayOneJourneyFinishedIfReady({
-      schoolId,
-      userId: ctx.userId,
-      ...(ctx.role ? { role: ctx.role } : {}),
-      report: readiness,
-    }).catch(() => null);
-  }
-
+  const { readiness, onboardingDays } = data;
   const completionPercent = Math.round(
     (readiness.readyChecksCount / readiness.totalChecks) * 100
   );
@@ -155,10 +145,10 @@ export default async function DayOneCockpitPage({
           </p>
         </div>
 
-        {/* Readout: Onboarding North Star Metric Badge (Law: A metric without a readout is a lie) */}
+        {/* Readout: Onboarding North Star Metric Badge */}
         <div className="shrink-0">
           <OnboardingMetricBadge
-            summary={northStarSummary?.onboardingDays}
+            summary={onboardingDays}
             variant="card"
           />
         </div>
@@ -261,7 +251,6 @@ function ReadinessCheckCard({ check }: { check: ReadinessCheckItem }) {
       }`}
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        {/* Left: Icon & Title & Description */}
         <div className="flex items-start gap-3.5">
           <div
             className={`p-2.5 rounded-xl border shrink-0 mt-0.5 ${
@@ -306,7 +295,6 @@ function ReadinessCheckCard({ check }: { check: ReadinessCheckItem }) {
               </span>
             </div>
 
-            {/* Unknown Reason Box if UNKNOWN */}
             {check.status === "UNKNOWN" && check.unknownReason && (
               <div className="mt-2 p-2.5 rounded-xl bg-purple-950/40 border border-purple-800/50 text-[11px] text-purple-200 flex items-center gap-2">
                 <AlertTriangle className="w-3.5 h-3.5 text-purple-400 shrink-0" />
@@ -316,7 +304,6 @@ function ReadinessCheckCard({ check }: { check: ReadinessCheckItem }) {
           </div>
         </div>
 
-        {/* Right: One-Tap Next Action Deep-Link */}
         <div className="sm:text-right shrink-0">
           {check.status !== "READY" ? (
             <Link
@@ -362,7 +349,7 @@ function StatusBadge({ status }: { status: ReadinessCheckItem["status"] }) {
 
   if (status === "UNKNOWN") {
     return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/25">
+      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/10 text-purple-300 border border-purple-500/25">
         <AlertTriangle className="w-3 h-3 text-purple-400" />
         <span>Unknown</span>
       </span>
@@ -370,8 +357,8 @@ function StatusBadge({ status }: { status: ReadinessCheckItem["status"] }) {
   }
 
   return (
-    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.06] text-slate-400 border border-white/10">
-      <AlertCircle className="w-3 h-3 text-slate-400" />
+    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+      <AlertTriangle className="w-3 h-3 text-slate-500" />
       <span>Not Started</span>
     </span>
   );

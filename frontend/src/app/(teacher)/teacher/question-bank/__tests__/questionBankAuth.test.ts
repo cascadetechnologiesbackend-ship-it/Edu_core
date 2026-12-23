@@ -325,6 +325,13 @@ vi.mock("@/db", () => ({
   }),
 }));
 
+vi.mock("@/lib/tenant", () => ({
+  withTenant: vi.fn(async (schoolId: string, cb: (tx: any) => Promise<any>) => {
+    activeTenantRef.current = schoolId;
+    return cb(mockTx);
+  }),
+}));
+
 vi.mock("@/lib/teacherEventEngine/scopeResolver", () => {
   class TeacherScopeError extends Error {
     public readonly statusCode: number;
@@ -352,14 +359,12 @@ vi.mock("next/cache", () => ({
 }));
 
 import {
-  getQuestionBankData,
-  saveQuestionBankItem,
-} from "../actions";
-import {
-  saveBlueprint,
-  saveQuestionPaper,
-  submitQuestionPaperForModeration,
-} from "../../question-papers/actions";
+  getQuestionBankDataForActor as getQuestionBankData,
+  saveQuestionBankItemForActor as saveQuestionBankItem,
+  saveBlueprintForActor as saveBlueprint,
+  saveQuestionPaperForActor as saveQuestionPaper,
+  submitQuestionPaperForModerationForActor as submitQuestionPaperForModeration,
+} from "@schoolmitra/backend/lib/teacher/teacherAssessmentOpsService";
 
 describe("Question Bank & Question Paper Authorization + Teacher Scope", () => {
   beforeEach(() => {

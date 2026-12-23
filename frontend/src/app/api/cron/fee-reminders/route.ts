@@ -1,12 +1,5 @@
-import { NextResponse } from "next/server";
-import { withCronAuth } from "@/lib/apiAuth";
-import { runDailyFeeReminderWorker } from "@schoolmitra/backend/workers/feeReminderWorker";
+import { proxyBackendRequest } from "@/lib/serverApiClient";
 
-export const POST = withCronAuth(async () => {
-  const summary = await runDailyFeeReminderWorker(new Date());
-  return NextResponse.json({
-    success: true,
-    message: `Processed ${summary.schoolsProcessed} schools: ${summary.totalRemindersSent} neutral fee reminders dispatched.`,
-    data: summary,
-  });
-});
+export async function POST(req: Request) {
+  return await proxyBackendRequest(req, "/api/cron/fee-reminders");
+}

@@ -245,11 +245,17 @@ vi.mock("@schoolmitra/backend/lib/studentLifecycleEngine", () => ({
   },
 }));
 
-// ─── Import the Real Actions Under Test ───────────────────────────────────────
+// ─── Import the Canonical Backend Services Under Test ───────────────────────
+vi.mock("@schoolmitra/database/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => {
+    const m = (await import("@/db")) as any;
+    return m.withTenant ? m.withTenant(_schoolId, cb) : cb(m.db);
+  }),
+}));
 import {
-  commitStudentImportAction,
-  commitStaffImportAction,
-} from "../app/(admin)/school/import-center/actions";
+  commitStudentImportForActor as commitStudentImportAction,
+  commitStaffImportForActor as commitStaffImportAction,
+} from "@schoolmitra/backend/lib/admin/importCenterService";
 import { StudentLifecycleEngine } from "@schoolmitra/backend/lib/studentLifecycleEngine";
 
 describe("Adversarial Empirical Stress: Tenant Scope Isolation & Security Injection", () => {

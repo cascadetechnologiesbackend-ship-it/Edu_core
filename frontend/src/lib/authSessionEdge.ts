@@ -131,6 +131,8 @@ export function evaluateMiddlewareRequest(params: {
     pathname === "/" ||
     pathname.startsWith("/onboard") ||
     pathname.startsWith("/api/onboard") ||
+    pathname.startsWith("/apply") ||
+    pathname.startsWith("/api/apply") ||
     pathname.startsWith("/verify-tc") ||
     pathname.startsWith("/api/verify-tc");
 

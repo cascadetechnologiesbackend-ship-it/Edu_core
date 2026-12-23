@@ -251,10 +251,17 @@ vi.mock("@/db", () => {
   };
 });
 
+vi.mock("@/lib/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => {
+    const { db } = await import("@/db");
+    return cb(db);
+  }),
+}));
+
 // Import the derivation engine
 import { deriveParentFeed } from "../../../../../../backend/src/lib/parentEventEngine/deriveParentFeed";
-import { createHomeworkAction } from "../../../(teacher)/teacher/homework/homeworkActions";
-import { markTopicTaughtAction } from "../../../(teacher)/teacher/syllabus/syllabusActions";
+import { createHomeworkForActor as createHomeworkAction } from "../../../../../../backend/src/lib/teacher/teacherAssessmentOpsService";
+import { markTopicTaughtForActor as markTopicTaughtAction } from "../../../../../../backend/src/lib/teacher/teacherClassOpsService";
 
 describe("S19 L4: Whole-Chain Reflection Matrix (Teacher -> Student -> Parent -> Admin)", () => {
   beforeEach(() => {

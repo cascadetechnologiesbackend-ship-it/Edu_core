@@ -112,13 +112,18 @@ vi.mock("@/lib/pii/scanEnforcement", () => ({
   }),
 }));
 
+vi.mock("@/lib/tenant", async () => {
+  const m = (await import("@/db")) as any;
+  return { withTenant: m.withTenant };
+});
+
 import {
-  resolveChildTeachersAction,
-  getParentConversationsAction,
-  getThreadMessagesAction,
-  markThreadReadAction,
-  sendParentTeacherMessage,
-} from "../actions";
+  resolveChildTeachersForActor as resolveChildTeachersAction,
+  getParentConversationsForActor as getParentConversationsAction,
+  getThreadMessagesForActor as getThreadMessagesAction,
+  markThreadReadForActor as markThreadReadAction,
+  sendParentTeacherMessageForActor as sendParentTeacherMessage,
+} from "@schoolmitra/backend/lib/communication/communicationService";
 
 describe("Parent-Teacher Messaging Server Actions", () => {
   it("resolveChildTeachersAction returns mapped teacher recipients", async () => {

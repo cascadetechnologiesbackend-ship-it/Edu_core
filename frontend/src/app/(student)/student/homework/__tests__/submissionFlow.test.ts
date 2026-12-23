@@ -5,6 +5,7 @@ import React from "react";
 vi.mock("@/lib/serverAuth", () => ({
   getCachedSession: vi.fn(),
   requireAuth: vi.fn(),
+  requireSchool: vi.fn(),
 }));
 
 vi.mock("@/db", () => {
@@ -77,16 +78,23 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+vi.mock("@/lib/tenant", async () => {
+  const m = (await import("@/db")) as any;
+  return { withTenant: m.withTenant };
+});
+
 import {
-  getStudentHomeworkAction,
-  submitHomeworkAction,
+  getStudentHomeworkForActor as getStudentHomeworkAction,
+  submitHomeworkForActor as submitHomeworkAction,
+} from "@schoolmitra/backend/lib/student/studentService";
+import type {
   StudentHomeworkItem,
   StudentHomeworkData,
 } from "../homeworkActions";
 import { HomeworkCenterClient } from "@/components/student/homework/HomeworkCenterClient";
 import { SubmitHomeworkSheet } from "@/components/student/homework/SubmitHomeworkSheet";
 import { HomeworkViewModal } from "@/components/student/homework/HomeworkViewModal";
-import { getCachedSession } from "@/lib/serverAuth";
+import { getCachedSession, requireAuth, requireSchool } from "@/lib/serverAuth";
 import { resolveStudentScope } from "@/lib/studentEventEngine/scopeResolver";
 import { scanContentForPII } from "@/lib/pii/scanEnforcement";
 import { withTenant } from "@/db";
@@ -106,6 +114,16 @@ describe("Phase S4: Student Homework Center & Submission Flow (AC-6, AC-7, AC-8)
         schoolId: dummySchoolId,
         role: "STUDENT",
       },
+    });
+    (requireAuth as any).mockResolvedValue({
+      userId: dummyUserId,
+      schoolId: dummySchoolId,
+      role: "STUDENT",
+      email: "student@test.edu",
+    });
+    (requireSchool as any).mockResolvedValue({
+      id: dummySchoolId,
+      name: "Test School",
     });
 
     (resolveStudentScope as any).mockResolvedValue({
@@ -184,10 +202,10 @@ describe("Phase S4: Student Homework Center & Submission Flow (AC-6, AC-7, AC-8)
         detectedTypes: [],
       });
 
-      const res = await submitHomeworkAction({
+      const res = (await submitHomeworkAction({
         assignmentId: dummyAssignmentId,
         studentContent: "Here is my late assignment",
-      });
+      })) as any;
 
       expect(res.success).toBe(true);
       expect(res.isLate).toBe(true);
@@ -225,10 +243,10 @@ describe("Phase S4: Student Homework Center & Submission Flow (AC-6, AC-7, AC-8)
         detectedTypes: [],
       });
 
-      const res = await submitHomeworkAction({
+      const res = (await submitHomeworkAction({
         assignmentId: dummyAssignmentId,
         studentContent: "Here is my on-time assignment",
-      });
+      })) as any;
 
       expect(res.success).toBe(true);
       expect(res.isLate).toBe(false);
@@ -265,10 +283,10 @@ describe("Phase S4: Student Homework Center & Submission Flow (AC-6, AC-7, AC-8)
         matchCount: 1,
       });
 
-      const res = await submitHomeworkAction({
+      const res = (await submitHomeworkAction({
         assignmentId: dummyAssignmentId,
         studentContent: "My project by Aditya Aadhaar: 2345 6789 0123",
-      });
+      })) as any;
 
       expect(res.success).toBe(false);
       expect(res.blocked).toBe(true);
@@ -319,10 +337,10 @@ describe("Phase S4: Student Homework Center & Submission Flow (AC-6, AC-7, AC-8)
         detectedTypes: [],
       });
 
-      const res = await submitHomeworkAction({
+      const res = (await submitHomeworkAction({
         assignmentId: dummyAssignmentId,
         studentContent: "Updated revised homework content",
-      });
+      })) as any;
 
       expect(res.success).toBe(true);
       expect(res.resubmitted).toBe(true);

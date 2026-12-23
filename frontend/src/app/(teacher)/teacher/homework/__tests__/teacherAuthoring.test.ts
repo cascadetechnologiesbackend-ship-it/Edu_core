@@ -216,8 +216,11 @@ describe("Phase F6: Teacher Authoring Surfaces (Homework, Classwork, Syllabus Tr
 
   describe("3. Code Architecture & Invariant Enforcement", () => {
     it("AC-14: homeworkActions enforces scope, PII scanning, and draft edit lifecycle", () => {
-      const hwActionsPath = path.resolve(__dirname, "../homeworkActions.ts");
-      const content = fs.readFileSync(hwActionsPath, "utf-8");
+      const hwSvcPath = path.resolve(
+        __dirname,
+        "../../../../../../../backend/src/lib/teacher/teacherAssessmentOpsService.ts",
+      );
+      const content = fs.readFileSync(hwSvcPath, "utf-8");
 
       // Verify scope verification against sectionSubjectTeachers
       expect(content).toContain("sectionSubjectTeachers");
@@ -231,13 +234,13 @@ describe("Phase F6: Teacher Authoring Surfaces (Homework, Classwork, Syllabus Tr
     });
 
     it("AC-15: classesActions completeLessonPlanAction scans homework and emits domain event", () => {
-      const classesActionsPath = path.resolve(
+      const classesSvcPath = path.resolve(
         __dirname,
-        "../../classes/classesActions.ts"
+        "../../../../../../../backend/src/lib/teacher/teacherClassOpsService.ts",
       );
-      const content = fs.readFileSync(classesActionsPath, "utf-8");
+      const content = fs.readFileSync(classesSvcPath, "utf-8");
 
-      expect(content).toContain("completeLessonPlanAction");
+      expect(content).toContain("completeLessonPlanForActor");
       expect(content).toContain("scanContentForPII");
       expect(content).toContain("LessonPlanCompletedEvent");
       expect(content).toContain("syllabusTopicId");
@@ -259,13 +262,13 @@ describe("Phase F6: Teacher Authoring Surfaces (Homework, Classwork, Syllabus Tr
     });
 
     it("AC-16: syllabusActions computes read-only tree and pace insight", () => {
-      const syllabusActionsPath = path.resolve(
+      const syllabusSvcPath = path.resolve(
         __dirname,
-        "../../syllabus/syllabusActions.ts"
+        "../../../../../../../backend/src/lib/teacher/teacherClassOpsService.ts",
       );
-      const content = fs.readFileSync(syllabusActionsPath, "utf-8");
+      const content = fs.readFileSync(syllabusSvcPath, "utf-8");
 
-      expect(content).toContain("getTeacherSyllabusData");
+      expect(content).toContain("getTeacherSyllabusDataForActor");
       expect(content).toContain("syllabusUnits");
       expect(content).toContain("syllabusChapters");
       expect(content).toContain("syllabusTopics");

@@ -1,7 +1,14 @@
 import React from "react";
 import { Clock, CheckCircle2, AlertTriangle, Hourglass } from "lucide-react";
-import type { MetricReadout } from "@/lib/northStarTelemetry";
-import { getNorthStarMetricsSummary } from "@/lib/northStarTelemetry";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
+
+export interface MetricReadout {
+  current: number;
+  target: number;
+  unit: string;
+  status: "met" | "breached" | "no_data";
+  sampleCount: number;
+}
 
 export interface OnboardingMetricBadgeProps {
   summary?: MetricReadout | null | undefined;
@@ -22,7 +29,6 @@ export function OnboardingMetricBadge({
   variant = "card",
   className = "",
 }: OnboardingMetricBadgeProps) {
-  // Fallback defaults
   const metric = propSummary || {
     current: 0,
     target: 1,
@@ -31,9 +37,8 @@ export function OnboardingMetricBadge({
     sampleCount: 0,
   };
 
-  const status = metric.status; // 'met' | 'breached' | 'no_data'
+  const status = metric.status;
 
-  // Variant 1: Compact Badge
   if (variant === "badge") {
     if (status === "met") {
       return (
@@ -73,7 +78,6 @@ export function OnboardingMetricBadge({
     );
   }
 
-  // Variant 2: Banner (prominent on dashboard or cockpit top)
   if (variant === "banner") {
     if (status === "met") {
       return (
@@ -133,7 +137,6 @@ export function OnboardingMetricBadge({
       );
     }
 
-    // no_data: clock is ticking
     return (
       <div
         data-testid="onboarding-metric-banner"
@@ -162,7 +165,6 @@ export function OnboardingMetricBadge({
     );
   }
 
-  // Variant 3: Card (standard metric card in grid)
   const isMet = status === "met";
   const isBreached = status === "breached";
 
@@ -223,19 +225,20 @@ export function OnboardingMetricBadge({
 }
 
 /**
- * Server Component wrapper that queries getNorthStarMetricsSummary(schoolId)
+ * Server Component wrapper that queries adminOps.getDashboardNorthStar
  * and renders OnboardingMetricBadge.
  */
 export async function OnboardingMetricServerBadge({
-  schoolId,
   variant = "card",
   className = "",
 }: {
-  schoolId: string;
+  schoolId?: string;
   variant?: "badge" | "card" | "banner";
   className?: string;
 }) {
-  const summary = await getNorthStarMetricsSummary(schoolId).catch(() => null);
+  const summary = await serverTrpcQuery<{ onboardingDays: MetricReadout | null }>(
+    "adminOps.getDashboardNorthStar",
+  ).catch(() => null);
   return (
     <OnboardingMetricBadge
       summary={summary?.onboardingDays}
@@ -244,4 +247,3 @@ export async function OnboardingMetricServerBadge({
     />
   );
 }
-

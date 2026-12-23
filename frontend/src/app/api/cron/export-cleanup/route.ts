@@ -1,20 +1,11 @@
-import { NextResponse } from "next/server";
-import { withCronAuth } from "@/lib/apiAuth";
-import { purgeExpiredDataExports } from "@schoolmitra/backend/workers/dataExportWorker";
-import { recordWorkerHeartbeat } from "@schoolmitra/backend/workers/financeAutomation";
+import { proxyBackendRequest } from "@/lib/serverApiClient";
 
 export const dynamic = "force-dynamic";
 
-export const POST = withCronAuth(async () => {
-  await recordWorkerHeartbeat("export-cleanup-cron", "RUNNING").catch(() => {});
-  const result = await purgeExpiredDataExports();
-  await recordWorkerHeartbeat("export-cleanup-cron", "IDLE").catch(() => {});
+export async function POST(req: Request) {
+  return await proxyBackendRequest(req, "/api/cron/export-cleanup");
+}
 
-  return NextResponse.json({
-    ok: true,
-    expiredCount: result.expiredCount,
-    ranAt: new Date().toISOString(),
-  });
-});
-
-export const GET = POST;
+export async function GET(req: Request) {
+  return await proxyBackendRequest(req, "/api/cron/export-cleanup");
+}

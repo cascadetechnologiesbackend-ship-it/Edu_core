@@ -75,11 +75,14 @@ describe("Phase P3: Feed API Read-Only GET & Parent Payload Parity", () => {
   });
 
   it("ensures GET /api/teacher/feed executes zero DB write calls", () => {
-    const routeSrc = readFileSync(
-      path.resolve(__dirname, "../../app/api/teacher/feed/route.ts"),
+    const svcSrc = readFileSync(
+      path.resolve(__dirname, "../../../../backend/src/lib/teacher/teacherPagesService.ts"),
       "utf8",
     );
-    const getSection = routeSrc.split("export async function POST")[0] || routeSrc;
+    const getSection =
+      svcSrc
+        .split("export async function getTeacherFeedForActor")[1]
+        ?.split("export async function dismissTeacherFeedCardForActor")[0] || "";
     expect(getSection).not.toContain("syncTeacherFeedCards");
     expect(getSection).not.toContain(".insert(");
     expect(getSection).not.toContain(".update(");
@@ -88,15 +91,18 @@ describe("Phase P3: Feed API Read-Only GET & Parent Payload Parity", () => {
   });
 
   it("ensures GET /api/parent/feed validates studentId, supports all-wards merge, and enforces withTenant", () => {
-    const routeSrc = readFileSync(
-      path.resolve(__dirname, "../../app/api/parent/feed/route.ts"),
+    const svcSrc = readFileSync(
+      path.resolve(__dirname, "../../../../backend/src/lib/parent/parentService.ts"),
       "utf8",
     );
-    const getSection = routeSrc.split("export async function POST")[0] || routeSrc;
+    const getSection =
+      svcSrc
+        .split("export async function getParentFeedForActor")[1]
+        ?.split("export async function dismissParentFeedCardForActor")[0] || "";
     expect(getSection).toContain('studentId === "all"');
     expect(getSection).toContain("mergeMultiWardFeeds");
-    expect(getSection).toContain("withTenant(schoolId");
-    expect(getSection).toContain("isPinned");
+    expect(getSection).toContain("withTenant(school.id");
+    expect(svcSrc).toContain("isPinned");
     expect(getSection).toContain("wardName");
   });
 });

@@ -154,6 +154,16 @@ vi.mock("@/db", () => {
       userRoles: {
         findFirst: vi.fn(async () => null),
       },
+      classes: {
+        findMany: vi.fn(async () => {
+          return mockTenantDb.classes.filter((c) => c.schoolId === tenantSchoolId && c.isActive);
+        }),
+      },
+      sections: {
+        findMany: vi.fn(async () => {
+          return mockTenantDb.sections.filter((s) => s.schoolId === tenantSchoolId && s.isActive);
+        }),
+      },
     },
     insert: (table: any) => ({
       values: (val: any) => {
@@ -265,11 +275,17 @@ vi.mock("@schoolmitra/backend/lib/studentLifecycleEngine", () => ({
   },
 }));
 
-// ─── 8. Import Server Actions ────────────────────────────────────────────────
+// ─── 8. Import Canonical Backend Services ─────────────────────────────────────
+vi.mock("@schoolmitra/database/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => {
+    const m = (await import("@/db")) as any;
+    return m.withTenant ? m.withTenant(_schoolId, cb) : cb(m.db);
+  }),
+}));
 import {
-  commitStaffImportAction,
-  commitStudentImportAction,
-} from "../app/(admin)/school/import-center/actions";
+  commitStaffImportForActor as commitStaffImportAction,
+  commitStudentImportForActor as commitStudentImportAction,
+} from "@schoolmitra/backend/lib/admin/importCenterService";
 
 // ─── ADVERSARIAL CHALLENGER TEST SUITE ───────────────────────────────────────
 describe("Adversarial Recheck: Boundary & Schema Constraints", () => {

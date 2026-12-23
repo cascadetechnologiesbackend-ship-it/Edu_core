@@ -40,7 +40,7 @@ import {
   initiateTotpSetup,
 } from "@/lib/auth/totp";
 import { Readable } from "node:stream";
-import { signImpersonationToken } from "@/lib/impersonation";
+import { signImpersonationToken, verifyImpersonationToken } from "@/lib/impersonation";
 import {
   getCachedSession,
   requireAuth,
@@ -58,6 +58,7 @@ import {
 } from "../lib/dataExportService";
 import { exportPfEcrText } from "../lib/hr/hrService";
 import { getEligibleTeachers } from "../lib/academics/academicsCoreService";
+import { registerCheckpoint7Routes } from "./routes/checkpoint7Routes";
 import { generateAccountingExportForActor } from "../lib/accounting/accountingExportService";
 import {
   createRazorpayOrderForActor,
@@ -70,8 +71,23 @@ import { getCachedSchool } from "../lib/schoolCache";
 import { isAccountLocked } from "../lib/accountLockout";
 import { withAuthContext, withPlatformContext, withTenant } from "@schoolmitra/database/tenant";
 import { isRedisAvailable, redis } from "@/lib/rateLimiter";
-import { persistSecurityAuditEvent } from "@/lib/auditLogger";
+import { logPlatformAuditEvent, persistSecurityAuditEvent } from "@/lib/auditLogger";
 import { isDemoEmail } from "@/lib/demoGuardrails";
+import { getStudentFeedForActor } from "@/lib/student/studentService";
+import { StudentScopeError } from "@/lib/studentEventEngine/scopeResolver";
+import {
+  dismissTeacherFeedCardForActor,
+  getTeacherFeedForActor,
+} from "@/lib/teacher/teacherPagesService";
+import {
+  acceptSubstitutionForActor,
+  declineSubstitutionForActor,
+} from "@/lib/teacher/teacherClassOpsService";
+import {
+  dismissParentFeedCardForActor,
+  getParentBusTrackingForActor,
+  getParentFeedForActor,
+} from "@/lib/parent/parentService";
 
 const serverStartTime = Date.now();
 
@@ -202,7 +218,9 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
       status,
       service: "educore-backend",
       db: dbHealthy ? "connected" : "disconnected",
+      database: dbHealthy ? "ok" : "error",
       redis: redisHealthy ? "connected" : "unavailable",
+      valkey: redisHealthy ? "ok" : "degraded",
       version: process.env.NEXT_PUBLIC_APP_VERSION || "11.67.2",
       buildId:
         process.env.NEXT_PUBLIC_BUILD_ID ||
@@ -651,6 +669,32 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
   });
 
   app.delete("/api/auth/impersonate", async (_req, reply) => {
+    reply.clearCookie("sm_impersonation", { path: "/" });
+    return reply.code(200).send({ success: true });
+  });
+
+  app.post("/api/super-admin/impersonation/exit", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    if (!session?.user) {
+      return reply.code(401).send({ error: "Unauthorized" });
+    }
+    if (session.user.role !== "SUPER_ADMIN") {
+      return reply.code(403).send({ error: "Forbidden" });
+    }
+    const parsed = verifyImpersonationToken(impersonationToken ?? undefined);
+    if (parsed?.schoolId && parsed.superAdminId === session.user.id) {
+      await logPlatformAuditEvent({
+        superAdminId: session.user.id,
+        superAdminEmail: session.user.email ?? "",
+        action: "EXIT_IMPERSONATION",
+        targetSchoolId: parsed.schoolId,
+        entityType: "school",
+        entityId: parsed.schoolId,
+        metadata: {
+          schoolName: parsed.schoolName || "School Instance",
+        },
+      }).catch(() => {});
+    }
     reply.clearCookie("sm_impersonation", { path: "/" });
     return reply.code(200).send({ success: true });
   });
@@ -1325,6 +1369,275 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
         },
       ),
     );
+  });
+
+  // ─── Student & Teacher Feed / Substitution REST Routes ──────────────────────
+  app.get("/api/student/feed", async (req, reply) => {
+    const query = (req.query || {}) as { studentId?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const result = await getStudentFeedForActor(query.studentId ?? null);
+            if (!result) {
+              return reply.code(404).send({
+                error: "Student profile not linked to this account",
+                cards: [],
+              });
+            }
+            return reply.code(200).send(result);
+          } catch (err: any) {
+            if (err instanceof StudentScopeError) {
+              return reply
+                .code(err.statusCode || 404)
+                .send({ error: err.message });
+            }
+            const msg = String(err?.message || "Failed to assemble student feed");
+            const status = msg.startsWith("UNAUTHORIZED")
+              ? 401
+              : msg.startsWith("FORBIDDEN")
+                ? 403
+                : 500;
+            return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  app.get("/api/teacher/feed", async (req, reply) => {
+    const query = (req.query || {}) as { previewTeacherId?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const result = await getTeacherFeedForActor(query.previewTeacherId ?? null);
+            return reply.code(200).send(result);
+          } catch (err: any) {
+            const msg = String(err?.message || "Failed to assemble teacher feed");
+            const status = msg.startsWith("UNAUTHORIZED")
+              ? 401
+              : msg.startsWith("FORBIDDEN")
+                ? 403
+                : 500;
+            return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  app.post("/api/teacher/feed", async (req, reply) => {
+    const body = (req.body || {}) as { cardId?: string; cardType?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const result = await dismissTeacherFeedCardForActor(body);
+            return reply.code(200).send(result);
+          } catch (err: any) {
+            const msg = String(err?.message || "Failed to update teacher feed");
+            const status = msg.startsWith("UNAUTHORIZED")
+              ? 401
+              : msg.startsWith("FORBIDDEN")
+                ? 403
+                : 500;
+            return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  app.post("/api/teacher/substitutions/:id/accept", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const result = await acceptSubstitutionForActor(id);
+            return reply.code(200).send(result);
+          } catch (err: any) {
+            const msg = String(err?.message || "Failed to accept substitution");
+            const status = msg.startsWith("UNAUTHORIZED")
+              ? 401
+              : msg.startsWith("FORBIDDEN") || msg.includes("Unauthorized")
+                ? 403
+                : msg.includes("conflict")
+                  ? 400
+                  : 500;
+            return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  app.post("/api/teacher/substitutions/:id/decline", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = (req.body || {}) as { reason?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const result = await declineSubstitutionForActor(id, body.reason);
+            return reply.code(200).send(result);
+          } catch (err: any) {
+            const msg = String(err?.message || "Failed to decline substitution");
+            const status = msg.startsWith("UNAUTHORIZED")
+              ? 401
+              : msg.startsWith("FORBIDDEN") || msg.includes("Unauthorized")
+                ? 403
+                : 500;
+            return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  // ─── Parent Feed & Bus REST Routes ──────────────────────────────────────────
+  app.get("/api/parent/feed", async (req, reply) => {
+    const query = (req.query || {}) as { studentId?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const res = await getParentFeedForActor(query.studentId ?? null);
+            if (res.status !== 200) {
+              return reply.code(res.status).send({ error: res.error });
+            }
+            return reply.code(200).send({ success: true, cards: res.cards });
+          } catch (err: any) {
+            const msg = String(err?.message || "Failed to fetch parent feed");
+            const status = msg.startsWith("UNAUTHORIZED")
+              ? 401
+              : msg.startsWith("FORBIDDEN")
+                ? 403
+                : 500;
+            return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  app.post("/api/parent/feed", async (req, reply) => {
+    const body = (req.body || {}) as {
+      studentId?: string;
+      cardId?: string;
+      cardType?: string;
+    };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const res = await dismissParentFeedCardForActor(body);
+            if (res.status !== 200) {
+              return reply.code(res.status).send({ error: res.error });
+            }
+            return reply
+              .code(200)
+              .send({ success: true, timestamp: res.timestamp });
+          } catch (err: any) {
+            const msg = String(err?.message || "Failed to update card status");
+            const status = msg.startsWith("UNAUTHORIZED")
+              ? 401
+              : msg.startsWith("FORBIDDEN")
+                ? 403
+                : 500;
+            return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  app.get("/api/parent/bus", async (req, reply) => {
+    const query = (req.query || {}) as { studentId?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const res = await getParentBusTrackingForActor(query.studentId ?? null);
+            if (res.status !== 200) {
+              return reply.code(res.status).send({ error: res.error });
+            }
+            return reply.code(200).send({ success: true, ...res.data });
+          } catch (err: any) {
+            const msg = String(err?.message || "Failed to load bus tracking");
+            const status = msg.startsWith("UNAUTHORIZED")
+              ? 401
+              : msg.startsWith("FORBIDDEN")
+                ? 403
+                : 500;
+            return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  // ─── Checkpoint 7 REST Routes ──────────────────────────────────────────────
+  await registerCheckpoint7Routes(app, {
+    resolveVerifiedSession,
+    getClientIp,
   });
 
   // ─── tRPC Adapter (/trpc/*) ─────────────────────────────────────────────────

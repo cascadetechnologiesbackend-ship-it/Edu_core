@@ -1,30 +1,37 @@
 export const dynamic = "force-dynamic";
 
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { getTeacherConversations } from "@/lib/communicationLoop";
+import { redirect } from "next/navigation";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import { TeacherMessagesClient } from "./TeacherMessagesClient";
+import type { ConversationThreadSummary } from "./messagesActions";
 
 export const metadata = {
   title: "Parent Messages | Educator Workspace | SchoolMitra ERP",
-  description: "Direct academic inquiry threads with enrolled student guardians. Allocation-scoped & DPDP protected.",
+  description:
+    "Direct academic inquiry threads with enrolled student guardians. Allocation-scoped & DPDP protected.",
 };
 
 export default async function TeacherMessagesPage() {
-  const ctx = await requireAuth([
-    "TEACHER",
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-  ] as const);
-  const school = await requireSchool(ctx);
-
-  const threads = await getTeacherConversations(school.id, ctx.userId);
+  let res: {
+    success: boolean;
+    threads: ConversationThreadSummary[];
+    currentUserId: string;
+    error?: string;
+  };
+  try {
+    res = await serverTrpcQuery("communication.getTeacherConversations");
+  } catch (err: any) {
+    const msg = String(err?.message || "");
+    if (msg.includes("UNAUTHORIZED") || msg.includes("401")) {
+      redirect("/login");
+    }
+    throw err;
+  }
 
   return (
     <TeacherMessagesClient
-      initialThreads={threads}
-      currentUserId={ctx.userId}
+      initialThreads={res.threads || []}
+      currentUserId={res.currentUserId}
     />
   );
 }
-

@@ -1,22 +1,4 @@
-import { db, withTenant } from "@/db";
-import {
-  students,
-  resultSnapshots,
-  reportCardSetups,
-  resultSettings,
-  resultHolds,
-  feeInvoices,
-  classes,
-  auditLogs,
-  reportCards,
-  exams,
-  parentFeedCards,
-} from "@/db/schema";
-import { eq, and, isNull, isNotNull, sql } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
-import { decryptData } from "@/lib/encryption";
-import { getClientRequestContext } from "@/lib/requestContext";
-import { resolveResultVisibility } from "@/lib/gradeEngine";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import Link from "next/link";
 import {
   Award,
@@ -31,14 +13,24 @@ import {
   CreditCard,
 } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+
 export default async function ParentReportCardsPage({
   searchParams,
 }: {
   searchParams?: { studentId?: string };
 }) {
-  const session = await auth();
+  let data: any;
+  try {
+    data = await serverTrpcQuery(
+      "parent.getPortalReportCardsData",
+      searchParams?.studentId ? { studentId: searchParams.studentId } : undefined,
+    );
+  } catch {
+    data = { unauthenticated: true };
+  }
 
-  if (!session?.user?.id) {
+  if (data.unauthenticated) {
     return (
       <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 text-center text-xs text-slate-400">
         Please log in to view report cards.
@@ -46,49 +38,7 @@ export default async function ParentReportCardsPage({
     );
   }
 
-  const userId = session.user.id;
-  const userRole = (session.user.role as string) || "PARENT";
-  const userSchoolId = session.user.schoolId;
-  const isPrivileged = [
-    "ADMIN",
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-    "TEACHER",
-  ].includes(userRole);
-
-  // 1. Identify students linked to this parent/student, strictly scoped to tenant schoolId
-  let myStudents = await db.query.students.findMany({
-    where: and(
-      eq(students.primaryParentUserId, userId),
-      eq(students.isActive, true),
-      userSchoolId ? eq(students.schoolId, userSchoolId) : undefined,
-    ),
-  });
-
-  if (myStudents.length === 0 && userRole === "STUDENT") {
-    myStudents = await db.query.students.findMany({
-      where: and(
-        eq(students.userId, userId),
-        eq(students.isActive, true),
-        userSchoolId ? eq(students.schoolId, userSchoolId) : undefined,
-      ),
-    });
-  }
-
-  // Admin preview strictly requires explicit ?studentId= within tenant school
-  if (myStudents.length === 0 && isPrivileged && searchParams?.studentId) {
-    const previewStudent = await db.query.students.findFirst({
-      where: and(
-        eq(students.id, searchParams.studentId),
-        eq(students.isActive, true),
-        userSchoolId ? eq(students.schoolId, userSchoolId) : undefined,
-      ),
-    });
-    if (previewStudent) myStudents = [previewStudent];
-  }
-
-  if (myStudents.length === 0) {
+  if (data.restricted) {
     return (
       <div className="rounded-2xl border border-rose-900/40 bg-rose-950/20 p-6 text-center space-y-2">
         <h2 className="text-base font-bold text-rose-400">Access Restricted</h2>
@@ -99,190 +49,13 @@ export default async function ParentReportCardsPage({
     );
   }
 
-  const now = new Date();
-
-  // 2. Build report card datasets for all linked students
-  const studentReports: Array<{
-    student: typeof students.$inferSelect;
+  const studentReports = (data.studentReports || []) as Array<{
+    student: any;
     className: string;
     dueAmount: number;
-    snapshots: Array<{
-      id: string;
-      version: number;
-      frozenAt: Date;
-      setupName: string;
-      payload: any;
-      gateStatus: {
-        isAllowed: boolean;
-        isWithheld: boolean;
-        isScheduled: boolean;
-        releaseAt: Date | null;
-        isHold: boolean;
-        holdReason: string | null;
-        isHardFeeBlocked: boolean;
-        isSoftFeeWarning: boolean;
-      };
-    }>;
-    legacyCards: Array<
-      typeof reportCards.$inferSelect & {
-        exam?: typeof exams.$inferSelect | null;
-      }
-    >;
-  }> = [];
-
-  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
-  for (const st of myStudents) {
-    const reqCtx = getClientRequestContext();
-    // DPDP AUDIT LOGGING (RLS-safe via withTenant)
-    await insertTenantAuditLogSafely({
-      schoolId: st.schoolId,
-      userId,
-      userEmail: session.user.email || "unknown@portal",
-      userRole,
-      action: "READ",
-      tableName: "result_snapshots",
-      recordId: st.id,
-      ipAddress: reqCtx.ipAddress,
-      userAgent: reqCtx.userAgent,
-      metadata: { note: "Parent/Student accessed report card portal" },
-    });
-
-    // RC-C1: Write explicit viewedAt into parentFeedCards for ReportCardCard so feed engine knows it was opened
-    try {
-      await withTenant(st.schoolId, async (tx) => {
-        const rcCards = await tx.query.parentFeedCards.findMany({
-          where: and(
-            eq(parentFeedCards.studentId, st.id),
-            eq(parentFeedCards.cardType, "ReportCardCard")
-          ),
-        });
-        for (const card of rcCards) {
-          await tx
-            .update(parentFeedCards)
-            .set({
-              dismissedAt: now,
-              payload: sql`jsonb_set(COALESCE(${parentFeedCards.payload}, '{}'::jsonb), '{viewedAt}', ${JSON.stringify(now.toISOString())}::jsonb)`,
-              updatedAt: now,
-            })
-            .where(eq(parentFeedCards.id, card.id));
-        }
-      });
-    } catch (_err) {
-      // non-fatal view tracking
-    }
-
-    // Class display name
-    let className = "Standard / Class";
-    if (st.currentClassId) {
-      const cls = await db.query.classes.findFirst({
-        where: eq(classes.id, st.currentClassId),
-      });
-      if (cls) className = cls.displayName;
-    }
-
-    // Unpaid fee dues
-    const invoices = await db.query.feeInvoices.findMany({
-      where: and(
-        eq(feeInvoices.schoolId, st.schoolId),
-        eq(feeInvoices.studentId, st.id),
-        isNull(feeInvoices.deletedAt),
-      ),
-      columns: { balanceAmount: true, status: true },
-    });
-
-    let dueAmountPaise = 0;
-    for (const inv of invoices) {
-      if (inv.status === "CANCELLED" || inv.status === "WAIVED") continue;
-      const balPaise = Math.round(parseFloat(inv.balanceAmount || "0") * 100);
-      if (balPaise > 0) dueAmountPaise += balPaise;
-    }
-    const dueAmount = dueAmountPaise / 100;
-
-    // Query S8 result snapshots
-    const rawSnapshots = await db.query.resultSnapshots.findMany({
-      where: and(
-        eq(resultSnapshots.schoolId, st.schoolId),
-        eq(resultSnapshots.studentId, st.id),
-        eq(resultSnapshots.isCurrent, true),
-      ),
-      with: { setup: true },
-      orderBy: (t, { desc }) => [desc(t.frozenAt)],
-    });
-
-    const evaluatedSnapshots = await Promise.all(
-      rawSnapshots.map(async (snap) => {
-        const [settings, hold] = await Promise.all([
-          db.query.resultSettings.findFirst({
-            where: and(
-              eq(resultSettings.schoolId, st.schoolId),
-              eq(resultSettings.setupId, snap.setupId),
-            ),
-          }),
-          db.query.resultHolds.findFirst({
-            where: and(
-              eq(resultHolds.schoolId, st.schoolId),
-              eq(resultHolds.setupId, snap.setupId),
-              eq(resultHolds.studentId, st.id),
-            ),
-          }),
-        ]);
-
-        const feeThreshold = parseFloat(settings?.feeLockThresholdAmount || "0");
-        const isHardFeeBlocked =
-          settings?.feeLockMode === "HARD" && dueAmount > feeThreshold;
-        const isSoftFeeWarning =
-          settings?.feeLockMode === "SOFT" && dueAmount > feeThreshold;
-
-        const visibility = resolveResultVisibility({
-          isPublished: !settings?.withholdAll,
-          scheduledPublishAt: settings?.releaseAt ?? null,
-          feeBlocked: isHardFeeBlocked,
-          adminHold: Boolean(hold),
-          adminHoldReason: hold?.reason ?? null,
-        });
-
-        const isAllowed = visibility.isVisible;
-        const isWithheld = visibility.status === "UNPUBLISHED";
-        const isScheduled = visibility.status === "SCHEDULED";
-        const isHold = visibility.status === "WITHHELD_ADMIN";
-        const releaseAt = settings?.releaseAt ?? null;
-        const holdReason = hold?.reason ?? null;
-
-        return {
-          id: snap.id,
-          version: snap.version,
-          frozenAt: snap.frozenAt,
-          setupName: snap.setup?.name || "Term Evaluation",
-          payload: snap.payload,
-          gateStatus: {
-            isAllowed,
-            isWithheld,
-            isScheduled,
-            releaseAt,
-            isHold,
-            holdReason,
-            isHardFeeBlocked,
-            isSoftFeeWarning,
-          },
-        };
-      }),
-    );
-
-    // Query legacy reportCards
-    const legacyCards = await db.query.reportCards.findMany({
-      where: eq(reportCards.studentId, st.id),
-      with: { exam: true },
-      orderBy: (t, { desc }) => [desc(t.generatedAt)],
-    });
-
-    studentReports.push({
-      student: st,
-      className,
-      dueAmount,
-      snapshots: evaluatedSnapshots,
-      legacyCards,
-    });
-  }
+    snapshots: any[];
+    legacyCards: any[];
+  }>;
 
   return (
     <div className="space-y-6">
@@ -338,9 +111,7 @@ export default async function ParentReportCardsPage({
       {/* ─── 2. Student Cards ─────────────────────────────────────────────────── */}
       <div className="space-y-6">
         {studentReports.map(({ student, className, dueAmount, snapshots, legacyCards }) => {
-          const studentName = `${decryptData(student.firstNameEncrypted) || ""} ${
-            decryptData(student.lastNameEncrypted) || ""
-          }`.trim() || "Student";
+          const studentName = student.studentName || "Student";
 
           return (
             <div

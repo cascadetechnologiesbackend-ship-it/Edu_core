@@ -3,8 +3,8 @@ import {
   executeProvisionSchool,
   topUpSchoolProvision,
   dryRunProvisionSchool,
-} from "../lib/provisioningEngine";
-import { getCanonicalBlueprint } from "../lib/canonicalBlueprints";
+} from "@schoolmitra/backend/lib/provisioningEngine";
+import { getCanonicalBlueprint } from "@schoolmitra/backend/lib/canonicalBlueprints";
 
 // ─── High-Fidelity Stateful In-Memory Database Mock with Real Constraint Checks ─
 const { mockDb } = vi.hoisted(() => {
@@ -742,7 +742,7 @@ describe("Milestone 1 Adversarial Challenge: Bell Schedule & Top-Up Provisioning
       expect(dryRun.prospectiveCounts?.bellSchedulePeriods).toBe(8);
       expect(dryRun.preview?.bellSchedule?.length).toBe(8);
       // Breaks are excluded from preview
-      expect(dryRun.preview?.bellSchedule?.every((s) => !s.toLowerCase().includes("break"))).toBe(true);
+      expect(dryRun.preview?.bellSchedule?.every((s: string) => !s.toLowerCase().includes("break"))).toBe(true);
     });
 
     it("should prevent dry run provisioning when school is already provisioned", async () => {

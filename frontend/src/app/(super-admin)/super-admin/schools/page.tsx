@@ -1,8 +1,6 @@
-import { db } from "@/db";
-import { schools } from "@/db/schema";
-import { desc } from "drizzle-orm";
 import { SchoolManagementClient, SchoolItem } from "./SchoolManagementClient";
 import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 
 export const metadata = {
   title: "School Tenants Directory | Super Admin",
@@ -14,9 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function SchoolsPage() {
   await requireSuperAdminPlatformPage("/super-admin/schools");
 
-  const allSchools = await db.query.schools.findMany({
-    orderBy: [desc(schools.createdAt)],
-  });
+  const allSchools = await serverTrpcQuery<any[]>("platform.getSchoolsDirectory");
 
   const serializedSchools: SchoolItem[] = allSchools.map((s) => ({
     id: s.id,

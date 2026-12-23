@@ -1,10 +1,7 @@
-import { db } from "@/db";
-import { platformAnnouncements, schools, platformAnnouncementReads } from "@/db/schema";
-import { count, eq, desc } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { Bell, Send, ShieldAlert, CheckCircle2, Clock, Trash2, Megaphone } from "lucide-react";
-import { requireAuth } from "@/lib/serverAuth";
 import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
+import { serverTrpcMutation, serverTrpcQuery } from "@/lib/serverApiClient";
 
 export const metadata = {
   title: "Broadcast Center | Super Admin",
@@ -13,22 +10,18 @@ export const metadata = {
 
 async function broadcastAnnouncementAction(formData: FormData) {
   "use server";
-  const authCtx = await requireAuth(["SUPER_ADMIN"]);
+  const title = (formData.get("title") as string) || "";
+  const body = (formData.get("body") as string) || "";
+  const targetType = (formData.get("targetType") as "ALL" | "SPECIFIC") || "ALL";
+  const targetSchoolId = (formData.get("targetSchoolId") as string) || "";
 
-  const title = formData.get("title") as string;
-  const body = formData.get("body") as string;
-  const targetType = formData.get("targetType") as string; // ALL or SPECIFIC
-  const targetSchoolId = formData.get("targetSchoolId") as string;
+  if (!title.trim() || !body.trim()) return;
 
-  if (!title || !body) return;
-
-  const target_school_ids = targetType === "SPECIFIC" && targetSchoolId ? [targetSchoolId] : null;
-
-  await db.insert(platformAnnouncements).values({
+  await serverTrpcMutation("platform.broadcastAnnouncement", {
     title,
     body,
-    sentBy: authCtx.userId,
-    targetSchoolIds: target_school_ids,
+    targetType,
+    targetSchoolId: targetSchoolId || undefined,
   });
 
   revalidatePath("/super-admin/announcements");
@@ -37,13 +30,10 @@ async function broadcastAnnouncementAction(formData: FormData) {
 export default async function AnnouncementsPage() {
   await requireSuperAdminPlatformPage("/super-admin/announcements");
 
-  const allSchools = await db.query.schools.findMany({
-    orderBy: [desc(schools.name)],
-  });
-
-  const announcements = await db.query.platformAnnouncements.findMany({
-    orderBy: [desc(platformAnnouncements.createdAt)],
-  });
+  const { allSchools, announcements } = await serverTrpcQuery<{
+    allSchools: Array<{ id: string; name: string; city: string | null }>;
+    announcements: Array<any>;
+  }>("platform.getAnnouncementsData");
 
   return (
     <div className="space-y-8">

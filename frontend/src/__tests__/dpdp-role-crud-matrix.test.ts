@@ -19,23 +19,23 @@ import {
 } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import {
-  checkParentConsentStatus,
-  generateConsentChangeOtp,
-  submitParentLoginConsent,
-  submitConsentChange,
-  raiseRightsRequest,
-  raiseGrievanceTicket,
-  fetchStudentCompleteData,
-} from "../app/(parent)/portal/actions";
+  checkParentConsentStatusForActor as checkParentConsentStatus,
+  generateConsentChangeOtpForActor as generateConsentChangeOtp,
+  submitParentLoginConsentForActor as submitParentLoginConsent,
+  submitConsentChangeForActor as submitConsentChange,
+  raiseRightsRequestForActor as raiseRightsRequest,
+  raiseGrievanceTicketForActor as raiseGrievanceTicket,
+  fetchStudentCompleteDataForActor as fetchStudentCompleteData,
+} from "@schoolmitra/backend/lib/parent/parentPortalService";
 import {
-  toggleLegalHold,
-  createVendor,
-  updateVendorDpaStatus,
-  reportDataBreach,
-  markBreachBoardNotified,
-  resolveRightsRequest,
-  resolveGrievance,
-} from "../app/(admin)/dpdp/actions";
+  toggleLegalHoldForActor as toggleLegalHold,
+  createVendorForActor as createVendor,
+  updateVendorDpaStatusForActor as updateVendorDpaStatus,
+  reportDataBreachForActor as reportDataBreach,
+  markBreachBoardNotifiedForActor as markBreachBoardNotified,
+  resolveRightsRequestForActor as resolveRightsRequest,
+  resolveGrievanceForActor as resolveGrievance,
+} from "@schoolmitra/backend/lib/admin/adminOpsService";
 import { encryptData } from "@/lib/encryption";
 
 // Mock next/navigation & next/cache
@@ -199,11 +199,11 @@ describe("DPDP Act 2023 End-to-End Multi-Role CRUD Verification", () => {
       schoolId,
     };
 
-    const res = await checkParentConsentStatus();
+    const res = (await checkParentConsentStatus()) as any;
     expect(res.success).toBe(true);
     expect(res.needsConsent).toBe(true);
     expect(res.students?.length).toBeGreaterThan(0);
-    expect(res.students?.some((s) => s.id === studentId)).toBe(true);
+    expect(res.students?.some((s: any) => s.id === studentId)).toBe(true);
   });
 
   it("submitParentLoginConsent records parent consent under withTenant isolation", async () => {
@@ -255,7 +255,7 @@ describe("DPDP Act 2023 End-to-End Multi-Role CRUD Verification", () => {
       schoolId,
     };
 
-    const recheck = await checkParentConsentStatus();
+    const recheck = (await checkParentConsentStatus()) as any;
     expect(recheck.success).toBe(true);
     expect(recheck.needsConsent).toBe(false);
     expect(recheck.students?.length).toBe(0);
@@ -318,11 +318,11 @@ describe("DPDP Act 2023 End-to-End Multi-Role CRUD Verification", () => {
       schoolId,
     };
 
-    const rightsRes = await raiseRightsRequest({
+    const rightsRes = (await raiseRightsRequest({
       studentId,
       requestType: "ACCESS",
       description: "Request complete PII and academic history copy under DPDP Section 11",
-    });
+    })) as any;
 
     expect(rightsRes.success).toBe(true);
     expect(rightsRes.ticketNumber).toBeDefined();
@@ -380,10 +380,10 @@ describe("DPDP Act 2023 End-to-End Multi-Role CRUD Verification", () => {
       schoolId,
     };
 
-    const grRes = await raiseGrievanceTicket({
+    const grRes = (await raiseGrievanceTicket({
       subject: "Data Processing Inquiry",
       description: "Query regarding retention timeline for transport route data",
-    });
+    })) as any;
 
     expect(grRes.success).toBe(true);
     grievanceTicket = grRes.ticketNumber!;
@@ -431,7 +431,7 @@ describe("DPDP Act 2023 End-to-End Multi-Role CRUD Verification", () => {
       schoolId,
     };
 
-    const dataRes = await fetchStudentCompleteData(studentId);
+    const dataRes = (await fetchStudentCompleteData(studentId)) as any;
     expect(dataRes.success).toBe(true);
     expect(dataRes.data?.studentInfo?.admissionNumber).toBe(`DPDP-ADM-${runId}`);
     expect(dataRes.data?.studentInfo?.firstName).toBe("Aarav");

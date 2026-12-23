@@ -1,17 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import React from "react";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { db, withTenant } from "@/db";
-import {
-  students,
-  feeInvoices,
-  feePayments,
-  feeQueries,
-  feeInstallmentPlans,
-} from "@/db/schema";
-import { eq, and, or, desc, asc, inArray } from "drizzle-orm";
-import { decryptData } from "@/lib/encryption";
+import { redirect } from "next/navigation";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import Link from "next/link";
 import {
   Receipt,
@@ -39,19 +30,21 @@ export default async function ParentFeesPage({
 }: {
   searchParams?: { studentId?: string; invoiceId?: string };
 }) {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-    "PARENT",
-  ] as const);
-  const school = await requireSchool(ctx);
+  let data: any;
+  try {
+    data = await serverTrpcQuery("parent.getFeesPageData", {
+      ...(searchParams?.studentId ? { studentId: searchParams.studentId } : {}),
+      ...(searchParams?.invoiceId ? { invoiceId: searchParams.invoiceId } : {}),
+    });
+  } catch (err: any) {
+    const msg = String(err?.message || "");
+    if (msg.includes("UNAUTHORIZED") || msg.includes("401")) {
+      redirect("/login");
+    }
+    throw err;
+  }
 
-  // 1. Fetch parent's active students via authoritative shared resolver
-  const { resolveParentWards } = await import("@schoolmitra/backend/parentEventEngine/resolveParentWards");
-  const studentRows = await resolveParentWards(ctx, school.id, searchParams?.studentId);
-
-  if (studentRows.length === 0) {
+  if (data.empty) {
     return (
       <div className="py-12 text-center text-slate-400 text-sm">
         No active student found for fee records.
@@ -59,96 +52,25 @@ export default async function ParentFeesPage({
     );
   }
 
-  const selectedStudentId = searchParams?.studentId || studentRows[0]!.id;
-  const currentStudent =
-    studentRows.find((s) => s.id === selectedStudentId) || studentRows[0]!;
-
-  const studentDisplayName = currentStudent.fullName;
-
-  // 2. Fetch Invoices, Items, Payments, and Queries for this student
-  const { invoices, payments, queries, siblingDetails, installmentPlans } = await withTenant(school.id, async (tx) => {
-    const invList = await tx.query.feeInvoices.findMany({
-      where: and(
-        eq(feeInvoices.studentId, currentStudent.id),
-        eq(feeInvoices.schoolId, school.id)
-      ),
-      orderBy: [desc(feeInvoices.dueDate)],
-    });
-
-    const payList = await tx.query.feePayments.findMany({
-      where: and(
-        eq(feePayments.studentId, currentStudent.id),
-        eq(feePayments.schoolId, school.id),
-        eq(feePayments.isCancelled, false)
-      ),
-      orderBy: [desc(feePayments.paymentDate)],
-    });
-
-    const queryList = await tx.query.feeQueries.findMany({
-      where: and(
-        eq(feeQueries.studentId, currentStudent.id),
-        eq(feeQueries.schoolId, school.id)
-      ),
-      orderBy: [desc(feeQueries.createdAt)],
-    });
-
-    const installmentPlanList = await tx.query.feeInstallmentPlans.findMany({
-      where: and(
-        eq(feeInstallmentPlans.studentId, currentStudent.id),
-        eq(feeInstallmentPlans.schoolId, school.id),
-        inArray(feeInstallmentPlans.status, ["PENDING_APPROVAL", "ACTIVE"]),
-      ),
-      with: { items: true },
-    });
-
-    // Sibling invoices with outstanding balances (OP12)
-    const siblings: SiblingFeeDetail[] = [];
-    if (studentRows.length > 1) {
-      const allStudentIds = studentRows.map((s) => s.id);
-      const siblingInvs = await tx.query.feeInvoices.findMany({
-        where: and(
-          inArray(feeInvoices.studentId, allStudentIds),
-          eq(feeInvoices.schoolId, school.id),
-          or(
-            eq(feeInvoices.status, "PENDING"),
-            eq(feeInvoices.status, "PARTIAL"),
-            eq(feeInvoices.status, "OVERDUE")
-          )
-        ),
-        orderBy: [asc(feeInvoices.dueDate)],
-      });
-
-      for (const s of studentRows) {
-        const studentInvs = siblingInvs.filter((inv) => inv.studentId === s.id);
-        if (studentInvs.length > 0) {
-          const sName = s.fullName || `Student ${s.admissionNumber}`;
-
-          for (const inv of studentInvs) {
-            const balPaise = Math.round(Number(inv.balanceAmount || 0) * 100);
-            const latePaise = Math.round(Number(inv.lateFeeAmount || 0) * 100);
-            siblings.push({
-              studentId: s.id,
-              studentName: sName,
-              admissionNumber: s.admissionNumber,
-              invoiceId: inv.id,
-              invoiceNumber: inv.invoiceNumber || "Invoice",
-              termName: (inv.term as string) || "Term Fee",
-              balanceAmount: balPaise / 100,
-              lateFeeAmount: latePaise / 100,
-            });
-          }
-        }
-      }
-    }
-
-    return {
-      invoices: invList,
-      payments: payList,
-      queries: queryList,
-      siblingDetails: siblings,
-      installmentPlans: installmentPlanList,
-    };
-  });
+  const {
+    studentRows,
+    currentStudent,
+    studentDisplayName,
+    invoices,
+    payments,
+    queries,
+    siblingDetails,
+    installmentPlans,
+  } = data as {
+    studentRows: any[];
+    currentStudent: any;
+    studentDisplayName: string;
+    invoices: any[];
+    payments: any[];
+    queries: any[];
+    siblingDetails: SiblingFeeDetail[];
+    installmentPlans: any[];
+  };
 
   const selectedInvoice = searchParams?.invoiceId
     ? invoices.find((inv) => inv.id === searchParams.invoiceId)

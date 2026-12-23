@@ -9,50 +9,22 @@ vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
 }));
 
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn(async () => ({
-    userId: "admin-1",
-    email: "admin@school.org",
-    role: "SCHOOL_ADMIN",
-    schoolId: "school-101",
+vi.mock("@/lib/serverApiClient", () => ({
+  serverTrpcQuery: vi.fn(async () => ({
+    allowed: true,
+    schoolInfo: { name: "Delhi Academy of Sciences", udiseCode: "DAS-01" },
+    pushStats: { total: 1, delivered: 1, failed: 0, deferred: 0, skipped: 0 },
+    smsStats: { total: 0, sent: 0, failed: 0, queued: 0, todaySent: 0, dailyCap: 500, remainingCap: 500 },
+    recentLogs: {
+      push: [
+        { id: "p-1", schoolId: "school-101", title: "Results Released", body: "Term 1 Results", status: "DELIVERED", createdAt: new Date() },
+      ],
+      sms: [],
+    },
+    webPushOk: true,
+    smsOk: true,
+    emailOk: true,
   })),
-}));
-
-vi.mock("@/lib/routeGuards", () => ({
-  assertRouteAccess: vi.fn(() => ({ allowed: true })),
-}));
-
-vi.mock("@/lib/tenant", () => ({
-  withTenant: vi.fn(async (schoolId: string, cb: any) => {
-    const tx = {
-      query: {
-        schools: {
-          findFirst: vi.fn(async () => ({ name: "Delhi Academy of Sciences", udiseCode: "DAS-01" })),
-        },
-        pushNotificationLogs: {
-          findMany: vi.fn(async () => [
-            { id: "p-1", schoolId: "school-101", title: "Results Released", body: "Term 1 Results", status: "DELIVERED", createdAt: new Date() },
-          ]),
-        },
-        smsLogs: {
-          findMany: vi.fn(async () => []),
-        },
-      },
-    };
-    return await cb(tx);
-  }),
-}));
-
-vi.mock("@schoolmitra/backend/lib/webPushDispatcher", () => ({
-  isWebPushConfigured: vi.fn(() => true),
-}));
-
-vi.mock("@schoolmitra/backend/lib/sms", () => ({
-  isSmsConfigured: vi.fn(() => true),
-}));
-
-vi.mock("@schoolmitra/backend/lib/email", () => ({
-  isEmailConfigured: vi.fn(() => true),
 }));
 
 describe("S25 Layer L6: Mobile Law & Universal Touch-Target Ergonomics (390px, min-h-[38px])", () => {

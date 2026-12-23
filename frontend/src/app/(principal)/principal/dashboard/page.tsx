@@ -1,9 +1,9 @@
 export const dynamic = "force-dynamic";
 
 import React from "react";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertQueryBudget } from "@schoolmitra/database";
-import { getPrincipalConsoleMetrics } from "@/lib/roleConsoleEngine";
+import { redirect } from "next/navigation";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import type { PrincipalConsoleMetrics } from "@/types/principal";
 import { PrincipalDashboardClient } from "./PrincipalDashboardClient";
 import Link from "next/link";
 import {
@@ -13,7 +13,6 @@ import {
   UserCheck,
   Users,
   FileText,
-  AlertCircle,
   ArrowRight,
   Sparkles,
 } from "lucide-react";
@@ -24,13 +23,25 @@ export const metadata = {
 };
 
 export default async function PrincipalDashboardPage() {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
-  const school = await requireSchool(ctx);
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) {
+    redirect("/login");
+  }
+  if (
+    !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(authRes.user.role)
+  ) {
+    redirect("/login");
+  }
 
-  const metrics = await assertQueryBudget(
-    async () => getPrincipalConsoleMetrics(school.id),
-    { maxQueries: 20, label: "Principal Dashboard" }
-  );
+  const { schoolName, metrics } = await serverTrpcQuery<{
+    success: boolean;
+    schoolName: string;
+    metrics: PrincipalConsoleMetrics;
+  }>("principal.getDashboardMetrics");
+  const school = {
+    id: authRes.school.id,
+    name: schoolName || authRes.school.name,
+  };
 
   const safeApprovalQueue = metrics.approvalQueue ?? {
     pendingMarksApprovals: [],

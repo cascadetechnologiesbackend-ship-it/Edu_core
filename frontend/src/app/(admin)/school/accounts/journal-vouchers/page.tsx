@@ -1,11 +1,13 @@
 import React from "react";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { redirect } from "next/navigation";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import { getJournalVouchersAction, getChartOfAccountsForJVAction } from "./actions";
 import { JournalVouchersClient } from "./JournalVouchersClient";
 
 export const metadata = {
   title: "Journal Vouchers & Contra Entries | SchoolMitra",
-  description: "Record cash-bank contra entries and multi-row general journal adjustments.",
+  description:
+    "Record cash-bank contra entries and multi-row general journal adjustments.",
 };
 
 interface PageProps {
@@ -15,9 +17,17 @@ interface PageProps {
 }
 
 export default async function JournalVouchersPage({ searchParams }: PageProps) {
-  // RBAC: SUPER_ADMIN, SCHOOL_ADMIN, ACCOUNTANT, PRINCIPAL (read-only for non-admins)
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT", "PRINCIPAL"] as const);
-  const school = await requireSchool(ctx);
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) {
+    redirect("/login");
+  }
+  if (
+    !["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT", "PRINCIPAL"].includes(
+      authRes.user.role,
+    )
+  ) {
+    redirect("/dashboard");
+  }
 
   const [vouchersRes, accountsRes] = await Promise.all([
     getJournalVouchersAction({ sourceType: searchParams.sourceType }),
@@ -30,7 +40,7 @@ export default async function JournalVouchersPage({ searchParams }: PageProps) {
         initialVouchers={vouchersRes.items}
         chartAccounts={accountsRes.accounts}
         bankAccounts={accountsRes.bankAccounts}
-        userRole={ctx.role}
+        userRole={authRes.user.role}
       />
     </div>
   );

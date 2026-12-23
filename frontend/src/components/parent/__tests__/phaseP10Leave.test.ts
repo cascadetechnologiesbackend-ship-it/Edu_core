@@ -137,14 +137,20 @@ describe("Phase P10: Student Leave Requests (Workflow OP3 + AC-P16 + RC-C1)", ()
       "../../../../../frontend/src/app/(parent)/parent/dashboard/page.tsx"
     );
     const content = fs.readFileSync(dashboardFile, "utf-8");
+    const backendSvcContent = fs.readFileSync(
+      path.resolve(__dirname, "../../../../../backend/src/lib/parent/parentService.ts"),
+      "utf-8",
+    );
 
     // Must NOT contain the old broad auditLogs fallback query
     expect(content).not.toContain("tableName: 'students'");
     expect(content).not.toContain("action: 'READ'");
     expect(content).not.toContain("AuditLogSnapshot");
+    expect(backendSvcContent).not.toContain("AuditLogSnapshot");
 
-    // Must explicitly document RC-C1 hardening
-    expect(content).toContain("RC-C1 Hardening");
+    // Parent dashboard uses Fastify serverTrpcQuery backed by resolveParentWards (RC-C1 hardening)
+    expect(content).toContain("serverTrpcQuery");
+    expect(backendSvcContent).toContain("resolveParentWards");
   });
 
   // ─── 6. 24h SLA Auto-Reminder Logic ───────────────────────────────────────────

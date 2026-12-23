@@ -139,11 +139,11 @@ describe("Academic Feed Specification v1.0: End-to-End Acceptance Audit (AC-1 to
 
   // ─── AC-7: Unify Ward Scoping & Eliminate demoStudent Fallback ───────────────
   it("AC-7: resolveParentWards enforces schoolId + primaryParentUserId + isActive; demoStudent deleted", () => {
-    const portalActionsPath = path.resolve(
+    const portalSvcPath = path.resolve(
       __dirname,
-      "../../../app/(parent)/portal/actions.ts"
+      "../../../../../backend/src/lib/parent/parentPortalService.ts"
     );
-    const content = fs.readFileSync(portalActionsPath, "utf-8");
+    const content = fs.readFileSync(portalSvcPath, "utf-8");
 
     expect(content).toContain("resolveParentWards");
     expect(content).not.toContain("demoStudent");
@@ -446,27 +446,27 @@ describe("Academic Feed Specification v1.0: End-to-End Acceptance Audit (AC-1 to
 
   // ─── AC-14: Teacher Homework CRUD Scope Enforcement & Submissions Roster ────
   it("AC-14: Teacher homework actions enforce teacher allocation scope and PII scanning", () => {
-    const hwActionsPath = path.resolve(
+    const hwSvcPath = path.resolve(
       __dirname,
-      "../../../app/(teacher)/teacher/homework/homeworkActions.ts"
+      "../../../../../backend/src/lib/teacher/teacherAssessmentOpsService.ts"
     );
-    const content = fs.readFileSync(hwActionsPath, "utf-8");
+    const content = fs.readFileSync(hwSvcPath, "utf-8");
 
     expect(content).toContain("sectionSubjectTeachers");
     expect(content).toContain("scanContentForPII");
-    expect(content).toContain("getHomeworkSubmissionsRoster");
-    expect(content).toContain("updateSubmissionGradeAction");
+    expect(content).toContain("getHomeworkSubmissionsRosterForActor");
+    expect(content).toContain("updateSubmissionGradeForActor");
   });
 
   // ─── AC-15: Syllabus Tracker Read-Only & Pace InsightCard ────────────────────
   it("AC-15: Syllabus Tracker renders read-only units/chapters/topics with taught badges and pace insight", () => {
-    const sylActionsPath = path.resolve(
+    const sylSvcPath = path.resolve(
       __dirname,
-      "../../../app/(teacher)/teacher/syllabus/syllabusActions.ts"
+      "../../../../../backend/src/lib/teacher/teacherClassOpsService.ts"
     );
-    const content = fs.readFileSync(sylActionsPath, "utf-8");
+    const content = fs.readFileSync(sylSvcPath, "utf-8");
 
-    expect(content).toContain("getTeacherSyllabusData");
+    expect(content).toContain("getTeacherSyllabusDataForActor");
     expect(content).toContain("paceInsight");
     expect(content).toContain("AHEAD");
     expect(content).toContain("ON_TRACK");
@@ -554,7 +554,7 @@ describe("Academic Feed Specification v1.0: End-to-End Acceptance Audit (AC-1 to
       const fullPath = path.resolve(__dirname, relPath);
       const content = fs.readFileSync(fullPath, "utf-8");
       // Must enforce auth context
-      expect(content).toMatch(/requireAuth|getCachedSession|getTeacher/);
+      expect(content).toMatch(/serverTrpcQuery|getBackendServerAuth|requireAuth|getCachedSession|getTeacher/);
     }
 
     const parentPages = [
@@ -568,7 +568,7 @@ describe("Academic Feed Specification v1.0: End-to-End Acceptance Audit (AC-1 to
     for (const relPath of parentPages) {
       const fullPath = path.resolve(__dirname, relPath);
       const content = fs.readFileSync(fullPath, "utf-8");
-      expect(content).toMatch(/requireAuth|getCachedSession|resolveParentWards|fetchParentStudentDocuments/);
+      expect(content).toMatch(/serverTrpcQuery|getBackendServerAuth|requireAuth|getCachedSession|resolveParentWards|fetchParentStudentDocuments/);
     }
   });
 

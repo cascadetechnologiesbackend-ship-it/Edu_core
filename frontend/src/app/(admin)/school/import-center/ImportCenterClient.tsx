@@ -44,9 +44,9 @@ import {
   validateStaffImportAction,
   commitStaffImportAction,
   DryRunValidationResult,
+  DryRunValidationSummary,
   ImportCommitResult,
 } from "./actions";
-import { type DryRunValidationSummary } from "@schoolmitra/backend/lib/bulkImportResilience";
 
 export interface ImportExportJobSummary {
   jobId: string;
@@ -1004,7 +1004,7 @@ ADM-2026-003,3250,2026-12-01`;
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
                   ✓ {dryRunSummary.validRowsCount} Valid
                 </span>
-                {dryRunSummary.duplicatesCount > 0 && (
+                {(dryRunSummary.duplicatesCount ?? 0) > 0 && (
                   <span className="px-2.5 py-1 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400">
                     ℹ {dryRunSummary.duplicatesCount} Existing / Duplicate
                   </span>

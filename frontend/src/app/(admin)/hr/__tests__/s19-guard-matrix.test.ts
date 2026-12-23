@@ -219,9 +219,16 @@ vi.mock("@/db", async (importOriginal) => {
   };
 });
 
-// Import tested surfaces
-import { createHomeworkAction } from "../../../(teacher)/teacher/homework/homeworkActions";
-import { markTopicTaughtAction } from "../../../(teacher)/teacher/syllabus/syllabusActions";
+vi.mock("@/lib/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => {
+    const { db } = await import("@/db");
+    return cb(db);
+  }),
+}));
+
+// Import tested surfaces (canonical Fastify backend services post-Phase 2.7 migration)
+import { createHomeworkForActor as createHomeworkAction } from "../../../../../../backend/src/lib/teacher/teacherAssessmentOpsService";
+import { markTopicTaughtForActor as markTopicTaughtAction } from "../../../../../../backend/src/lib/teacher/teacherClassOpsService";
 import {
   resolveTeacherScope,
   clearTeacherScopeCache,

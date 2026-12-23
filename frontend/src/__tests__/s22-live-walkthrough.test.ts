@@ -302,7 +302,7 @@ vi.mock("@/lib/tenant", async () => {
   return { withTenant: mod.withTenant };
 });
 
-import { sendParentTeacherMessage } from "../app/(parent)/parent/messages/actions";
+import { sendParentTeacherMessageForActor as sendParentTeacherMessage } from "@schoolmitra/backend/lib/communication/communicationService";
 import {
   resolveChildTeachers,
   getParentConversations,

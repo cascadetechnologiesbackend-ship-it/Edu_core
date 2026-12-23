@@ -1,13 +1,12 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import { getBackendServerAuth } from "@/lib/serverApiClient";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
 import BottomNav from "@/components/layout/BottomNav";
 import PwaHeader from "@/components/layout/PwaHeader";
 import { GraduationCap, ShieldAlert } from "lucide-react";
 import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
-import { resolveStudentScope } from "@/lib/studentEventEngine/scopeResolver";
 
 export const metadata: Metadata = {
   title: {
@@ -54,10 +53,7 @@ export default async function StudentLayout({
   let isAccountDisabled = false;
   if (session.user.role === "STUDENT" && session.user.schoolId) {
     try {
-      const scope = await resolveStudentScope(session.user.id, {
-        schoolId: session.user.schoolId,
-        role: "STUDENT",
-      });
+      const scope = await serverTrpcQuery<{ isAccountDisabled: boolean }>("student.getLayoutScope");
       isAccountDisabled = scope.isAccountDisabled;
     } catch {
       // Scope resolution errors handled individually on pages
