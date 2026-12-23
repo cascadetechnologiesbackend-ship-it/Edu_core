@@ -1,15 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// ─── 1. Mock React cache to prevent memoization across tests ───────────────────
-vi.mock("react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react")>();
-  return {
-    ...actual,
-    cache: <T extends (...args: any[]) => any>(fn: T): T => fn,
-  };
-});
-
-// ─── 2. Hoisted State and Mocks ────────────────────────────────────────────────
 const {
   activeSessionRef,
   e2eDatastore,
@@ -24,40 +14,44 @@ const {
 } = vi.hoisted(() => {
   const activeSessionRef = {
     current: {
-      userId: "admin-uuid",
+      userId: "user-admin-01",
       role: "SCHOOL_ADMIN",
       schoolId: "school-e2e-123",
       email: "admin@school.edu",
-    } as any,
+    },
   };
 
   const e2eDatastore = {
     schoolId: "school-e2e-123",
-    department: { id: "dept-math-1", name: "Mathematics" },
-    designation: { id: "desig-tgt-math", name: "TGT Mathematics", isTeaching: true },
     teachers: [
       {
-        id: "staff-priya",
+        id: "staff-priya-01",
         userId: "user-priya-01",
         schoolId: "school-e2e-123",
         employeeCode: "FAC001",
+        firstName: "Priya",
+        lastName: "Sharma",
         firstNameEncrypted: "Priya",
         lastNameEncrypted: "Sharma",
         emailEncrypted: "priya@school.edu",
         isActive: true,
+        leaveStatus: "ACTIVE",
         designation: { id: "desig-tgt-math", name: "TGT Mathematics", isTeaching: true },
         department: { id: "dept-math-1", name: "Mathematics" },
         user: { id: "user-priya-01", email: "priya@school.edu", isActive: true },
       },
       {
-        id: "staff-vikram",
+        id: "staff-vikram-02",
         userId: "user-vikram-02",
         schoolId: "school-e2e-123",
         employeeCode: "FAC002",
+        firstName: "Vikram",
+        lastName: "Seth",
         firstNameEncrypted: "Vikram",
         lastNameEncrypted: "Seth",
         emailEncrypted: "vikram@school.edu",
         isActive: true,
+        leaveStatus: "ACTIVE",
         designation: { id: "desig-tgt-math", name: "TGT Mathematics", isTeaching: true },
         department: { id: "dept-math-1", name: "Mathematics" },
         user: { id: "user-vikram-02", email: "vikram@school.edu", isActive: true },
@@ -191,9 +185,15 @@ const {
       userRoles: {
         findMany: mockUserRolesFindMany,
       },
+      leaveRequests: {
+        findMany: vi.fn(async () => []),
+      },
       academicYears: {
         findFirst: vi.fn(async () => ({ id: "ay-2026", schoolId: "school-e2e-123", isActive: true })),
         findMany: vi.fn(async () => [{ id: "ay-2026", schoolId: "school-e2e-123", isActive: true }]),
+      },
+      schools: {
+        findFirst: vi.fn(async () => ({ id: "school-e2e-123", featureFlags: {} })),
       },
       classTeacherAssignments: {
         findFirst: vi.fn(async () => null),
@@ -220,109 +220,84 @@ const {
   };
 });
 
-// ─── 3. Mock Next.js & Auth Modules ───────────────────────────────────────────
-vi.mock("@/lib/auth", () => ({
-  auth: vi.fn(async () => activeSessionRef.current),
-}));
-
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn(async (allowedRoles?: readonly string[]) => {
-    if (
-      allowedRoles &&
-      allowedRoles.length > 0 &&
-      !allowedRoles.includes(activeSessionRef.current.role)
-    ) {
-      throw new Error(`FORBIDDEN: requires roles [${allowedRoles.join(", ")}]`);
-    }
-    return activeSessionRef.current;
-  }),
-  requireSchool: vi.fn(async () => ({ id: activeSessionRef.current.schoolId, name: "E2E School" })),
-  getCachedSession: vi.fn(async () => activeSessionRef.current),
-}));
-
-vi.mock("next/cache", () => ({
-  revalidatePath: vi.fn(),
-}));
-
-vi.mock("next/headers", () => ({
-  headers: vi.fn(() => ({
-    get: vi.fn((name: string) => (name === "user-agent" ? "vitest" : "127.0.0.1")),
-    entries: vi.fn(() => []),
-  })),
-  cookies: vi.fn(() => ({ get: vi.fn(() => undefined) })),
-}));
-
-vi.mock("@/db", () => ({
-  db: {
-    ...mockTx,
-    transaction: vi.fn(async (cb: any) => cb(mockTx)),
-    execute: vi.fn().mockResolvedValue([]),
-  },
-  withTenant: vi.fn(async (_schoolId: string, cb: any) => cb(mockTx)),
-}));
-
-vi.mock("@/lib/tenant", () => ({
-  withTenant: vi.fn(async (_schoolId: string, cb: any) => cb(mockTx)),
-  withPlatformContext: vi.fn(async (cb: any) => cb(mockTx)),
+vi.mock("@/lib/requestContext", () => ({
+  getClientRequestContext: vi.fn(() => ({ ipAddress: "127.0.0.1", userAgent: "vitest" })),
 }));
 
 vi.mock("@/lib/encryption", () => ({
-  decryptData: vi.fn((val: string) => val || ""),
-  encryptData: vi.fn((val: string) => `enc_${val}`),
+  decryptData: vi.fn((val: string) => val),
+  encryptData: vi.fn((val: string) => val),
 }));
 
 vi.mock("@/lib/teacherEventEngine/scopeResolver", () => ({
   clearTeacherScopeCache: vi.fn(),
 }));
 
-// Import Domain Modules
-import { getCanonicalTeachingStaff } from "@/lib/teachingStaffShim";
-import {
-  saveSection,
-  batchUpdateClassSubjectMappings,
-  getTeachersList,
-} from "../actions";
-import { assignSectionTeacher } from "../actions/class-setup.actions";
-import { assertTeacherTeaches } from "@/lib/examPermissions";
-import { getTeacherWorkloadReport } from "../actions/reports.actions";
+vi.mock("@/db", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    db: mockTx,
+    withTenant: vi.fn(async (_schoolId: string, cb: (tx: any) => Promise<any>) => cb(mockTx)),
+  };
+});
 
-describe("Layer L8: End-to-End Teacher Assignment Population Walkthrough", () => {
+vi.mock("@schoolmitra/database/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: (tx: any) => Promise<any>) => cb(mockTx)),
+}));
+
+import { getCanonicalTeachingStaff, invalidateTeachingStaffCache } from "@/lib/hr/teachingStaffService";
+import {
+  getTeachersList as getTeachersListSvc,
+  batchUpdateClassSubjectMappings as batchUpdateSvc,
+  saveSection as saveSectionSvc,
+} from "@/lib/academics/academicsCoreService";
+import { assignSectionTeacher as assignSectionTeacherSvc } from "@/lib/academics/classSetupService";
+import { assertTeacherTeaches } from "@/lib/examPermissions";
+import { getTeacherWorkloadReport as getWorkloadSvc } from "@/lib/academics/reportsService";
+
+const getTeachersList = () => getTeachersListSvc(activeSessionRef.current.schoolId);
+const batchUpdateClassSubjectMappings = (data: Parameters<typeof batchUpdateSvc>[1]) =>
+  batchUpdateSvc(activeSessionRef.current, data);
+const saveSection = (data: Parameters<typeof saveSectionSvc>[1]) =>
+  saveSectionSvc(activeSessionRef.current, data);
+const assignSectionTeacher = (data: Parameters<typeof assignSectionTeacherSvc>[1]) =>
+  assignSectionTeacherSvc(activeSessionRef.current, data);
+const getTeacherWorkloadReport = () => getWorkloadSvc(activeSessionRef.current);
+
+describe("End-to-End Academics Teacher Assignment Population & Cross-Surface Reflection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    invalidateTeachingStaffCache(e2eDatastore.schoolId);
+    e2eDatastore.sections[0]!.classTeacherId = null;
+    e2eDatastore.sections[1]!.classTeacherId = null;
+    e2eDatastore.classSubjects[0]!.assignedTeacherId = null;
+    e2eDatastore.sectionSubjectTeachers.length = 0;
 
     mockStaffFindMany.mockResolvedValue(e2eDatastore.teachers);
-    mockRolesFindFirst.mockResolvedValue({ id: "role-teacher-id", name: "TEACHER" });
-    mockUserRolesFindMany.mockResolvedValue([]);
-
+    mockRolesFindFirst.mockResolvedValue({ id: "role-teacher", name: "TEACHER" });
+    mockUserRolesFindMany.mockResolvedValue([
+      { userId: "user-priya-01", roleId: "role-teacher" },
+      { userId: "user-vikram-02", roleId: "role-teacher" },
+    ]);
     mockClassesFindFirst.mockResolvedValue(e2eDatastore.classes[0]);
-    mockSectionsFindFirst.mockImplementation(async (opts?: any) => {
-      return e2eDatastore.sections[0];
-    });
-
+    mockSectionsFindFirst.mockResolvedValue(e2eDatastore.sections[0]);
     mockClassSubjectsFindFirst.mockResolvedValue(e2eDatastore.classSubjects[0]);
     mockSectionSubjectTeachersFindFirst.mockResolvedValue(null);
   });
 
-  it("executes the complete 9-step teacher assignment population and downstream reflection lifecycle", async () => {
-    // ─── Step 1: Create Department + Designation with isTeaching: true ──────────
-    expect(e2eDatastore.department.name).toBe("Mathematics");
-    expect(e2eDatastore.designation.name).toBe("TGT Mathematics");
-    expect(e2eDatastore.designation.isTeaching).toBe(true);
-
-    // ─── Step 2: Onboard Teacher Staff Member & Verify Canonical Appearance ─────
+  it("populates canonical teachers through dropdown -> lead -> section override -> class teacher -> exam perms -> workload", async () => {
     const canonicalStaff = await getCanonicalTeachingStaff(e2eDatastore.schoolId);
     expect(canonicalStaff).toHaveLength(2);
     expect(canonicalStaff[0]!.name).toBe("Priya Sharma");
     expect(canonicalStaff[0]!.employeeCode).toBe("FAC001");
     expect(canonicalStaff[0]!.classificationConflict).toBe(false);
 
-    // Verify appearance in academics dropdown (which formats displayName)
     const teacherDropdownList = await getTeachersList();
     expect(teacherDropdownList).toHaveLength(2);
     expect(teacherDropdownList[0]!.displayName).toBe("Priya Sharma (FAC001)");
     expect(teacherDropdownList[1]!.displayName).toBe("Vikram Seth (FAC002)");
 
-    // ─── Step 3: Assign Teacher as Lead Teacher in Class 8 Mathematics in Matrix ─
     mockClassSubjectsFindFirst.mockResolvedValueOnce(null);
     const mappingResult = await batchUpdateClassSubjectMappings({
       toAdd: [
@@ -339,7 +314,6 @@ describe("Layer L8: End-to-End Teacher Assignment Population Walkthrough", () =>
     expect(mappingResult.success).toBe(true);
     expect(e2eDatastore.classSubjects[0]!.assignedTeacherId).toBe("user-priya-01");
 
-    // ─── Step 4: Assign Section Override for Section 8-B to Teacher 2 ────────────
     mockSectionsFindFirst.mockResolvedValueOnce(e2eDatastore.sections[1]);
     const overrideResult = await assignSectionTeacher({
       classSubjectId: "cs-math-8",
@@ -355,7 +329,6 @@ describe("Layer L8: End-to-End Teacher Assignment Population Walkthrough", () =>
     expect(sec8bOverride!.teacherId).toBe("user-vikram-02");
     expect(sec8bOverride!.sectionId).toBe("sec-8b");
 
-    // ─── Step 5: Assign Teacher as Class Teacher of Section 8-A in ClassroomsTab ─
     const sectionResult = await saveSection({
       id: "sec-8a",
       classId: "class-8",
@@ -365,18 +338,13 @@ describe("Layer L8: End-to-End Teacher Assignment Population Walkthrough", () =>
     expect(sectionResult.success).toBe(true);
     expect(e2eDatastore.sections[0]!.classTeacherId).toBe("user-priya-01");
 
-    // ─── Step 6: Verify Teacher PWA Scope Reflection ─────────────────────────────
-    // Teacher 1 (Priya): Class Teacher of 8-A
     expect(e2eDatastore.sections[0]!.classTeacherId).toBe("user-priya-01");
-    // Teacher 2 (Vikram): Section Override on 8-B
     expect(
       e2eDatastore.sectionSubjectTeachers.some(
         (sst) => sst.sectionId === "sec-8b" && sst.teacherId === "user-vikram-02",
       ),
     ).toBe(true);
 
-    // ─── Step 7: Verify Exam Grading Permissions Boundary ────────────────────────
-    // Teacher 1 grading Section 8-A: Authorized via lead class teacher mapping
     const priya8AGrading = await assertTeacherTeaches({
       teacherId: "user-priya-01",
       schoolId: e2eDatastore.schoolId,
@@ -386,7 +354,6 @@ describe("Layer L8: End-to-End Teacher Assignment Population Walkthrough", () =>
     });
     expect(priya8AGrading).toBe(true);
 
-    // Teacher 2 grading Section 8-B: Authorized via section override
     mockSectionSubjectTeachersFindFirst.mockResolvedValueOnce({
       id: "sst-1",
       schoolId: e2eDatastore.schoolId,
@@ -404,13 +371,12 @@ describe("Layer L8: End-to-End Teacher Assignment Population Walkthrough", () =>
     });
     expect(vikram8BGrading).toBe(true);
 
-    // Teacher 1 grading Section 8-B: Fails closed because Section 8-B was overridden by Vikram
     mockSectionSubjectTeachersFindFirst.mockResolvedValueOnce({
       id: "sst-1",
       schoolId: e2eDatastore.schoolId,
       classSubjectId: "cs-math-8",
       sectionId: "sec-8b",
-      teacherId: "user-vikram-02", // Vikram is override teacher
+      teacherId: "user-vikram-02",
       isActive: true,
     });
     const priya8BGrading = await assertTeacherTeaches({
@@ -422,8 +388,6 @@ describe("Layer L8: End-to-End Teacher Assignment Population Walkthrough", () =>
     });
     expect(priya8BGrading).toBe(false);
 
-    // ─── Step 8: Verify Workload Report Reflection ───────────────────────────────
-    // Attach teacher relation for classSubjects query
     e2eDatastore.classSubjects[0]!.teacher = {
       id: "user-priya-01",
       email: "priya@school.edu",
@@ -449,8 +413,6 @@ describe("Layer L8: End-to-End Teacher Assignment Population Walkthrough", () =>
     expect(vikramWorkload).toBeDefined();
     expect(vikramWorkload!.totalPeriodsPerWeek).toBe(6);
 
-    // ─── Step 9: Verify HR 360 Reflection ───────────────────────────────────────
-    // Confirm staff record has isTeaching: true and associated academic links
     expect(e2eDatastore.teachers[0]!.designation.isTeaching).toBe(true);
     expect(e2eDatastore.classSubjects[0]!.assignedTeacherId).toBe(e2eDatastore.teachers[0]!.userId);
     expect(e2eDatastore.sections[0]!.classTeacherId).toBe(e2eDatastore.teachers[0]!.userId);

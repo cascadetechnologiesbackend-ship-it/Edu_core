@@ -16,8 +16,8 @@ import {
 } from "lucide-react";
 import { AppModal } from "@/components/ui/AppModal";
 import { Stepper } from "@/components/ui/Stepper";
-import { mapGradeLevelToClassGroup, ClassGroup } from "@/lib/examBoardBlueprints";
-import { getCanonicalSortOrder } from "@/lib/academicOrdering";
+import { mapGradeLevelToClassGroup, type ClassGroup } from "@/lib/academicsClientHelpers";
+import { getCanonicalSortOrder } from "@/components/academics/AcademicBlockTabs";
 import { toast } from "sonner";
 
 type Teacher = {

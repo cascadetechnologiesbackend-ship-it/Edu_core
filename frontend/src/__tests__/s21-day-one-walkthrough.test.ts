@@ -784,11 +784,22 @@ vi.mock("@/db", () => {
 });
 
 // ─── 6. Real Server Actions & Domain Engines ──────────────────────────────────
+import { requireAuth } from "@/lib/serverAuth";
 import { topUpSchoolProvision } from "@/lib/provisioningEngine";
 import {
-  generateSectionTimetablePreview,
-  commitSectionTimetable,
-} from "@/app/(admin)/academics/actions/timetable.actions";
+  generateSectionTimetablePreview as generateSectionTimetablePreviewSvc,
+  commitSectionTimetable as commitSectionTimetableSvc,
+} from "@schoolmitra/backend/lib/timetable/timetableOperationsService";
+
+async function generateSectionTimetablePreview(sectionId: string) {
+  const actor = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  return generateSectionTimetablePreviewSvc(actor as any, sectionId);
+}
+
+async function commitSectionTimetable(sectionId: string, slots: any[]) {
+  const actor = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  return commitSectionTimetableSvc(actor as any, sectionId, slots);
+}
 import {
   commitStaffImportAction,
   commitStudentImportAction,

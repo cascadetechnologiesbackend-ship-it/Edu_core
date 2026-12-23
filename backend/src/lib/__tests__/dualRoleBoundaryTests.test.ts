@@ -317,20 +317,20 @@ describe("S16 Layer L8: Six Dual-Role Boundary Tests & Guard Matrix", () => {
 
   // ─── Mirror Integrity Test ──────────────────────────────────────────────
   it("Mirror Integrity: sections.classTeacherId remains backward-compatible mirror of class_teacher_assignments", () => {
-    const actionsPath = path.resolve(
+    const routerPath = path.resolve(
       __dirname,
-      "../../../../frontend/src/app/(admin)/academics/actions/teacher-assignment.actions.ts"
+      "../../server/routers/academics.ts"
     );
     const corePath = path.resolve(
       __dirname,
-      "../../../../frontend/src/app/(admin)/academics/actions/teacher-assignment.core.ts"
+      "../hr/teacherAllocationCore.ts"
     );
-    expect(fs.existsSync(actionsPath)).toBe(true);
+    expect(fs.existsSync(routerPath)).toBe(true);
     expect(fs.existsSync(corePath)).toBe(true);
-    const actionsContent = fs.readFileSync(actionsPath, "utf-8");
+    const routerContent = fs.readFileSync(routerPath, "utf-8");
     const coreContent = fs.readFileSync(corePath, "utf-8");
 
-    expect(actionsContent).toContain("upsertClassTeacherAssignmentCore");
+    expect(routerContent).toContain("upsertClassTeacherAssignmentCore");
     // Verifies transactional mirror write into sections.classTeacherId
     expect(coreContent).toContain("classTeacherId: params.teacherId");
   });

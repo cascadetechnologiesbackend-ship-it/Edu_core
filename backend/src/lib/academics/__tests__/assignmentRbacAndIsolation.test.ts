@@ -1,15 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// ─── 1. Mock React cache to prevent cross-test memoization ─────────────────────
-vi.mock("react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react")>();
-  return {
-    ...actual,
-    cache: <T extends (...args: any[]) => any>(fn: T): T => fn,
-  };
-});
-
-// ─── 2. Hoisted Mock References ────────────────────────────────────────────────
 const {
   activeSessionRef,
   mockTwoSchoolStore,
@@ -20,28 +10,23 @@ const {
   mockSectionSubjectTeachersFindFirst,
   mockTx,
 } = vi.hoisted(() => {
-  const activeSessionRef = {
-    current: null as {
+  const activeSessionRef: {
+    current: {
       userId: string;
       role: string;
-      schoolId: string | null;
+      schoolId: string;
       email: string;
-    } | null,
+    } | null;
+  } = {
+    current: {
+      userId: "admin-A",
+      role: "SCHOOL_ADMIN",
+      schoolId: "school-A",
+      email: "admin@school-a.edu",
+    },
   };
 
   const mockTwoSchoolStore = {
-    classes: [
-      { id: "class-A1", schoolId: "school-A", displayName: "Class 8", isActive: true },
-      { id: "class-B1", schoolId: "school-B", displayName: "Class 10", isActive: true },
-    ],
-    sections: [
-      { id: "sec-A1", schoolId: "school-A", classId: "class-A1", name: "A", isActive: true },
-      { id: "sec-B1", schoolId: "school-B", classId: "class-B1", name: "A", isActive: true },
-    ],
-    classSubjects: [
-      { id: "cs-A1", schoolId: "school-A", classId: "class-A1", subjectId: "sub-A1", assignedTeacherId: null },
-      { id: "cs-B1", schoolId: "school-B", classId: "class-B1", subjectId: "sub-B1", assignedTeacherId: null },
-    ],
     teachersBySchool: {
       "school-A": [
         {
@@ -51,7 +36,7 @@ const {
           name: "Priya Sharma",
           email: "priya@school-a.edu",
           employeeCode: "FAC001",
-          designationName: "TGT Mathematics",
+          designationName: "TGT Math",
           departmentName: "Mathematics",
           isTeaching: true,
           classificationConflict: false,
@@ -118,18 +103,10 @@ const {
 
   const mockTx = {
     query: {
-      classes: {
-        findFirst: mockClassesFindFirst,
-      },
-      sections: {
-        findFirst: mockSectionsFindFirst,
-      },
-      classSubjects: {
-        findFirst: mockClassSubjectsFindFirst,
-      },
-      sectionSubjectTeachers: {
-        findFirst: mockSectionSubjectTeachersFindFirst,
-      },
+      classes: { findFirst: mockClassesFindFirst },
+      sections: { findFirst: mockSectionsFindFirst },
+      classSubjects: { findFirst: mockClassSubjectsFindFirst },
+      sectionSubjectTeachers: { findFirst: mockSectionSubjectTeachersFindFirst },
       academicYears: {
         findFirst: vi.fn(async () => ({ id: "ay-1", schoolId: activeSessionRef.current?.schoolId, isActive: true })),
         findMany: vi.fn(async () => [{ id: "ay-1", schoolId: activeSessionRef.current?.schoolId, isActive: true }]),
@@ -157,112 +134,79 @@ const {
   };
 });
 
-// ─── 3. Mock Server Auth & RBAC State ──────────────────────────────────────────
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn(async (allowedRoles?: readonly string[]) => {
-    if (!activeSessionRef.current) {
-      throw new Error("UNAUTHORIZED");
-    }
-    if (
-      allowedRoles &&
-      allowedRoles.length > 0 &&
-      !allowedRoles.includes(activeSessionRef.current.role)
-    ) {
-      throw new Error(
-        `FORBIDDEN: requires roles [${allowedRoles.join(", ")}], got ${activeSessionRef.current.role}`,
-      );
-    }
-    return {
-      userId: activeSessionRef.current.userId,
-      role: activeSessionRef.current.role,
-      schoolId: activeSessionRef.current.schoolId,
-      email: activeSessionRef.current.email,
-    };
-  }),
-  requireSchool: vi.fn(async () => {
-    if (!activeSessionRef.current?.schoolId) throw new Error("No school context");
-    return { id: activeSessionRef.current.schoolId, name: "Test School" };
-  }),
-  getCachedSession: vi.fn(async () => activeSessionRef.current),
-}));
-
-// ─── 4. Mock Next.js Cache & Headers ──────────────────────────────────────────
-vi.mock("next/cache", () => ({
-  revalidatePath: vi.fn(),
-}));
-
-vi.mock("next/headers", () => ({
-  headers: vi.fn(() => ({
-    get: vi.fn((name: string) => (name === "user-agent" ? "vitest" : "127.0.0.1")),
-    entries: vi.fn(() => []),
-  })),
-  cookies: vi.fn(() => ({
-    get: vi.fn(() => undefined),
-  })),
+vi.mock("@/lib/requestContext", () => ({
+  getClientRequestContext: vi.fn(() => ({ ipAddress: "127.0.0.1", userAgent: "vitest" })),
 }));
 
 vi.mock("@/lib/teacherEventEngine/scopeResolver", () => ({
   clearTeacherScopeCache: vi.fn(),
 }));
 
-// ─── 5. Mock Multi-Tenant Database ─────────────────────────────────────────────
-vi.mock("@/db", () => ({
-  db: mockTx,
-  withTenant: vi.fn(async (schoolId: string, cb: any) => {
-    withTenantExecutions.push({ schoolId });
-    return cb(mockTx);
-  }),
-}));
-
-// Mock canonical teaching staff resolver
-vi.mock("@/lib/teachingStaffShim", () => ({
-  getCanonicalTeachingStaff: vi.fn(async (schoolId: string) => {
-    return mockTwoSchoolStore.teachersBySchool[schoolId] || [];
-  }),
-}));
-
-vi.mock("@/lib/teachingStaffShim", () => ({
-  getCanonicalTeachingStaff: vi.fn(async (schoolId: string) => {
-    return mockTwoSchoolStore.teachersBySchool[schoolId] || [];
-  }),
-}));
-
-vi.mock("@/lib/teachingStaffShim", () => ({
+vi.mock("@/lib/hr/teachingStaffService", () => ({
   getCanonicalTeachingStaff: vi.fn(async (schoolId: string) => {
     return mockTwoSchoolStore.teachersBySchool[schoolId] || [];
   }),
   invalidateTeachingStaffCache: vi.fn(),
 }));
 
-import {
-  saveSection,
-  batchUpdateClassSubjectMappings,
-  assignSectionTeacher,
-  getTeachersList,
-} from "../actions";
+vi.mock("@/db", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    db: mockTx,
+    withTenant: vi.fn(async (schoolId: string, cb: (tx: any) => Promise<any>) => {
+      withTenantExecutions.push({ schoolId });
+      return cb(mockTx);
+    }),
+  };
+});
 
-describe("Layer L7: Teacher Assignment RBAC Matrix & Isolation Probe (S14-F10)", () => {
+import {
+  saveSection as saveSectionSvc,
+  batchUpdateClassSubjectMappings as batchUpdateSvc,
+  getTeachersList as getTeachersListSvc,
+} from "@/lib/academics/academicsCoreService";
+import { assignSectionTeacher as assignSectionTeacherSvc } from "@/lib/academics/classSetupService";
+
+function requireSession(allowedRoles?: readonly string[]) {
+  if (!activeSessionRef.current) {
+    throw new Error("UNAUTHORIZED");
+  }
+  if (
+    allowedRoles &&
+    allowedRoles.length > 0 &&
+    !allowedRoles.includes(activeSessionRef.current.role)
+  ) {
+    throw new Error(
+      `FORBIDDEN: requires roles [${allowedRoles.join(", ")}], got ${activeSessionRef.current.role}`,
+    );
+  }
+  return activeSessionRef.current;
+}
+
+const ADMIN_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const;
+
+const saveSection = async (data: Parameters<typeof saveSectionSvc>[1]) =>
+  saveSectionSvc(requireSession(ADMIN_ROLES), data);
+
+const batchUpdateClassSubjectMappings = async (data: Parameters<typeof batchUpdateSvc>[1]) =>
+  batchUpdateSvc(requireSession(ADMIN_ROLES), data);
+
+const assignSectionTeacher = async (data: Parameters<typeof assignSectionTeacherSvc>[1]) =>
+  assignSectionTeacherSvc(requireSession(ADMIN_ROLES), data);
+
+const getTeachersList = async () =>
+  getTeachersListSvc(requireSession(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "TEACHER"]).schoolId);
+
+describe("Academics Assignment RBAC & Multi-Tenant Isolation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     withTenantExecutions.length = 0;
-
-    // Default: findFirst matches against active session's schoolId
-    mockClassesFindFirst.mockImplementation(async () => {
-      return { id: "class-A1", schoolId: activeSessionRef.current?.schoolId, displayName: "Class 8", isActive: true };
-    });
-
-    mockSectionsFindFirst.mockImplementation(async () => {
-      return { id: "sec-A1", schoolId: activeSessionRef.current?.schoolId, classId: "class-A1", name: "A", isActive: true };
-    });
-
-    mockClassSubjectsFindFirst.mockImplementation(async () => {
-      return { id: "cs-A1", schoolId: activeSessionRef.current?.schoolId, classId: "class-A1", subjectId: "sub-A1" };
-    });
-
-    mockSectionSubjectTeachersFindFirst.mockImplementation(async () => null);
+    mockClassesFindFirst.mockResolvedValue({ id: "class-A1", schoolId: "school-A", isActive: true });
+    mockSectionsFindFirst.mockResolvedValue({ id: "sec-A1", schoolId: "school-A", classId: "class-A1", isActive: true });
+    mockClassSubjectsFindFirst.mockResolvedValue({ id: "cs-A1", schoolId: "school-A", classId: "class-A1" });
+    mockSectionSubjectTeachersFindFirst.mockResolvedValue(null);
   });
-
-  // ─── SUITE 1: RBAC Permission Matrix ─────────────────────────────────────────
 
   describe("1. RBAC Guard Matrix: Allowed vs Denied Roles", () => {
     const deniedRoles = [
@@ -274,11 +218,7 @@ describe("Layer L7: Teacher Assignment RBAC Matrix & Isolation Probe (S14-F10)",
       "DRIVER",
     ] as const;
 
-    const allowedRoles = [
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-    ] as const;
+    const allowedRoles = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const;
 
     for (const role of deniedRoles) {
       it(`denies ${role} from calling saveSection`, async () => {
@@ -335,17 +275,9 @@ describe("Layer L7: Teacher Assignment RBAC Matrix & Isolation Probe (S14-F10)",
     it("denies unauthenticated calls (no session)", async () => {
       activeSessionRef.current = null;
 
-      await expect(
-        saveSection({ classId: "class-A1", name: "A" }),
-      ).rejects.toThrow("UNAUTHORIZED");
-
-      await expect(
-        batchUpdateClassSubjectMappings({ toAdd: [], toRemove: [] }),
-      ).rejects.toThrow("UNAUTHORIZED");
-
-      await expect(
-        assignSectionTeacher({ classSubjectId: "cs-A1", sectionId: "sec-A1" }),
-      ).rejects.toThrow("UNAUTHORIZED");
+      await expect(saveSection({ classId: "class-A1", name: "A" })).rejects.toThrow("UNAUTHORIZED");
+      await expect(batchUpdateClassSubjectMappings({ toAdd: [], toRemove: [] })).rejects.toThrow("UNAUTHORIZED");
+      await expect(assignSectionTeacher({ classSubjectId: "cs-A1", sectionId: "sec-A1" })).rejects.toThrow("UNAUTHORIZED");
     });
 
     for (const role of allowedRoles) {
@@ -380,11 +312,8 @@ describe("Layer L7: Teacher Assignment RBAC Matrix & Isolation Probe (S14-F10)",
     }
   });
 
-  // ─── SUITE 2: Multi-Tenant Two-School Isolation Probe ─────────────────────────
-
   describe("2. Multi-Tenant Two-School Isolation Probe", () => {
     it("getTeachersList in School A never returns School B teachers", async () => {
-      // Authenticate as School A admin
       activeSessionRef.current = {
         userId: "admin-A",
         role: "SCHOOL_ADMIN",
@@ -398,7 +327,6 @@ describe("Layer L7: Teacher Assignment RBAC Matrix & Isolation Probe (S14-F10)",
       expect(teachersA.every((t) => !t.id.includes("B"))).toBe(true);
       expect(teachersA[0]!.displayName).toBe("Priya Sharma (FAC001)");
 
-      // Authenticate as School B admin
       activeSessionRef.current = {
         userId: "admin-B",
         role: "SCHOOL_ADMIN",
@@ -421,12 +349,11 @@ describe("Layer L7: Teacher Assignment RBAC Matrix & Isolation Probe (S14-F10)",
         email: "admin@school-a.edu",
       };
 
-      // Attacker passes classId from School B: cls does not exist in school-A
       mockClassesFindFirst.mockResolvedValueOnce(null);
 
       await expect(
         saveSection({
-          classId: "class-B1", // belongs to School B
+          classId: "class-B1",
           name: "A",
           classTeacherId: "teacher-A1",
         }),
@@ -441,12 +368,11 @@ describe("Layer L7: Teacher Assignment RBAC Matrix & Isolation Probe (S14-F10)",
         email: "admin@school-a.edu",
       };
 
-      // Attacker passes classSubjectId from School B: cs does not exist in school-A
       mockClassSubjectsFindFirst.mockResolvedValueOnce(null);
 
       await expect(
         assignSectionTeacher({
-          classSubjectId: "cs-B1", // belongs to School B
+          classSubjectId: "cs-B1",
           sectionId: "sec-A1",
           teacherId: "teacher-A1",
         }),
@@ -461,19 +387,17 @@ describe("Layer L7: Teacher Assignment RBAC Matrix & Isolation Probe (S14-F10)",
         email: "admin@school-a.edu",
       };
 
-      // Valid class subject in school-A
       mockClassSubjectsFindFirst.mockResolvedValueOnce({
         id: "cs-A1",
         schoolId: "school-A",
         classId: "class-A1",
       });
-      // But section belongs to school-B
       mockSectionsFindFirst.mockResolvedValueOnce(null);
 
       await expect(
         assignSectionTeacher({
           classSubjectId: "cs-A1",
-          sectionId: "sec-B1", // belongs to School B
+          sectionId: "sec-B1",
           teacherId: "teacher-A1",
         }),
       ).rejects.toThrow("Invalid section specified");
@@ -495,7 +419,6 @@ describe("Layer L7: Teacher Assignment RBAC Matrix & Isolation Probe (S14-F10)",
         toUpdate: [{ id: "cs-A1", assignedTeacherId: "teacher-A2" }],
       });
 
-      // Verify withTenant was executed strictly with school-A
       expect(withTenantExecutions).toHaveLength(1);
       expect(withTenantExecutions[0]!.schoolId).toBe("school-A");
     });

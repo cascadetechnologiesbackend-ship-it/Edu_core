@@ -1,82 +1,56 @@
 import { Metadata } from "next";
-import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
-import { db, withTenant } from "@/db";
-import { classes, schools } from "@/db/schema";
-import { and, asc, eq, isNull } from "drizzle-orm";
-import { getActiveAcademicYear } from "../../actions/auth-helper";
-import { getBellScheduleWithMeta } from "../../actions/timetable.actions";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import BellScheduleClient from "./BellScheduleClient";
 
 export const metadata: Metadata = {
   title: "Bell Schedule Studio",
-  description: "Configure class-wise weekday and Saturday half-day bell schedules.",
+  description:
+    "Configure class-wise weekday and Saturday half-day bell schedules.",
 };
 
 export default async function BellSchedulePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ classId?: string; dayPattern?: string }> | { classId?: string; dayPattern?: string };
+  searchParams?:
+    | Promise<{ classId?: string; dayPattern?: string }>
+    | { classId?: string; dayPattern?: string };
 }) {
-  const session = await auth();
-  if (!session?.user?.id || !session?.user?.schoolId) {
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id || !auth?.user?.schoolId) {
     redirect("/login");
   }
 
-  const schoolId = session.user.schoolId;
-  const resolvedParams = searchParams ? await Promise.resolve(searchParams) : {};
-  const role = session.user.role;
-  const isAdmin = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(role);
+  const resolvedParams = searchParams
+    ? await Promise.resolve(searchParams)
+    : {};
+  const isAdmin = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(
+    auth.user.role,
+  );
 
-  const [schoolRow, activeYear] = await Promise.all([
-    db.query.schools.findFirst({
-      where: eq(schools.id, schoolId),
-      columns: { board: true },
-    }),
-    getActiveAcademicYear(schoolId).catch(() => null),
-  ]);
-
-  const classList = activeYear
-    ? await withTenant(schoolId, async (tx) =>
-        tx.query.classes.findMany({
-          where: and(
-            eq(classes.schoolId, schoolId),
-            eq(classes.academicYearId, activeYear.id),
-            eq(classes.isActive, true),
-            isNull(classes.deletedAt),
-          ),
-          columns: {
-            id: true,
-            gradeLevel: true,
-            displayName: true,
-            sortOrder: true,
-          },
-          orderBy: [asc(classes.sortOrder)],
-        }),
-      )
-    : [];
-
-  const initialClassId =
-    resolvedParams.classId && classList.some((c) => c.id === resolvedParams.classId)
-      ? resolvedParams.classId
-      : null;
-  const initialDayPattern: "WEEKDAY" | "SATURDAY" =
-    resolvedParams.dayPattern === "SATURDAY" ? "SATURDAY" : "WEEKDAY";
-
-  const initialMeta = await getBellScheduleWithMeta({
-    classId: initialClassId,
-    dayPattern: initialDayPattern,
-  }).catch(() => ({ periods: [], source: "SCHOOL_DEFAULT" as const }));
+  const data = await serverTrpcQuery<{
+    initialPeriods: any[];
+    initialSource: "CLASS_CUSTOM" | "SCHOOL_DEFAULT";
+    initialClassId: string | null;
+    initialDayPattern: "WEEKDAY" | "SATURDAY";
+    classes: any[];
+    schoolBoard: string;
+  }>("timetable.getBellSchedulePageData", {
+    ...(resolvedParams.classId ? { classId: resolvedParams.classId } : {}),
+    ...(resolvedParams.dayPattern
+      ? { dayPattern: resolvedParams.dayPattern }
+      : {}),
+  });
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       <BellScheduleClient
-        initialPeriods={initialMeta.periods as any}
-        initialSource={initialMeta.source}
-        initialClassId={initialClassId}
-        initialDayPattern={initialDayPattern}
-        classes={classList}
-        schoolBoard={schoolRow?.board || "CBSE"}
+        initialPeriods={data.initialPeriods as any}
+        initialSource={data.initialSource}
+        initialClassId={data.initialClassId}
+        initialDayPattern={data.initialDayPattern}
+        classes={data.classes}
+        schoolBoard={data.schoolBoard}
         isAdmin={isAdmin}
       />
     </div>

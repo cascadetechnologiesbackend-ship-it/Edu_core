@@ -1,4 +1,5 @@
 import { createTRPCRouter } from "./trpc";
+import { academicsRouter } from "./routers/academics";
 import { admissionsRouter } from "./routers/admissions";
 import { studentsRouter } from "./routers/students";
 import { attendanceRouter } from "./routers/attendance";
@@ -11,6 +12,7 @@ import { settingsRouter } from "./routers/settings";
 import { hrRouter } from "./routers/hr";
 
 export const appRouter = createTRPCRouter({
+  academics: academicsRouter,
   admissions: admissionsRouter,
   students: studentsRouter,
   attendance: attendanceRouter,

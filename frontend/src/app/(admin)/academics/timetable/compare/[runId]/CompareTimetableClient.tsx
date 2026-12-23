@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
-import { getSubjectColorToken } from "@/components/academics/QuickTimetable";
+import { getSubjectColorToken } from "@/lib/academicsClientHelpers";
 
 interface CompareSlot {
   sectionId: string;

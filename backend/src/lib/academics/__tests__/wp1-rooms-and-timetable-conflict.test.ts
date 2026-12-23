@@ -1,23 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getTableName } from "drizzle-orm";
 
-vi.mock("react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react")>();
-  return {
-    ...actual,
-    cache: <T extends (...args: any[]) => any>(fn: T): T => fn,
-  };
-});
-
-vi.mock("next/cache", () => ({
-  revalidatePath: vi.fn(),
-  revalidateTag: vi.fn(),
-}));
-
-vi.mock("next/headers", () => ({
-  headers: vi.fn(() => new Map()),
-}));
-
 vi.mock("@/lib/requestContext", () => ({
   getClientRequestContext: vi.fn(() => ({
     ipAddress: "127.0.0.1",
@@ -29,10 +12,11 @@ vi.mock("@/lib/auditLogger", () => ({
   logAuditEvent: vi.fn(async () => {}),
 }));
 
-vi.mock("@/lib/teachingStaffShim", () => ({
+vi.mock("@/lib/hr/teachingStaffService", () => ({
   getActiveApprovedLeaveStaffMap: vi.fn(async () => new Map()),
   getTeachingStaffAvailability: vi.fn(async () => []),
   getCanonicalTeachingStaff: vi.fn(async () => []),
+  invalidateTeachingStaffCache: vi.fn(),
 }));
 
 vi.mock("@/lib/teacherEventEngine/scopeResolver", () => ({
@@ -134,33 +118,6 @@ function extractStrings(cond: any): string[] {
   return results;
 }
 
-vi.mock("@/lib/auth", () => ({
-  auth: vi.fn(async () =>
-    activeSessionRef.current ? { user: activeSessionRef.current } : null,
-  ),
-}));
-
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn(async (allowedRoles?: readonly string[]) => {
-    const s = activeSessionRef.current;
-    if (!s) throw new Error("Unauthorized");
-    if (allowedRoles && !allowedRoles.includes(s.role)) {
-      throw new Error(`Forbidden: ${s.role}`);
-    }
-    return {
-      session: { user: s },
-      userId: s.userId,
-      role: s.role,
-      schoolId: s.schoolId,
-      email: s.email,
-    };
-  }),
-  requireSchool: vi.fn(async () => ({
-    id: activeSessionRef.current.schoolId,
-    name: "Alpha School",
-  })),
-}));
-
 vi.mock("@/db", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const createExecutor = (tenantSchoolId: string) => ({
@@ -168,6 +125,9 @@ vi.mock("@/db", async (importOriginal) => {
       academicYears: {
         findFirst: vi.fn(async () =>
           mockStore.academicYears.find((y) => y.schoolId === tenantSchoolId && y.isActive) || null,
+        ),
+        findMany: vi.fn(async () =>
+          mockStore.academicYears.filter((y) => y.schoolId === tenantSchoolId && y.isActive),
         ),
       },
       classes: {
@@ -237,6 +197,10 @@ vi.mock("@/db", async (importOriginal) => {
           );
         }),
       },
+      classTeacherAssignments: {
+        findFirst: vi.fn(async () => null),
+        findMany: vi.fn(async () => []),
+      },
     },
     insert: (table: any) => ({
       values: (val: any) => {
@@ -274,11 +238,23 @@ vi.mock("@/db", async (importOriginal) => {
 });
 
 import {
-  saveTimetablePeriod,
-  copyMondayToAllDays,
-  copyTimetableToSection,
-} from "../actions/timetable.actions";
-import { saveSection } from "../actions";
+  saveTimetablePeriod as saveTimetablePeriodSvc,
+  copyMondayToAllDays as copyMondayToAllDaysSvc,
+  copyTimetableToSection as copyTimetableToSectionSvc,
+} from "@/lib/timetable/timetableOperationsService";
+import { saveSection as saveSectionSvc } from "@/lib/academics/academicsCoreService";
+
+const saveTimetablePeriod = (data: Parameters<typeof saveTimetablePeriodSvc>[1]) =>
+  saveTimetablePeriodSvc(activeSessionRef.current, data);
+
+const copyMondayToAllDays = (sectionId: string) =>
+  copyMondayToAllDaysSvc(activeSessionRef.current, sectionId);
+
+const copyTimetableToSection = (sourceSectionId: string, targetSectionId: string) =>
+  copyTimetableToSectionSvc(activeSessionRef.current, sourceSectionId, targetSectionId);
+
+const saveSection = (data: Parameters<typeof saveSectionSvc>[1]) =>
+  saveSectionSvc(activeSessionRef.current, data);
 
 describe("WP1 Unit Rules: Room Conflicts, Canonicalization, Atomic Copy & BL3 Section Linkage", () => {
   beforeEach(() => {
@@ -307,7 +283,6 @@ describe("WP1 Unit Rules: Room Conflicts, Canonicalization, Atomic Copy & BL3 Se
     });
     expect(first).toEqual({ success: true });
 
-    // Overlapping slot in sec-6b for the SAME roomId with different teacher
     const clash = await saveTimetablePeriod({
       sectionId: "sec-6b",
       dayOfWeek: "MONDAY",
@@ -326,7 +301,6 @@ describe("WP1 Unit Rules: Room Conflicts, Canonicalization, Atomic Copy & BL3 Se
       expect(clash.conflictingPeriodNumber).toBe(1);
     }
 
-    // Canonicalized legacy string ("  r-12 ") still collides with uppercase master room "R-12"
     const legacyLowercaseClash = await saveTimetablePeriod({
       sectionId: "sec-6b",
       dayOfWeek: "MONDAY",
@@ -344,7 +318,6 @@ describe("WP1 Unit Rules: Room Conflicts, Canonicalization, Atomic Copy & BL3 Se
       expect(legacyLowercaseClash.errorType).toBe("ROOM_CONFLICT");
     }
 
-    // Non-overlapping period in sec-6b succeeds
     const laterSlot = await saveTimetablePeriod({
       sectionId: "sec-6b",
       dayOfWeek: "MONDAY",
@@ -358,7 +331,6 @@ describe("WP1 Unit Rules: Room Conflicts, Canonicalization, Atomic Copy & BL3 Se
     });
     expect(laterSlot).toEqual({ success: true });
 
-    // Self-update on same slot excludes self cleanly
     const existingP1 = mockStore.timetablePeriods.find(
       (p) => p.sectionId === "sec-6a" && p.periodNumber === 1,
     );
@@ -378,7 +350,6 @@ describe("WP1 Unit Rules: Room Conflicts, Canonicalization, Atomic Copy & BL3 Se
   });
 
   it("2. Atomic multi-day copy: copyMondayToAllDays fails entire copy with per-slot conflict list and writes ZERO rows if Tuesday collides", async () => {
-    // Sec-6A Monday P1 & P2 in R-12
     mockStore.timetablePeriods.push(
       {
         id: "mon-p1",
@@ -412,7 +383,6 @@ describe("WP1 Unit Rules: Room Conflicts, Canonicalization, Atomic Copy & BL3 Se
         roomNumber: "R-12",
         isActive: true,
       },
-      // Existing conflict in Sec-6B on TUESDAY overlapping P2 in lowercase legacy "r-12"
       {
         id: "tue-conflict",
         schoolId: "school-alpha",
@@ -447,7 +417,6 @@ describe("WP1 Unit Rules: Room Conflicts, Canonicalization, Atomic Copy & BL3 Se
       ).toBe(true);
     }
 
-    // Critical invariant: ZERO rows inserted or updated across Tue-Sat
     expect(writeSpy.timetableInserts.length).toBe(0);
     expect(writeSpy.timetableUpdates.length).toBe(0);
     expect(mockStore.timetablePeriods.length).toBe(3);
@@ -471,7 +440,6 @@ describe("WP1 Unit Rules: Room Conflicts, Canonicalization, Atomic Copy & BL3 Se
         roomNumber: "R-12",
         isActive: true,
       },
-      // Existing 3rd section holding teacher-1 on WEDNESDAY P1
       {
         id: "other-wed-1",
         schoolId: "school-alpha",
