@@ -72,3 +72,27 @@ export function generateRandomTempPassword(): string {
   }
   return pwd.sort(() => Math.random() - 0.5).join("");
 }
+
+/**
+ * Cryptographically strong 12-character temporary password for privileged Stewards
+ * (PRINCIPAL, HR_MANAGER, SCHOOL_ADMIN) — never derived from predictable phone digits.
+ */
+export function generateStewardSecretPassword(): string {
+  const uppers = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lowers = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const specials = "!@#$%";
+  const all = uppers + lowers + digits + specials;
+  const pick = (pool: string, byteVal: number) => pool[byteVal % pool.length]!;
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const chars = [
+    pick(uppers, bytes[0]!),
+    pick(lowers, bytes[1]!),
+    pick(digits, bytes[2]!),
+    pick(specials, bytes[3]!),
+  ];
+  for (let i = 4; i < 12; i++) {
+    chars.push(pick(all, bytes[i]!));
+  }
+  return chars.join("");
+}

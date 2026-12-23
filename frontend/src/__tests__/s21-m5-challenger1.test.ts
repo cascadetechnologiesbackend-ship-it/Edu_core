@@ -458,7 +458,7 @@ import {
 import {
   getSchoolConfigurationHealthAction,
   setupSchool,
-} from "@/app/(admin)/settings/school-setup/actions";
+} from "@schoolmitra/backend/lib/settings/schoolSettingsService";
 import { invalidateActiveYearCache } from "@/app/(admin)/academics/actions/auth-helper";
 import { StudentLifecycleEngine } from "@schoolmitra/backend/lib/studentLifecycleEngine";
 

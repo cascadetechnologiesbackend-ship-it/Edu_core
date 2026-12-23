@@ -30,7 +30,7 @@ const {
   mockClearTeacherScopeCache: vi.fn(),
 }));
 
-vi.mock("@/app/(admin)/hr/teachingStaff", () => ({
+vi.mock("@/lib/teachingStaffShim", () => ({
   invalidateTeachingStaffCache: mockInvalidateTeachingStaffCache,
   getCanonicalTeachingStaff: vi.fn(),
 }));

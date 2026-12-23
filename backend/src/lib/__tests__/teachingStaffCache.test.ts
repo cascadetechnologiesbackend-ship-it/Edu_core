@@ -34,7 +34,7 @@ vi.mock("@/lib/encryption", () => ({
 import {
   getCanonicalTeachingStaff,
   invalidateTeachingStaffCache,
-} from "../teachingStaff";
+} from "../hr/teachingStaffService";
 
 describe("Teaching Staff Cache Invalidation Regression Suite (S14-F04 / Layer L2)", () => {
   const schoolA = "school-uuid-aaa";

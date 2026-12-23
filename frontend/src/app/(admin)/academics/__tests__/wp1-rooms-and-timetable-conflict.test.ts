@@ -29,7 +29,7 @@ vi.mock("@/lib/auditLogger", () => ({
   logAuditEvent: vi.fn(async () => {}),
 }));
 
-vi.mock("@/app/(admin)/hr/teachingStaff", () => ({
+vi.mock("@/lib/teachingStaffShim", () => ({
   getActiveApprovedLeaveStaffMap: vi.fn(async () => new Map()),
   getTeachingStaffAvailability: vi.fn(async () => []),
   getCanonicalTeachingStaff: vi.fn(async () => []),

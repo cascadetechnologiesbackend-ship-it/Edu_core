@@ -187,7 +187,7 @@ import {
   approveLeaveRequest,
   runPayrollForMonth,
   approveAndLockPayroll,
-} from "../actions";
+} from "../hr/hrService";
 
 describe("S18 L6: Payroll & Leave Lifecycle CI Test Suite (S18-F07)", () => {
   beforeEach(() => {

@@ -230,6 +230,11 @@ vi.mock("@/db", () => {
   };
 });
 
+import {
+  getSchoolConfigurationHealthAction,
+  setupSchool,
+} from "@schoolmitra/backend/lib/settings/schoolSettingsService";
+
 describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup Truth", () => {
   beforeEach(() => {
     // Reset to School A admin
@@ -269,7 +274,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
         };
 
         const { getSchoolConfigurationHealthAction } = await import(
-          "@/app/(admin)/settings/school-setup/actions"
+          "@schoolmitra/backend/lib/settings/schoolSettingsService"
         );
 
         await expect(getSchoolConfigurationHealthAction()).rejects.toThrow(/Forbidden: Role/);
@@ -287,7 +292,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
         };
 
         const { setupSchool } = await import(
-          "@/app/(admin)/settings/school-setup/actions"
+          "@schoolmitra/backend/lib/settings/schoolSettingsService"
         );
 
         const sampleSetupData = {
@@ -320,7 +325,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
       };
 
       const { setupSchool } = await import(
-        "@/app/(admin)/settings/school-setup/actions"
+        "@schoolmitra/backend/lib/settings/schoolSettingsService"
       );
 
       const sampleSetupData = {
@@ -347,7 +352,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
       activeSessionRef.current = null;
 
       const { getSchoolConfigurationHealthAction, setupSchool } = await import(
-        "@/app/(admin)/settings/school-setup/actions"
+        "@schoolmitra/backend/lib/settings/schoolSettingsService"
       );
 
       await expect(getSchoolConfigurationHealthAction()).rejects.toThrow(/Unauthorized/);
@@ -367,7 +372,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
       expect(activeYearsBefore[0].label).toBe("2024-25");
 
       const { setupSchool } = await import(
-        "@/app/(admin)/settings/school-setup/actions"
+        "@schoolmitra/backend/lib/settings/schoolSettingsService"
       );
 
       const sampleSetupData = {
@@ -418,7 +423,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
       };
 
       const { setupSchool } = await import(
-        "@/app/(admin)/settings/school-setup/actions"
+        "@schoolmitra/backend/lib/settings/schoolSettingsService"
       );
 
       await setupSchool({
@@ -453,7 +458,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
   describe("3. Dual-Score Telemetry & Honest Operational Health Scoring", () => {
     it("verifies dual-score independence: blueprint-provisioned twin has 100% configurationScore but 0% operationalScore", async () => {
       const { getSchoolConfigurationHealthAction } = await import(
-        "@/app/(admin)/settings/school-setup/actions"
+        "@schoolmitra/backend/lib/settings/schoolSettingsService"
       );
 
       const health = await getSchoolConfigurationHealthAction();
@@ -480,7 +485,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
 
     it("evaluates fee pricing milestone: zero-price heads clamp to PARTIAL, never COMPLETE", async () => {
       const { getSchoolConfigurationHealthAction } = await import(
-        "@/app/(admin)/settings/school-setup/actions"
+        "@schoolmitra/backend/lib/settings/schoolSettingsService"
       );
 
       // Provision bell schedule (8 periods)
@@ -548,7 +553,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
 
     it("requires ALL 5 operational milestones green for 100% operational score and isOperationallyReady", async () => {
       const { getSchoolConfigurationHealthAction } = await import(
-        "@/app/(admin)/settings/school-setup/actions"
+        "@schoolmitra/backend/lib/settings/schoolSettingsService"
       );
 
       // Set up all 5 milestones
@@ -606,7 +611,7 @@ describe("Sprint S21 Layer L4: Operational Readiness Health Score & Honest Setup
 
     it("verifies Setup Hub returns exactly 8 category cards including new Timetable & Enrollment cards", async () => {
       const { getSchoolConfigurationHealthAction } = await import(
-        "@/app/(admin)/settings/school-setup/actions"
+        "@schoolmitra/backend/lib/settings/schoolSettingsService"
       );
 
       const health = await getSchoolConfigurationHealthAction();

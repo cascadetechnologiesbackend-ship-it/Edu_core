@@ -15,12 +15,12 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
-vi.mock("@schoolmitra/backend/lib/boardProfileService", () => ({
+vi.mock("@/lib/boardProfileService", () => ({
   executeBoardSwitch: vi.fn(),
   previewBoardSwitch: vi.fn(),
 }));
 
-import { executeBoardSwitchAction } from "../board-switch/actions";
+import { executeBoardSwitchAction } from "../settings/schoolSettingsService";
 
 describe("WP12a Board Settings RBAC & Principal Approval Guard", () => {
   it("allows PRINCIPAL, SCHOOL_ADMIN, SUPER_ADMIN on board settings and blocks TEACHER/PARENT/STUDENT/ACCOUNTANT", () => {

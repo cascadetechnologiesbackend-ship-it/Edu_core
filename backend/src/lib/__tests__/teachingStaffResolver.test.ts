@@ -35,7 +35,7 @@ vi.mock("@/lib/encryption", () => ({
 import {
   getCanonicalTeachingStaff,
   invalidateTeachingStaffCache,
-} from "../teachingStaff";
+} from "../hr/teachingStaffService";
 
 describe("Canonical Teaching Staff Resolver (S14-F01)", () => {
   const schoolId = "school-uuid-111";

@@ -1,46 +1,32 @@
 export const dynamic = "force-dynamic";
 
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
 import { redirect } from "next/navigation";
-import { withTenant } from "@/db";
-import { academicYears } from "@/db/schema";
-import { desc, eq } from "drizzle-orm";
-import { listDataExportJobsWithProgress } from "@schoolmitra/backend/lib/dataExportService";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import { assertRouteAccess } from "@/lib/routeGuards";
 import DataExportClient from "./DataExportClient";
 
 export default async function SettingsDataExportPage() {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
-  const access = assertRouteAccess(ctx.role, "/settings/data-export", {
-    id: ctx.userId,
-    email: ctx.email,
+  const authData = await getBackendServerAuth();
+  if (!authData?.user?.id) redirect("/login");
+
+  const access = assertRouteAccess(authData.user.role, "/settings/data-export", {
+    id: authData.user.id,
+    email: authData.user.email,
   });
   if (!access.allowed) redirect(access.redirectUrl || "/dashboard");
+  if (!authData.user.schoolId) redirect("/super-admin/dashboard");
 
-  const school = await requireSchool(ctx);
-  const [ayRows, jobs] = await Promise.all([
-    withTenant(school.id, (tx) =>
-      tx.query.academicYears.findMany({
-        where: eq(academicYears.schoolId, school.id),
-        orderBy: [desc(academicYears.startDate)],
-      }),
-    ),
-    listDataExportJobsWithProgress(school.id, {
-      userId: ctx.userId,
-      role: ctx.role,
-      email: ctx.email,
-    }),
-  ]);
+  const data = await serverTrpcQuery<{
+    userRole: string;
+    academicYears: Array<{ id: string; label: string; isActive: boolean }>;
+    initialJobs: any[];
+  }>("settings.dataExport.getPageData");
 
   return (
     <DataExportClient
-      userRole={ctx.role}
-      academicYears={ayRows.map((a) => ({
-        id: a.id,
-        label: a.label,
-        isActive: a.isActive,
-      }))}
-      initialJobs={jobs}
+      userRole={data.userRole}
+      academicYears={data.academicYears}
+      initialJobs={data.initialJobs}
     />
   );
 }

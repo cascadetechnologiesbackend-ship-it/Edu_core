@@ -7,6 +7,8 @@ import { identityRouter } from "./routers/identity";
 import { seatingRouter } from "./routers/seating";
 import { studentExitRouter } from "./routers/studentExit";
 import { timetableRouter } from "./routers/timetable";
+import { settingsRouter } from "./routers/settings";
+import { hrRouter } from "./routers/hr";
 
 export const appRouter = createTRPCRouter({
   admissions: admissionsRouter,
@@ -17,6 +19,8 @@ export const appRouter = createTRPCRouter({
   seating: seatingRouter,
   studentExit: studentExitRouter,
   timetable: timetableRouter,
+  settings: settingsRouter,
+  hr: hrRouter,
 });
 
 export type AppRouter = typeof appRouter;

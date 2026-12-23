@@ -9,7 +9,7 @@ import {
 import { eq, and } from "drizzle-orm";
 import { getActiveAcademicYear } from "./auth-helper";
 import { clearTeacherScopeCache } from "@/lib/teacherEventEngine/scopeResolver";
-import { invalidateTeachingStaffCache } from "@/app/(admin)/hr/teachingStaff";
+import { invalidateTeachingStaffCache } from "@/lib/teachingStaffShim";
 import { getClientRequestContext } from "@/lib/requestContext";
 import { revalidatePath } from "next/cache";
 

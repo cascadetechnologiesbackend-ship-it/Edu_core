@@ -104,3 +104,60 @@ export async function proxyBackendRequest(
     headers: responseHeaders,
   });
 }
+
+/**
+ * SSR helper for Server Components to call Fastify tRPC queries forwarding ONLY
+ * incoming verified request cookies.
+ */
+export async function serverTrpcQuery<T = unknown>(
+  procedure: string,
+  input?: unknown,
+  cookieHeader?: string,
+): Promise<T> {
+  const cookies = cookieHeader ?? (await resolveSsrCookieHeader());
+  const qs =
+    input !== undefined
+      ? `?input=${encodeURIComponent(JSON.stringify({ json: input }))}`
+      : "";
+  const res = await backendFetch<{
+    result?: { data?: { json?: T } };
+    error?: { message?: string };
+  }>(`/trpc/${procedure}${qs}`, {
+    method: "GET",
+    cookieHeader: cookies,
+  });
+  if (!res.ok || res.data?.error) {
+    throw new Error(
+      res.data?.error?.message ||
+        `Server tRPC query ${procedure} failed (${res.status})`,
+    );
+  }
+  return res.data?.result?.data?.json as T;
+}
+
+/**
+ * SSR helper for Server Components to call Fastify tRPC mutations forwarding ONLY
+ * incoming verified request cookies.
+ */
+export async function serverTrpcMutation<T = unknown>(
+  procedure: string,
+  input?: unknown,
+  cookieHeader?: string,
+): Promise<T> {
+  const cookies = cookieHeader ?? (await resolveSsrCookieHeader());
+  const res = await backendFetch<{
+    result?: { data?: { json?: T } };
+    error?: { message?: string };
+  }>(`/trpc/${procedure}`, {
+    method: "POST",
+    body: JSON.stringify({ json: input ?? {} }),
+    cookieHeader: cookies,
+  });
+  if (!res.ok || res.data?.error) {
+    throw new Error(
+      res.data?.error?.message ||
+        `Server tRPC mutation ${procedure} failed (${res.status})`,
+    );
+  }
+  return res.data?.result?.data?.json as T;
+}

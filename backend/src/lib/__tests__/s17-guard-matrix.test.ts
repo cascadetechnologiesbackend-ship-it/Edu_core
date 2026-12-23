@@ -158,7 +158,7 @@ vi.mock("@/lib/teacherEventEngine/scopeResolver", () => ({
   clearTeacherScopeCache: mockClearTeacherScopeCache,
 }));
 
-vi.mock("@/app/(admin)/hr/teachingStaff", () => ({
+vi.mock("../hr/teachingStaffService", () => ({
   invalidateTeachingStaffCache: mockInvalidateTeachingStaffCache,
 }));
 
@@ -169,7 +169,7 @@ vi.mock("next/cache", () => ({
 import {
   hrAssignClassTeacher,
   hrAssignSubjectTeacher,
-} from "../actions";
+} from "../hr/hrService";
 
 describe("S17 Guard Matrix & Tenant Isolation Suite", () => {
   const SCHOOL_A = "school-00000000-0000-0000-0000-000000000001";

@@ -7,7 +7,7 @@ import { classes, sections, subjects, classSubjects, sectionSubjectTeachers, sch
 import { eq, and, isNull } from "drizzle-orm";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { getCanonicalTeachingStaff } from "../../hr/teachingStaff";
+import { getCanonicalTeachingStaff } from "@/lib/teachingStaffShim";
 import SubjectMappingTab from "../SubjectMappingTab";
 
 export const metadata: Metadata = {

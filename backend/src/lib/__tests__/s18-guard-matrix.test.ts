@@ -107,7 +107,7 @@ vi.mock("@/db", () => {
 });
 
 // ─── 4. Import Target Actions Under Test ───────────────────────────────────────
-import { revealStaffPii } from "../actions";
+import { revealStaffPii } from "../hr/hrService";
 
 describe("S18 L1: PII Reveal Guard Matrix & DPDP Audit Integrity", () => {
   const mockStaffSchoolA = {

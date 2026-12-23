@@ -233,7 +233,7 @@ vi.mock("@/db", () => {
 });
 
 // ─── 4. Imports for the 6 Consuming Surfaces ──────────────────────────────────
-import { hrAssignClassTeacher, hrAssignSubjectTeacher, getStaffAllocationOverview } from "../actions";
+import { hrAssignClassTeacher, hrAssignSubjectTeacher, getStaffAllocationOverview } from "../hr/hrService";
 import { resolveTeacherScope, assertTeacherCanGradeAssignment } from "@/lib/teacherEventEngine/scopeResolver";
 import { db } from "@/db";
 
