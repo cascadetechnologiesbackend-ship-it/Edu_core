@@ -1,11 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
-import { and, asc, eq } from "drizzle-orm";
-import { withTenant } from "@/db";
-import { exams, examSchedules, classes, subjects, schools } from "@/db/schema";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { assertRouteAccess } from "@/lib/routeGuards";
-import { verifyExamOwnership } from "@/lib/examIsolation";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 
 export const dynamic = "force-dynamic";
 
@@ -14,82 +10,50 @@ export default async function PrintableDatesheetPage({
 }: {
   params: { examId: string };
 }) {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-    "EXAM_COORDINATOR",
-  ] as const);
-  const access = assertRouteAccess(
-    ctx.role,
-    `/exams/schedule/datesheet/${params.examId}`,
-    { id: ctx.userId, email: ctx.email },
-  );
-  if (!access.allowed) {
-    redirect(access.redirectUrl || "/login");
-  }
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
 
-  const school = await requireSchool(ctx);
-  const verification = await verifyExamOwnership(
-    school.id,
-    params.examId,
-    ctx,
-    "printableDatesheet",
+  const access = assertRouteAccess(
+    authRes.user.role,
+    `/exams/schedule/datesheet/${params.examId}`,
+    {
+      id: authRes.user.id,
+      email: authRes.user.email ?? undefined,
+      schoolId: authRes.school.id,
+    },
   );
-  if (!verification.success) {
+  if (!access.allowed) redirect(access.redirectUrl || "/login");
+
+  let data: {
+    exam: {
+      id: string;
+      name: string;
+      examSeriesType: any;
+      approvalStatus: any;
+    };
+    schoolName: string;
+    udiseCode: string;
+    classes: Array<{ id: string; displayName: string }>;
+    schedules: Array<{
+      id: string;
+      classId: string;
+      className: string;
+      examDate: string;
+      startTime: string;
+      durationMinutes: number;
+      subjectCode: string;
+      subjectName: string;
+      roomNumber: string;
+    }>;
+  } | null = null;
+
+  try {
+    data = await serverTrpcQuery("exams.getPrintableDatesheetData", {
+      examId: params.examId,
+    });
+  } catch {
     redirect("/exams/dashboard");
   }
-
-  const data = await withTenant(school.id, async (tx) => {
-    const [exam, schoolRow, scheduleRows, classRows, subjectRows] =
-      await Promise.all([
-        tx.query.exams.findFirst({
-          where: and(eq(exams.id, params.examId), eq(exams.schoolId, school.id)),
-        }),
-        tx.query.schools.findFirst({
-          where: eq(schools.id, school.id),
-          columns: { name: true, udiseCode: true },
-        }),
-        tx.query.examSchedules.findMany({
-          where: and(
-            eq(examSchedules.schoolId, school.id),
-            eq(examSchedules.examId, params.examId),
-          ),
-          orderBy: [asc(examSchedules.examDate), asc(examSchedules.startTime)],
-        }),
-        tx.query.classes.findMany({
-          where: eq(classes.schoolId, school.id),
-          orderBy: [asc(classes.sortOrder)],
-          columns: { id: true, displayName: true },
-        }),
-        tx.query.subjects.findMany({
-          where: eq(subjects.schoolId, school.id),
-          columns: { id: true, name: true, code: true },
-        }),
-      ]);
-
-    if (!exam) return null;
-    const subjMap = new Map(subjectRows.map((s) => [s.id, s]));
-    const classMap = new Map(classRows.map((c) => [c.id, c.displayName]));
-
-    return {
-      exam,
-      schoolName: schoolRow?.name || "School",
-      udiseCode: schoolRow?.udiseCode?.trim() || "UNKNOWN",
-      classes: classRows,
-      schedules: scheduleRows.map((s) => ({
-        id: s.id,
-        classId: s.classId,
-        className: classMap.get(s.classId) || "Class",
-        examDate: s.examDate,
-        startTime: String(s.startTime).slice(0, 5),
-        durationMinutes: s.durationMinutes,
-        subjectCode: subjMap.get(s.subjectId)?.code || "SUBJ",
-        subjectName: subjMap.get(s.subjectId)?.name || "Subject",
-        roomNumber: s.roomNumber || "Assigned",
-      })),
-    };
-  });
 
   if (!data) {
     notFound();

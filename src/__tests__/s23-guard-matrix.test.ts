@@ -168,6 +168,31 @@ vi.mock("@/lib/tenant", () => ({
   }),
 }));
 
+vi.mock("@/lib/serverApiClient", () => ({
+  serverTrpcQuery: vi.fn(async (procedure: string) => {
+    const user = mockSessionRef.current;
+    if (!user) {
+      throw new Error("UNAUTHORIZED: Session expired or invalid");
+    }
+    if (!user.schoolId) {
+      throw new Error("BAD_REQUEST: Missing school tenant scope");
+    }
+    if (procedure === "library.getDashboardMetrics") {
+      if (!["SUPER_ADMIN", "SCHOOL_ADMIN", "LIBRARIAN"].includes(user.role)) {
+        throw new Error(`FORBIDDEN: Role ${user.role} is not permitted`);
+      }
+      return { schoolName: "School A", metrics: {} };
+    }
+    if (procedure === "transport.getDashboardMetrics") {
+      if (!["SUPER_ADMIN", "SCHOOL_ADMIN", "TRANSPORT_MANAGER"].includes(user.role)) {
+        throw new Error(`FORBIDDEN: Role ${user.role} is not permitted`);
+      }
+      return { schoolName: "School A", metrics: {} };
+    }
+    return {};
+  }),
+}));
+
 import { getPrincipalDashboardMetricsAction } from "../app/(principal)/principal/dashboard/actions";
 import { getLibrarianDashboardMetricsAction } from "../app/(librarian)/librarian/dashboard/actions";
 import { getTransportDashboardMetricsAction } from "../app/(transport-manager)/transport/dashboard/actions";
