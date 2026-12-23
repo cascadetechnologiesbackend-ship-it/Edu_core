@@ -83,33 +83,17 @@ vi.mock("@/app/(admin)/students/id-issuance/actions", () => ({
     mockUpdateSettingsAction(...args),
 }));
 
-const mockRequireAuth = vi.fn();
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: (...args: any[]) => mockRequireAuth(...args),
-  requireSchool: vi.fn(),
-}));
-
-const mockLoadWorkspace = vi.fn();
-vi.mock("@/app/(admin)/students/id-issuance/workspaceLoader", () => ({
-  loadIdIssuanceWorkspace: (...args: any[]) => mockLoadWorkspace(...args),
-}));
-
-vi.mock("@/db", () => ({
-  db: {
-    query: {
-      schools: { findFirst: vi.fn() },
-    },
-  },
-}));
-
-vi.mock("@/db/schema", () => ({
-  schools: { isActive: "is_active", id: "id" },
+const mockGetBackendServerAuth = vi.fn();
+const mockServerTrpcQuery = vi.fn();
+vi.mock("@/lib/serverApiClient", () => ({
+  getBackendServerAuth: (...args: any[]) => mockGetBackendServerAuth(...args),
+  serverTrpcQuery: (...args: any[]) => mockServerTrpcQuery(...args),
 }));
 
 import StudentIdIssuancePage from "../page";
 import PrincipalIdIssuancePage from "@/app/(principal)/principal/id-issuance/page";
 import { IdIssuanceConsoleClient } from "@/components/students/IdIssuanceConsoleClient";
-import type { IdIssuanceWorkspaceData } from "@/app/(admin)/students/id-issuance/workspaceLoader";
+import type { IdIssuanceWorkspaceData } from "@/app/(admin)/students/id-issuance/actions";
 
 function buildWorkspace(batchStatus: "DRAFT" | "APPROVED" | null): IdIssuanceWorkspaceData {
   return {
@@ -440,13 +424,15 @@ describe("WP2 Track B: 5-Queue ID Issuance Console UI Smoke & Guardrails", () =>
 
   it("page-render smoke test: renders StudentIdIssuancePage & PrincipalIdIssuancePage and redirects unauthorized roles", async () => {
     const ws = buildWorkspace("DRAFT");
-    mockLoadWorkspace.mockResolvedValue(ws);
+    mockServerTrpcQuery.mockResolvedValue(ws);
 
-    mockRequireAuth.mockResolvedValue({
-      userId: "usr-admin",
-      email: "admin@school.in",
-      role: "SCHOOL_ADMIN",
-      schoolId: "sch-1",
+    mockGetBackendServerAuth.mockResolvedValue({
+      user: {
+        id: "usr-admin",
+        email: "admin@school.in",
+        role: "SCHOOL_ADMIN",
+        schoolId: "sch-1",
+      },
     });
     const adminTree = await StudentIdIssuancePage();
     const { unmount } = render(adminTree);
@@ -456,11 +442,13 @@ describe("WP2 Track B: 5-Queue ID Issuance Console UI Smoke & Guardrails", () =>
     expect(screen.queryByRole("button", { name: /^Override$/i })).toBeNull();
     unmount();
 
-    mockRequireAuth.mockResolvedValue({
-      userId: "usr-prin",
-      email: "principal@school.in",
-      role: "PRINCIPAL",
-      schoolId: "sch-1",
+    mockGetBackendServerAuth.mockResolvedValue({
+      user: {
+        id: "usr-prin",
+        email: "principal@school.in",
+        role: "PRINCIPAL",
+        schoolId: "sch-1",
+      },
     });
     const principalTree = await PrincipalIdIssuancePage();
     render(principalTree);
@@ -469,19 +457,23 @@ describe("WP2 Track B: 5-Queue ID Issuance Console UI Smoke & Guardrails", () =>
     ).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Override/i }).length).toBeGreaterThan(0);
 
-    mockRequireAuth.mockResolvedValue({
-      userId: "usr-teach",
-      email: "teacher@school.in",
-      role: "TEACHER",
-      schoolId: "sch-1",
+    mockGetBackendServerAuth.mockResolvedValue({
+      user: {
+        id: "usr-teach",
+        email: "teacher@school.in",
+        role: "TEACHER",
+        schoolId: "sch-1",
+      },
     });
     await expect(StudentIdIssuancePage()).rejects.toThrow(/NEXT_REDIRECT:/);
 
-    mockRequireAuth.mockResolvedValue({
-      userId: "usr-admin",
-      email: "admin@school.in",
-      role: "SCHOOL_ADMIN",
-      schoolId: "sch-1",
+    mockGetBackendServerAuth.mockResolvedValue({
+      user: {
+        id: "usr-admin",
+        email: "admin@school.in",
+        role: "SCHOOL_ADMIN",
+        schoolId: "sch-1",
+      },
     });
     await expect(PrincipalIdIssuancePage()).rejects.toThrow(/NEXT_REDIRECT:/);
   });

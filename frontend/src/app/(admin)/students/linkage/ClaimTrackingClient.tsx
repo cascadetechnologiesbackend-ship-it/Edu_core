@@ -27,12 +27,64 @@ import {
   queueSmsClaimRemindersAction,
   fetchClassClaimSheetAction,
 } from "../actions";
-import type {
-  ClaimTrackingQueueItem,
-  ClaimTrackingSummary,
-  StudentClaimStatus,
-  ClaimSheetRow,
-} from "@schoolmitra/backend/lib/claimDistribution";
+export type StudentClaimStatus =
+  | "CLAIMED"
+  | "ISSUED"
+  | "EXPIRED"
+  | "UNPROVISIONED";
+
+export interface ClaimTrackingQueueItem {
+  studentId: string;
+  admissionNumber: string;
+  studentName: string;
+  className: string;
+  sectionName: string;
+  classId: string | null;
+  sectionId: string | null;
+  rollNumber: string | null;
+  guardianName: string | null;
+  guardianMobile: string | null;
+  guardianEmail: string | null;
+  parentUserId: string | null;
+  claimStatus: StudentClaimStatus;
+  claimToken: string | null;
+  claimUrl: string | null;
+  claimExpiry: string | null;
+  claimedAt: string | null;
+  createdAt: string;
+}
+
+export interface ClassClaimSummary {
+  classId: string;
+  className: string;
+  enrolledCount: number;
+  issuedCount: number;
+  claimedCount: number;
+  pendingCount: number;
+  expiredCount: number;
+}
+
+export interface ClaimTrackingSummary {
+  totalEnrolled: number;
+  totalIssued: number;
+  totalClaimed: number;
+  totalPending: number;
+  totalExpired: number;
+  classSummaries: ClassClaimSummary[];
+}
+
+export interface ClaimSheetRow {
+  className: string;
+  sectionName: string;
+  studentName: string;
+  admissionNumber: string;
+  rollNumber: string;
+  guardianName: string;
+  guardianMobile: string;
+  claimCode: string;
+  claimStatus: string;
+  expiryDate: string;
+}
 import { AppModal } from "@/components/ui/AppModal";
 
 interface ClaimTrackingClientProps {

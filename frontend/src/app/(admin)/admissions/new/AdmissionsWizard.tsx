@@ -1,27 +1,32 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import { AppleSelect } from "./components/AppleSelect";
 import { AppleDobPicker } from "./components/AppleDobPicker";
 import {
   submitAdmissionApplication,
   getIntakeGradeSectionsAction,
   checkApplicantPenDuplicateAction,
+  type ApplicantPenDuplicateCheckResult,
+  type IntakeGradeSeatSummaryResult,
 } from "./actions";
 import { CWSN_IMPAIRMENT_CODES, INITIAL_APAAR_CONSENT_CHOICES } from "@schoolmitra/validators";
-import type {
-  ApplicantPenDuplicateCheckResult,
-  IntakeGradeSeatSummaryResult,
-} from "@schoolmitra/backend/lib/admissionsScreeningService";
-import {
-  AddressAutofill,
-  type AddressValue,
-  formatAddressForStorage,
-} from "@/components/forms/AddressAutofill";
-import {
-  PersonalDemographicsPicker,
-  type DemographicsValue,
-} from "@/components/forms/PersonalDemographicsPicker";
+import type { AddressValue } from "@/components/forms/AddressAutofill";
+import type { DemographicsValue } from "@/components/forms/PersonalDemographicsPicker";
+
+const AddressAutofill = dynamic(() =>
+  import("@/components/forms/AddressAutofill").then((m) => m.AddressAutofill),
+);
+const PersonalDemographicsPicker = dynamic(() =>
+  import("@/components/forms/PersonalDemographicsPicker").then(
+    (m) => m.PersonalDemographicsPicker,
+  ),
+);
+
+function formatAddressForStorage(val: AddressValue): string {
+  return [val.line1, val.line2, val.city].filter(Boolean).join(", ");
+}
 
 function isClass2OrHigherGradeClient(grade: string): boolean {
   const match = grade.trim().toUpperCase().match(/^CLASS_(\d+)$/);

@@ -22,8 +22,8 @@ import {
   disableStudentAccessAction,
   resendStudentClaimAction,
   fetchStudentAccessQueueAction,
+  type StudentAccessQueueItem,
 } from "./actions";
-import type { StudentAccessQueueItem } from "@schoolmitra/backend/lib/studentAccess";
 
 interface StudentAccessClientProps {
   initialItems: StudentAccessQueueItem[];

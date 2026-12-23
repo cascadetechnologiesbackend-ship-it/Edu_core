@@ -1,25 +1,25 @@
-import { withTenant } from "@/db";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import {
-  schools,
   academicYears,
+  apaarConsentRecords,
   classes,
+  schools,
   sections,
   students,
-  apaarConsentRecords,
 } from "@/db/schema";
-import { eq, and, desc, isNull } from "drizzle-orm";
-import { decryptData } from "@/lib/encryption";
-import { getSchoolIdentitySettings } from "@/lib/schoolIdentitySettings";
+import type {
+  RollBatchPolicy,
+  SchoolIdentitySettings,
+} from "@schoolmitra/validators";
+import { withTenant } from "../tenant";
+import { decryptData } from "../encryption";
+import { getSchoolIdentitySettings } from "../schoolIdentitySettings";
 import {
   RollNumberService,
-  type StaleSectionSummary,
   type SectionStudentIdentityRow,
-} from "@/lib/rollNumberService";
-import { scoreSdmsReadiness } from "@/lib/penService";
-import type {
-  SchoolIdentitySettings,
-  RollBatchPolicy,
-} from "@schoolmitra/validators";
+  type StaleSectionSummary,
+} from "../rollNumberService";
+import { scoreSdmsReadiness } from "../penService";
 
 export interface MissingIdQueueItem {
   studentId: string;
@@ -249,10 +249,7 @@ export async function loadIdIssuanceWorkspace(
       }),
     ]);
 
-    const consentMap = new Map<
-      string,
-      (typeof consentRows)[number]
-    >();
+    const consentMap = new Map<string, (typeof consentRows)[number]>();
     for (const row of consentRows) {
       if (!consentMap.has(row.studentId)) {
         consentMap.set(row.studentId, row);

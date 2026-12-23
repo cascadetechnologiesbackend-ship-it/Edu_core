@@ -1,11 +1,13 @@
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getUnlinkedStudents } from "@schoolmitra/backend/lib/parentLinkage";
-import { getClaimTrackingQueue } from "@schoolmitra/backend/lib/claimDistribution";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import { assertRouteAccess } from "@/lib/routeGuards";
 import { ParentLinkageClient } from "../ParentLinkageClient";
-import { ClaimTrackingClient } from "./ClaimTrackingClient";
+import {
+  ClaimTrackingClient,
+  type ClaimTrackingQueueItem,
+  type ClaimTrackingSummary,
+} from "./ClaimTrackingClient";
 import { KeyRound, Users, ArrowLeft } from "lucide-react";
 
 export default async function ParentLinkagePage({
@@ -14,23 +16,42 @@ export default async function ParentLinkagePage({
   searchParams?: Promise<{ tab?: string }> | { tab?: string };
 }) {
   const resolvedSearchParams = await searchParams;
-  const activeTab = resolvedSearchParams?.tab === "unlinked" ? "unlinked" : "tracking";
+  const activeTab =
+    resolvedSearchParams?.tab === "unlinked" ? "unlinked" : "tracking";
 
-  const ctx = await requireAuth();
-  const access = assertRouteAccess(ctx.role, "/students", {
-    id: ctx.userId,
-    email: ctx.email,
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+
+  const access = assertRouteAccess(auth.user.role, "/students", {
+    id: auth.user.id,
+    email: auth.user.email,
+    schoolId: auth.user.schoolId ?? undefined,
   });
 
-  if (!access.allowed || !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(ctx.role)) {
+  if (
+    !access.allowed ||
+    !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(auth.user.role)
+  ) {
     redirect(access.redirectUrl || "/students");
   }
 
-  const school = await requireSchool(ctx);
-  const [unlinkedStudents, queueData] = await Promise.all([
-    getUnlinkedStudents(school.id),
-    getClaimTrackingQueue(school.id),
+  const [unlinkedRes, queueRes] = await Promise.all([
+    serverTrpcQuery<{ success: true; students: any[] }>(
+      "students.linkage.getUnlinked",
+    ),
+    serverTrpcQuery<{
+      success: true;
+      data: {
+        summary: ClaimTrackingSummary;
+        items: ClaimTrackingQueueItem[];
+      };
+    }>("students.linkage.getClaimTrackingQueue"),
   ]);
+
+  const unlinkedStudents = unlinkedRes.students;
+  const queueData = queueRes.data;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
@@ -57,8 +78,9 @@ export default async function ParentLinkagePage({
             Parent Claim Distribution & Tracking
           </h1>
           <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
-            Distribute parent verification credentials, monitor real-time claim status per student,
-            download printable class sheets, and dispatch certified SMS reminders.
+            Distribute parent verification credentials, monitor real-time claim
+            status per student, download printable class sheets, and dispatch
+            certified SMS reminders.
           </p>
         </div>
 

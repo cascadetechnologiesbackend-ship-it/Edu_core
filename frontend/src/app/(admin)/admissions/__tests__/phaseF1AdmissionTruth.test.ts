@@ -15,9 +15,17 @@ describe("Phase F1: Admission Truth — Fee Removal & Document Verification (AC-
     __dirname,
     "../[id]/actions.ts"
   );
+  const admissionsBackendPath = path.resolve(
+    __dirname,
+    "../../../../../../backend/src/lib/admissions/admissionsService.ts"
+  );
   const studentsActionsPath = path.resolve(
     __dirname,
     "../../students/actions.ts"
+  );
+  const studentsBackendPath = path.resolve(
+    __dirname,
+    "../../../../../../backend/src/lib/students/studentsService.ts"
   );
   const admissionsPagePath = path.resolve(
     __dirname,
@@ -96,26 +104,28 @@ describe("Phase F1: Admission Truth — Fee Removal & Document Verification (AC-
   });
 
   describe("AC-3: Admin document verification actions and UI affordances", () => {
-    it("admissions/[id]/actions.ts exports verifyAdmissionDocument and rejectAdmissionDocument", () => {
+    it("admissions/[id]/actions.ts and backend admissionsService implement verifyAdmissionDocument and rejectAdmissionDocument", () => {
       const content = fs.readFileSync(admissionsActionsPath, "utf-8");
       expect(content).toContain("export async function verifyAdmissionDocument");
       expect(content).toContain("export async function rejectAdmissionDocument");
-      expect(content).toContain('tableName: "admission_documents"');
-      expect(content).toContain('action: "WRITE"');
-      expect(content).toContain('isVerified: true');
-      expect(content).toContain('verifiedById: ctx.userId');
-      expect(content).toContain('verifiedAt: now');
+      const backendContent = fs.readFileSync(admissionsBackendPath, "utf-8");
+      expect(backendContent).toContain('tableName: "admission_documents"');
+      expect(backendContent).toContain('action: "WRITE"');
+      expect(backendContent).toContain("isVerified: true");
+      expect(backendContent).toContain("verifiedById: ctx.userId");
+      expect(backendContent).toContain("verifiedAt: now");
     });
 
-    it("students/actions.ts exports verifyStudentDocument and rejectStudentDocument", () => {
+    it("students/actions.ts and backend studentsService implement verifyStudentDocument and rejectStudentDocument", () => {
       const content = fs.readFileSync(studentsActionsPath, "utf-8");
       expect(content).toContain("export async function verifyStudentDocument");
       expect(content).toContain("export async function rejectStudentDocument");
-      expect(content).toContain('tableName: "student_documents"');
-      expect(content).toContain('action: "WRITE"');
-      expect(content).toContain('isVerified: true');
-      expect(content).toContain('verifiedById: ctx.userId');
-      expect(content).toContain('verifiedAt: now');
+      const backendContent = fs.readFileSync(studentsBackendPath, "utf-8");
+      expect(backendContent).toContain('tableName: "student_documents"');
+      expect(backendContent).toContain('action: "WRITE"');
+      expect(backendContent).toContain("isVerified: true");
+      expect(backendContent).toContain("verifiedById: ctx.userId");
+      expect(backendContent).toContain("verifiedAt: now");
     });
 
     it("admissions/[id]/page.tsx renders AdmissionDocumentsList", () => {

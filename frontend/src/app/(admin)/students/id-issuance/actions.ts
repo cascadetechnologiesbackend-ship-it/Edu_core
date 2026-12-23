@@ -1,98 +1,225 @@
-"use server";
-
-import crypto from "node:crypto";
-import { revalidatePath } from "next/cache";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
-import { eq } from "drizzle-orm";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { getClientRequestContext } from "@/lib/requestContext";
-import { logger } from "@/lib/logger";
-import {
-  updateSchoolIdentitySettings,
-} from "@/lib/schoolIdentitySettings";
-import {
-  RollNumberService,
-  type PreviewBatchResult,
-  type ApproveBatchResult,
-  type CommitBatchResult,
-  type SectionStudentIdentityRow,
-} from "@/lib/rollNumberService";
-import {
-  StudentIdService,
-  type GenerateStudentIdResult,
-} from "@/lib/studentIdService";
-import {
-  PenService,
-  type RecordPenResult,
-} from "@/lib/penService";
-import {
-  ApaarConsentService,
-  type RecordApaarConsentInput,
-  type RecordApaarConsentResult,
-  type WithdrawApaarConsentResult,
-} from "@/lib/apaarConsentService";
-import {
-  ApaarIdService,
-  type RequestApaarResult,
-  type RecordApaarResult,
-  type OverrideApaarResult,
-  type RecordApaarInput,
-} from "@/lib/apaarIdService";
-import {
-  SdmsReconciliationService,
-  type ImportSdmsReconciliationResult,
-} from "@/lib/sdmsReconciliationService";
-import {
-  loadIdIssuanceWorkspace,
-  type ActiveBatchClientSummary,
-  type IdIssuanceWorkspaceData,
-} from "./workspaceLoader";
+import { trpcMutation, trpcQuery } from "@/lib/apiClient";
 import type {
-  Role,
+  ApaarFailureReason,
+  GuardianIdTypeValue,
+  GuardianRelationshipValue,
   RollBatchPolicy,
   SchoolIdentitySettings,
 } from "@schoolmitra/validators";
 
-const CONSOLE_ROLES: readonly Role[] = [
-  "SUPER_ADMIN",
-  "SCHOOL_ADMIN",
-  "PRINCIPAL",
-];
-
-async function resolveSchoolId(
-  ctx: Awaited<ReturnType<typeof requireAuth>>,
-): Promise<string> {
-  if (ctx.schoolId) {
-    const school = await requireSchool(ctx);
-    return school.id;
-  }
-  if (ctx.role === "SUPER_ADMIN") {
-    const activeSchool = await db.query.schools.findFirst({
-      where: eq(schools.isActive, true),
-      columns: { id: true },
-    });
-    if (activeSchool?.id) return activeSchool.id;
-  }
-  throw new Error("School context could not be resolved.");
+export interface SdmsSectionReadiness {
+  key: "GENERAL" | "ENROLMENT" | "FACILITY" | "VOCATIONAL";
+  label: string;
+  applicable: boolean;
+  ready: boolean;
+  missingFields: string[];
 }
 
-function buildActor(ctx: Awaited<ReturnType<typeof requireAuth>>) {
+export interface SdmsReadinessScore {
+  scorePercent: number;
+  completedSections: number;
+  totalApplicableSections: number;
+  sections: SdmsSectionReadiness[];
+}
+
+export interface SectionStudentIdentityRow {
+  id: string;
+  admissionNumber: string;
+  studentIdentifier: string | null;
+  studentName: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string | null;
+  gender: string;
+  aadhaarLast4: string | null;
+  aadhaarNameMatch: boolean | null;
+  aadhaarDobMatch: boolean | null;
+  aadhaarGenderMatch: boolean | null;
+  penNumber: string | null;
+  penStatus: "MISSING" | "PENDING_SDMS_IMPORT" | "VERIFIED" | "DUPLICATE_FLAGGED";
+  stateStudentCode: string | null;
+  udiseEnrolledUnder: string | null;
+  sdmsProfileSyncAt: string | null;
+  rollNumber: string | null;
+  rollNumberStatus: "PROVISIONAL" | "FINAL";
+  apaarId: string | null;
+  apaarIdStatus:
+    | "NOT_REQUESTED"
+    | "PENDING"
+    | "CONSENT_PENDING"
+    | "CONSENT_REFUSED"
+    | "DEMOGRAPHIC_MISMATCH"
+    | "PENDING_UDISE"
+    | "GENERATED"
+    | "MANUAL_OVERRIDE"
+    | "NOGEN"
+    | "WITHDRAWN"
+    | "FAILED";
+  apaarConsentStatus: "NOT_COLLECTED" | "GRANTED" | "OPTED_OUT";
+  apaarConsentChoice: "OPTION_A_CONSENT" | "OPTION_B_REFUSED" | "WITHDRAWN" | null;
+  apaarConsentDate: string | null;
+  thirdPartyServicesOptIn: boolean;
+  isSelfConsent: boolean;
+  consentingGuardianName: string | null;
+  guardianIdType: string | null;
+  withdrawnAt: string | null;
+  dpoNotifiedAt: string | null;
+  apaarNotes: string | null;
+  sdmsReadiness: SdmsReadinessScore;
+  proposedRollNumber: string | null;
+  rollChanged: boolean;
+}
+
+export interface StaleSectionSummary {
+  sectionId: string;
+  classId: string;
+  className: string;
+  gradeLevel: string;
+  sectionName: string;
+  studentCount: number;
+  provisionalCount: number;
+  missingRollCount: number;
+  missingStudentIdCount: number;
+  missingPenCount: number;
+  consentPendingCount: number;
+  demographicMismatchCount: number;
+  pendingUdiseCount: number;
+  apaarPendingCount: number;
+  isStale: boolean;
+  staleReason: string | null;
+  activeBatch: {
+    id: string;
+    status: "DRAFT" | "APPROVED";
+    policy: "ALPHABETICAL_APPEND" | "ALPHABETICAL_RENUMBER";
+    cutoffDate: string;
+    previewHash: string;
+    totalCount: number;
+    changedCount: number;
+  } | null;
+}
+
+export interface MissingIdQueueItem {
+  studentId: string;
+  admissionNumber: string;
+  studentName: string;
+  classId: string | null;
+  sectionId: string | null;
+  className: string;
+  sectionName: string;
+  admissionDate: string;
+}
+
+export interface PenVerificationQueueItem {
+  studentId: string;
+  admissionNumber: string;
+  studentName: string;
+  className: string;
+  sectionName: string;
+  gradeLevel: string;
+  penNumber: string | null;
+  penStatus: "MISSING" | "PENDING_SDMS_IMPORT" | "VERIFIED" | "DUPLICATE_FLAGGED";
+  stateStudentCode: string | null;
+  udiseEnrolledUnder: string | null;
+}
+
+export interface ConsentAndParityQueueItem {
+  studentId: string;
+  admissionNumber: string;
+  studentName: string;
+  className: string;
+  sectionName: string;
+  dateOfBirth: string | null;
+  aadhaarLast4: string | null;
+  aadhaarNameMatch: boolean | null;
+  aadhaarDobMatch: boolean | null;
+  aadhaarGenderMatch: boolean | null;
+  apaarConsentStatus: "NOT_COLLECTED" | "GRANTED" | "OPTED_OUT";
+  apaarConsentChoice: "OPTION_A_CONSENT" | "OPTION_B_REFUSED" | "WITHDRAWN" | null;
+  apaarIdStatus: string;
+  apaarNotes: string | null;
+}
+
+export interface ApaarPendingQueueItem {
+  studentId: string;
+  admissionNumber: string;
+  studentIdentifier: string | null;
+  studentName: string;
+  classId: string | null;
+  sectionId: string | null;
+  className: string;
+  sectionName: string;
+  aadhaarLast4: string | null;
+  penNumber: string | null;
+  penStatus: "MISSING" | "PENDING_SDMS_IMPORT" | "VERIFIED" | "DUPLICATE_FLAGGED";
+  aadhaarNameMatch: boolean | null;
+  aadhaarDobMatch: boolean | null;
+  aadhaarGenderMatch: boolean | null;
+  apaarId: string | null;
+  apaarIdStatus:
+    | "NOT_REQUESTED"
+    | "PENDING"
+    | "CONSENT_PENDING"
+    | "CONSENT_REFUSED"
+    | "DEMOGRAPHIC_MISMATCH"
+    | "PENDING_UDISE"
+    | "GENERATED"
+    | "MANUAL_OVERRIDE"
+    | "NOGEN"
+    | "WITHDRAWN"
+    | "FAILED";
+  apaarConsentStatus: "NOT_COLLECTED" | "GRANTED" | "OPTED_OUT";
+  apaarNotes: string | null;
+  sdmsReadinessPercent: number;
+}
+
+export interface ActiveBatchClientSummary {
+  id: string;
+  status: "DRAFT" | "APPROVED";
+  policy: RollBatchPolicy;
+  cutoffDate: string;
+  previewHash: string;
+  assignments: Array<{
+    studentId: string;
+    oldRollNumber: string | null;
+    newRollNumber: string;
+  }>;
+}
+
+export interface IdIssuanceWorkspaceData {
+  schoolId: string;
+  schoolName: string;
+  schoolUdiseCode: string | null;
+  hasAcademicYear: boolean;
+  academicYear: { id: string; label: string } | null;
+  settings: SchoolIdentitySettings;
+  policy: "APPEND" | "RENUMBER";
+  sections: StaleSectionSummary[];
+  missingIdQueue: MissingIdQueueItem[];
+  penVerificationQueue: PenVerificationQueueItem[];
+  consentAndParityQueue: ConsentAndParityQueueItem[];
+  apaarPendingQueue: ApaarPendingQueueItem[];
+  optedOutCount: number;
+  withdrawnCount: number;
+  selectedSectionId: string | null;
+  selectedRoster: {
+    section: {
+      id: string;
+      name: string;
+      classId: string;
+      className: string;
+      gradeLevel: string;
+    } | null;
+    activeBatch: ActiveBatchClientSummary | null;
+    students: SectionStudentIdentityRow[];
+  } | null;
+}
+
+function toFailResult(err: any, fallback: string) {
   return {
-    userId: ctx.userId,
-    email: ctx.email,
-    role: ctx.role,
+    success: false as const,
+    errorCode: err?.code || "BAD_REQUEST",
+    error: err?.message || fallback,
   };
-}
-
-function revalidateIdentityPaths() {
-  try {
-    revalidatePath("/students/id-issuance");
-    revalidatePath("/principal/id-issuance");
-    revalidatePath("/students");
-  } catch {
-    // No-op in non-Next test runtime
-  }
 }
 
 export async function refreshIdIssuanceWorkspaceAction(options?: {
@@ -102,20 +229,16 @@ export async function refreshIdIssuanceWorkspaceAction(options?: {
   | { success: true; workspace: IdIssuanceWorkspaceData }
   | { success: false; error: string }
 > {
-  const ctx = await requireAuth(CONSOLE_ROLES);
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const workspace = await loadIdIssuanceWorkspace(schoolId, options);
-    return { success: true, workspace };
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] refreshIdIssuanceWorkspaceAction failed",
+    const workspace = await trpcQuery<IdIssuanceWorkspaceData>(
+      "identity.getWorkspace",
+      options ?? {},
     );
+    return { success: true, workspace };
+  } catch (err: any) {
     return {
       success: false,
-      error: `Unable to load ID issuance console right now (Ref: ${traceId.slice(0, 8)}).`,
+      error: err?.message || "Unable to load ID issuance console right now.",
     };
   }
 }
@@ -138,24 +261,16 @@ export async function loadSectionIdentityRosterAction(
     }
   | { success: false; error: string }
 > {
-  const ctx = await requireAuth(CONSOLE_ROLES);
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const data = await RollNumberService.getSectionIdentityRoster(
-      schoolId,
+    const data = await trpcQuery<any>("identity.getSectionRoster", {
       academicYearId,
       sectionId,
-    );
+    });
     return { success: true, ...data };
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] loadSectionIdentityRosterAction failed",
-    );
+  } catch (err: any) {
     return {
       success: false,
-      error: `Unable to load section roster right now (Ref: ${traceId.slice(0, 8)}).`,
+      error: err?.message || "Unable to load section roster right now.",
     };
   }
 }
@@ -166,119 +281,41 @@ export async function previewRollBatchAction(input: {
   sectionId: string;
   cutoffDate: string;
   policy: RollBatchPolicy;
-}): Promise<PreviewBatchResult | { success: false; errorCode: string; error: string }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+}): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await RollNumberService.previewBatch(
-      schoolId,
-      input,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] previewRollBatchAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to preview roll numbers right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.previewRollBatch", input);
+  } catch (err: any) {
+    return toFailResult(err, "Unable to preview roll numbers right now.");
   }
 }
 
-export async function approveRollBatchAction(
-  batchId: string,
-): Promise<ApproveBatchResult | { success: false; errorCode: string; error: string }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+export async function approveRollBatchAction(batchId: string): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await RollNumberService.approveBatch(
-      schoolId,
-      batchId,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] approveRollBatchAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to approve roll batch right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.approveRollBatch", { batchId });
+  } catch (err: any) {
+    return toFailResult(err, "Unable to approve roll batch right now.");
   }
 }
 
-export async function commitRollBatchAction(
-  batchId: string,
-): Promise<CommitBatchResult | { success: false; errorCode: string; error: string }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+export async function commitRollBatchAction(batchId: string): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await RollNumberService.commitBatch(
-      schoolId,
-      batchId,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] commitRollBatchAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to commit roll numbers right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.commitRollBatch", { batchId });
+  } catch (err: any) {
+    return toFailResult(err, "Unable to commit roll numbers right now.");
   }
 }
 
 export async function generateStudentIdAction(
   studentId: string,
   forceRegenerate?: boolean,
-): Promise<GenerateStudentIdResult | { success: false; errorCode: string; error: string }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await StudentIdService.generate(
-      schoolId,
+    return await trpcMutation("identity.generateStudentId", {
       studentId,
-      buildActor(ctx),
-      { forceRegenerate },
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] generateStudentIdAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to generate student ID right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+      ...(forceRegenerate !== undefined ? { forceRegenerate } : {}),
+    });
+  } catch (err: any) {
+    return toFailResult(err, "Unable to generate student ID right now.");
   }
 }
 
@@ -290,29 +327,16 @@ export async function generateMissingStudentIdsAction(
   skippedCount: number;
   error?: string | undefined;
 }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await StudentIdService.generateMissing(
-      schoolId,
+    return await trpcMutation<any>("identity.generateMissingStudentIds", {
       studentIds,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] generateMissingStudentIdsAction failed",
-    );
+    });
+  } catch (err: any) {
     return {
       success: false,
       generatedCount: 0,
       skippedCount: 0,
-      error: `Unable to generate missing student IDs right now (Ref: ${traceId.slice(0, 8)}).`,
+      error: err?.message || "Unable to generate missing student IDs right now.",
     };
   }
 }
@@ -323,30 +347,11 @@ export async function recordPenAction(input: {
   stateStudentCode?: string;
   udiseEnrolledUnder?: string;
   notes?: string;
-}): Promise<RecordPenResult | { success: false; errorCode: string; error: string }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+}): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await PenService.recordPen(
-      schoolId,
-      input,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] recordPenAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to save PEN right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.recordPen", input);
+  } catch (err: any) {
+    return toFailResult(err, "Unable to save PEN right now.");
   }
 }
 
@@ -354,120 +359,65 @@ export async function overridePenAction(input: {
   studentId: string;
   penNumber: string;
   reason: string;
-}): Promise<RecordPenResult | { success: false; errorCode: string; error: string }> {
-  const ctx = await requireAuth(["PRINCIPAL"] as const);
+}): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await PenService.overridePen(
-      schoolId,
-      input,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] overridePenAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to override PEN right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.overridePen", input);
+  } catch (err: any) {
+    return toFailResult(err, "Unable to override PEN right now.");
   }
 }
 
-export async function recordApaarConsentAction(
-  input: RecordApaarConsentInput,
-): Promise<
-  RecordApaarConsentResult | { success: false; errorCode: string; error: string }
-> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+export async function recordApaarConsentAction(input: {
+  studentId: string;
+  consentChoice: "OPTION_A_CONSENT" | "OPTION_B_REFUSED";
+  thirdPartyServicesOptIn?: boolean | undefined;
+  isSelfConsent?: boolean | undefined;
+  consentingGuardianName: string;
+  guardianRelationship: GuardianRelationshipValue;
+  guardianIdType: GuardianIdTypeValue;
+  guardianIdLast4?: string | undefined;
+  bilingualLanguageCode?: string | undefined;
+  signedAt?: string | undefined;
+  signedPlace?: string | undefined;
+  signedDocumentS3Key?: string | undefined;
+}): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await ApaarConsentService.recordApaarConsent(
-      schoolId,
-      input,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
+    return await trpcMutation("identity.recordApaarConsent", input);
+  } catch (err: any) {
+    return toFailResult(
+      err,
+      "Unable to save APAAR Annexure-1 consent right now.",
     );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] recordApaarConsentAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to save APAAR Annexure-1 consent right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
   }
 }
 
 export async function withdrawApaarConsentAction(input: {
   studentId: string;
   withdrawalReason: string;
-}): Promise<
-  | WithdrawApaarConsentResult
-  | { success: false; errorCode: string; error: string }
-> {
-  const ctx = await requireAuth(["PRINCIPAL"] as const);
+}): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await ApaarConsentService.withdrawApaarConsent(
-      schoolId,
-      input,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] withdrawApaarConsentAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to withdraw APAAR consent right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.withdrawApaarConsent", input);
+  } catch (err: any) {
+    return toFailResult(err, "Unable to withdraw APAAR consent right now.");
   }
 }
 
 export async function getAnnexure1HtmlAction(
   studentId: string,
   language: "en" | "hi" | "both" = "both",
-): Promise<{ success: true; html: string } | { success: false; error: string }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+): Promise<
+  { success: true; html: string } | { success: false; error: string }
+> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const html = await ApaarConsentService.buildAnnexure1FormHtml(
-      schoolId,
+    const res = await trpcQuery<{ html: string }>("identity.getAnnexure1Html", {
       studentId,
       language,
-    );
-    if (!html) return { success: false, error: "Student not found." };
-    return { success: true, html };
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] getAnnexure1HtmlAction failed",
-    );
+    });
+    return { success: true, html: res.html };
+  } catch (err: any) {
     return {
       success: false,
-      error: `Unable to build Annexure-1 form right now (Ref: ${traceId.slice(0, 8)}).`,
+      error: err?.message || "Unable to build Annexure-1 form right now.",
     };
   }
 }
@@ -481,116 +431,52 @@ export async function updateDemographicMatchAction(input: {
   udiseEnrolledUnder?: string;
   stateStudentCode?: string;
   notes?: string;
-}): Promise<
-  | { success: true; studentId: string; allMatched: boolean; apaarIdStatus: string }
-  | { success: false; errorCode: string; error: string }
-> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+}): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await ApaarIdService.updateDemographicMatch(
-      schoolId,
-      input,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] updateDemographicMatchAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to update Aadhaar parity right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.updateDemographicMatch", input);
+  } catch (err: any) {
+    return toFailResult(err, "Unable to update Aadhaar parity right now.");
   }
 }
 
 export async function getCorrectionSlipHtmlAction(
   studentId: string,
-): Promise<{ success: true; html: string } | { success: false; error: string }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+): Promise<
+  { success: true; html: string } | { success: false; error: string }
+> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const html = await ApaarIdService.buildDemographicCorrectionSlipHtml(
-      schoolId,
-      studentId,
+    const res = await trpcQuery<{ html: string }>(
+      "identity.getCorrectionSlipHtml",
+      { studentId },
     );
-    if (!html) return { success: false, error: "Student not found." };
-    return { success: true, html };
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] getCorrectionSlipHtmlAction failed",
-    );
+    return { success: true, html: res.html };
+  } catch (err: any) {
     return {
       success: false,
-      error: `Unable to build correction slip right now (Ref: ${traceId.slice(0, 8)}).`,
+      error: err?.message || "Unable to build correction slip right now.",
     };
   }
 }
 
-export async function requestApaarAction(
-  studentId: string,
-): Promise<RequestApaarResult | { success: false; errorCode: string; error: string }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+export async function requestApaarAction(studentId: string): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await ApaarIdService.requestApaar(
-      schoolId,
-      studentId,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] requestApaarAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to request APAAR generation right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.requestApaar", { studentId });
+  } catch (err: any) {
+    return toFailResult(err, "Unable to request APAAR generation right now.");
   }
 }
 
-export async function recordApaarAction(
-  input: RecordApaarInput,
-): Promise<RecordApaarResult | { success: false; errorCode: string; error: string }> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+export async function recordApaarAction(input: {
+  studentId: string;
+  outcome: "GENERATED" | "NOGEN" | "FAILED" | "DEMOGRAPHIC_MISMATCH";
+  apaarId?: string;
+  failureReason?: ApaarFailureReason;
+  notes?: string;
+}): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await ApaarIdService.recordApaar(
-      schoolId,
-      input,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] recordApaarAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to record APAAR outcome right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.recordApaar", input);
+  } catch (err: any) {
+    return toFailResult(err, "Unable to record APAAR outcome right now.");
   }
 }
 
@@ -598,30 +484,11 @@ export async function overrideApaarAction(input: {
   studentId: string;
   apaarId: string;
   notes: string;
-}): Promise<OverrideApaarResult | { success: false; errorCode: string; error: string }> {
-  const ctx = await requireAuth(["PRINCIPAL"] as const);
+}): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await ApaarIdService.overrideApaar(
-      schoolId,
-      input,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.success) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] overrideApaarAction failed",
-    );
-    return {
-      success: false,
-      errorCode: "INTERNAL_ERROR",
-      error: `Unable to perform APAAR override right now (Ref: ${traceId.slice(0, 8)}).`,
-    };
+    return await trpcMutation("identity.overrideApaar", input);
+  } catch (err: any) {
+    return toFailResult(err, "Unable to perform APAAR override right now.");
   }
 }
 
@@ -632,28 +499,20 @@ export async function exportSdmsWorkbookAction(filters?: {
   | { success: true; xlsxBase64: string; filename: string }
   | { success: false; error: string }
 > {
-  const ctx = await requireAuth(CONSOLE_ROLES);
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const buf = await SdmsReconciliationService.exportSdmsWorkbookBuffer(
-      schoolId,
-      filters,
+    const res = await trpcQuery<{ xlsxBase64: string; filename: string }>(
+      "identity.exportSdmsWorkbook",
+      filters ?? {},
     );
-    const today = new Date().toISOString().slice(0, 10);
     return {
       success: true,
-      xlsxBase64: buf.toString("base64"),
-      filename: `udise-sdms-reconciliation-${today}.xlsx`,
+      xlsxBase64: res.xlsxBase64,
+      filename: res.filename,
     };
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] exportSdmsWorkbookAction failed",
-    );
+  } catch (err: any) {
     return {
       success: false,
-      error: `Unable to export SDMS workbook right now (Ref: ${traceId.slice(0, 8)}).`,
+      error: err?.message || "Unable to export SDMS workbook right now.",
     };
   }
 }
@@ -662,28 +521,23 @@ export async function exportSdmsCsvAction(filters?: {
   sectionId?: string;
   academicYearId?: string;
 }): Promise<
-  | { success: true; csv: string; filename: string }
-  | { success: false; error: string }
+  { success: true; csv: string; filename: string } | { success: false; error: string }
 > {
-  const ctx = await requireAuth(CONSOLE_ROLES);
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const csv = await SdmsReconciliationService.exportSdmsCsv(schoolId, filters);
+    const res = await trpcQuery<{ csv: string }>(
+      "identity.exportSdmsCsv",
+      filters ?? {},
+    );
     const today = new Date().toISOString().slice(0, 10);
     return {
       success: true,
-      csv,
+      csv: res.csv,
       filename: `udise-sdms-roster-${today}.csv`,
     };
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] exportSdmsCsvAction failed",
-    );
+  } catch (err: any) {
     return {
       success: false,
-      error: `Unable to export SDMS CSV right now (Ref: ${traceId.slice(0, 8)}).`,
+      error: err?.message || "Unable to export SDMS CSV right now.",
     };
   }
 }
@@ -693,37 +547,17 @@ export async function importSdmsReconciliationAction(input: {
   fileContentBase64?: string;
   csvText?: string;
   allowOverrideGenerated?: boolean;
-}): Promise<ImportSdmsReconciliationResult> {
-  const ctx = await requireAuth(CONSOLE_ROLES);
+}): Promise<any> {
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await SdmsReconciliationService.importSdmsReconciliation(
-      schoolId,
-      {
-        fileType: input.fileType,
-        fileContentBase64: input.fileContentBase64,
-        csvText: input.csvText,
-      },
-      buildActor(ctx),
-      { allowOverrideGenerated: input.allowOverrideGenerated },
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (res.updatedCount > 0) revalidateIdentityPaths();
-    return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] importSdmsReconciliationAction failed",
-    );
+    return await trpcMutation("identity.importSdmsReconciliation", input);
+  } catch (err: any) {
     return {
       success: false,
       totalRows: 0,
       updatedCount: 0,
       skippedCount: 0,
       errors: [],
-      error: `Unable to import SDMS sheet right now (Ref: ${traceId.slice(0, 8)}).`,
+      error: err?.message || "Unable to import SDMS sheet right now.",
     };
   }
 }
@@ -735,31 +569,22 @@ export async function exportIdCardsPdfAction(filters?: {
   | { success: true; pdfBase64: string; totalCards: number; filename: string }
   | { success: false; error: string }
 > {
-  const ctx = await requireAuth(CONSOLE_ROLES);
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const res = await SdmsReconciliationService.generateIdCardsPdfBuffer(
-      schoolId,
-      filters,
+    const res = await trpcQuery<{ pdfBase64: string; totalCards: number }>(
+      "identity.exportIdCardsPdf",
+      filters ?? {},
     );
-    if (!res) {
-      return { success: false, error: "School not found." };
-    }
     return {
       success: true,
       pdfBase64: res.pdfBase64,
       totalCards: res.totalCards,
       filename: `student-id-cards-cbse-${new Date().toISOString().slice(0, 10)}.pdf`,
     };
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] exportIdCardsPdfAction failed",
-    );
+  } catch (err: any) {
     return {
       success: false,
-      error: `Unable to generate student ID cards PDF right now (Ref: ${traceId.slice(0, 8)}).`,
+      error:
+        err?.message || "Unable to generate student ID cards PDF right now.",
     };
   }
 }
@@ -770,30 +595,17 @@ export async function updateSchoolIdentitySettingsAction(
   | { success: true; settings: SchoolIdentitySettings }
   | { success: false; error: string }
 > {
-  const ctx = await requireAuth(CONSOLE_ROLES);
   try {
-    const schoolId = await resolveSchoolId(ctx);
-    const reqCtx = getClientRequestContext();
-    const res = await updateSchoolIdentitySettings(
-      schoolId,
-      input,
-      buildActor(ctx),
-      { ipAddress: reqCtx.ipAddress, userAgent: reqCtx.userAgent },
-    );
-    if (!res.success) {
-      return { success: false, error: res.error };
-    }
-    revalidateIdentityPaths();
+    const res = await trpcMutation<{
+      success: true;
+      settings: SchoolIdentitySettings;
+    }>("identity.updateSettings", input);
     return res;
-  } catch (err) {
-    const traceId = crypto.randomUUID();
-    logger.error(
-      { traceId, err },
-      "[id-issuance/actions] updateSchoolIdentitySettingsAction failed",
-    );
+  } catch (err: any) {
     return {
       success: false,
-      error: `Unable to update school identity policy right now (Ref: ${traceId.slice(0, 8)}).`,
+      error:
+        err?.message || "Unable to update school identity policy right now.",
     };
   }
 }

@@ -1,6 +1,10 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { schools } from "@/db/schema";
 import { createTRPCRouter, principalProcedure } from "../trpc";
+import { loadIdIssuanceWorkspace } from "@/lib/students/idIssuanceWorkspace";
 import {
   getSchoolIdentitySettings,
   updateSchoolIdentitySettings,
@@ -90,6 +94,46 @@ function buildActor(user: { id: string; email?: string | null; role: string }) {
 }
 
 export const identityRouter = createTRPCRouter({
+  getWorkspace: principalProcedure
+    .input(
+      z
+        .object({
+          schoolId: z.string().uuid().optional(),
+          academicYearId: z.string().uuid().optional(),
+          sectionId: z.string().uuid().optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) => {
+      let schoolId = ctx.session?.user?.schoolId || "";
+      if (input?.schoolId) {
+        if (schoolId && input.schoolId !== schoolId) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Cross-tenant identity operation denied.",
+          });
+        }
+        schoolId = input.schoolId;
+      }
+      if (!schoolId && ctx.session?.user?.role === "SUPER_ADMIN") {
+        const activeSchool = await db.query.schools.findFirst({
+          where: eq(schools.isActive, true),
+          columns: { id: true },
+        });
+        schoolId = activeSchool?.id || "";
+      }
+      if (!schoolId) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "No active school context found for student identity operation.",
+        });
+      }
+      return await loadIdIssuanceWorkspace(schoolId, {
+        ...(input?.academicYearId ? { academicYearId: input.academicYearId } : {}),
+        ...(input?.sectionId ? { sectionId: input.sectionId } : {}),
+      });
+    }),
+
   getSettings: principalProcedure
     .input(z.object({ schoolId: z.string().uuid().optional() }).optional())
     .query(async ({ ctx, input }) => {
