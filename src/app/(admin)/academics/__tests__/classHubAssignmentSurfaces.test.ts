@@ -312,7 +312,7 @@ vi.mock("@/db", () => ({
 }));
 
 // ─── 6. Mock Canonical Teaching Staff ─────────────────────────────────────────
-vi.mock("@/app/(admin)/hr/teachingStaff", () => ({
+vi.mock("@/lib/teachingStaffShim", () => ({
   getCanonicalTeachingStaff: vi.fn(async (schoolId: string) => {
     return mockTwoSchoolStore.teachersBySchool[schoolId] || [];
   }),

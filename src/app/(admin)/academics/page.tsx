@@ -14,7 +14,7 @@ import {
 } from "@/db/schema";
 import { eq, and, count, isNull, asc } from "drizzle-orm";
 import { getActiveAcademicYear } from "./actions/auth-helper";
-import { getCanonicalTeachingStaff } from "../hr/teachingStaff";
+import { getCanonicalTeachingStaff } from "@/lib/teachingStaffShim";
 import AmsHubClient from "./components/AmsHubClient";
 
 export const metadata: Metadata = {

@@ -12,7 +12,7 @@ import {
 import { eq, and, isNull } from "drizzle-orm";
 import { checkAuth } from "./auth-helper";
 import { clearTeacherScopeCache } from "@/lib/teacherEventEngine/scopeResolver";
-import { invalidateTeachingStaffCache } from "@/app/(admin)/hr/teachingStaff";
+import { invalidateTeachingStaffCache } from "@/lib/teachingStaffShim";
 import { getClientRequestContext } from "@/lib/requestContext";
 import {
   upsertClassTeacherAssignmentCore,

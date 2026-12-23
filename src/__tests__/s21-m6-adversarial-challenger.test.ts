@@ -659,7 +659,7 @@ import { resolveTeacherScope } from "@/lib/teacherEventEngine/scopeResolver";
 import { assembleTeacherSnapshot } from "@/lib/teacherEventEngine/snapshotAssembler";
 import { saveTeacherAttendanceRoster } from "@/app/(teacher)/teacher/attendance/attendanceActions";
 import { deriveParentFeed } from "@schoolmitra/backend/lib/parentEventEngine/deriveParentFeed";
-import { getSchoolConfigurationHealthAction } from "@/app/(admin)/settings/school-setup/actions";
+import { getSchoolConfigurationHealthAction } from "@schoolmitra/backend/lib/settings/schoolSettingsService";
 
 // ─── 7. Adversarial Challenge Test Matrix ────────────────────────────────────
 describe("Sprint 21 Milestone 6: Adversarial Empirical Challenge Suite", () => {

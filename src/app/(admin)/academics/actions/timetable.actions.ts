@@ -29,7 +29,7 @@ import { getClientRequestContext } from "@/lib/requestContext";
 import {
   getActiveApprovedLeaveStaffMap,
   getTeachingStaffAvailability,
-} from "@/app/(admin)/hr/teachingStaff";
+} from "@/lib/teachingStaffShim";
 import {
   validateWorkloadFit,
   generateDeterministicSchedule,

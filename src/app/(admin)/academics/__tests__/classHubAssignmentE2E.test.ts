@@ -137,7 +137,7 @@ vi.mock("@/lib/teacherEventEngine/scopeResolver", () => ({
 }));
 
 // ─── 4. Mock HR Canonical Faculty ──────────────────────────────────────────────
-vi.mock("@/app/(admin)/hr/teachingStaff", () => ({
+vi.mock("@/lib/teachingStaffShim", () => ({
   getCanonicalTeachingStaff: vi.fn(async (schoolId: string) => {
     return store.teachingStaff.filter((s) => s.schoolId === schoolId);
   }),

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { getTeachingStaffAvailability } from "@/app/(admin)/hr/teachingStaff";
+import { getTeachingStaffAvailability } from "@/lib/teachingStaffShim";
 import { AcademicBlockKey } from "@/components/academics/AcademicBlockTabs";
 import { withTenant } from "@/db";
 import { subjects } from "@/db/schema";

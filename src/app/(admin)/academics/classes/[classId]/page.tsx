@@ -24,7 +24,7 @@ import {
 } from "../../actions/class-setup.actions";
 import { getBellScheduleWithMeta } from "../../actions/timetable.actions";
 import { getSubjects, getTeachersList } from "../../actions";
-import { getTeachingStaffDiagnostics } from "@/app/(admin)/hr/actions";
+import { getTeachingStaffDiagnostics } from "@/lib/teachingStaffShim";
 import ClassHubClient from "./ClassHubClient";
 import { cache } from "react";
 

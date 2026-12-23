@@ -276,7 +276,7 @@ vi.mock("@/lib/teacherEventEngine/scopeResolver", () => ({
 }));
 
 // Import Domain Modules
-import { getCanonicalTeachingStaff } from "../../hr/teachingStaff";
+import { getCanonicalTeachingStaff } from "@/lib/teachingStaffShim";
 import {
   saveSection,
   batchUpdateClassSubjectMappings,

@@ -1,54 +1,35 @@
 import { redirect } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
-import { withTenant } from "@/db";
-import { reportCardTemplates, schools } from "@/db/schema";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import ReportCardTemplatesClient from "./ReportCardTemplatesClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function ReportCardTemplatesPage() {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-  ] as const);
-  const access = assertRouteAccess(ctx.role, "/settings/report-cards", {
-    id: ctx.userId,
-    email: ctx.email,
-  });
+  const authData = await getBackendServerAuth();
+  if (!authData?.user?.id) redirect("/login");
+
+  const access = assertRouteAccess(
+    authData.user.role,
+    "/settings/report-cards",
+    {
+      id: authData.user.id,
+      email: authData.user.email,
+    },
+  );
   if (!access.allowed) redirect(access.redirectUrl || "/login");
+  if (!authData.user.schoolId) redirect("/super-admin/dashboard");
 
-  const school = await requireSchool(ctx);
-  const data = await withTenant(school.id, async (tx) => {
-    const [schoolRow, templates] = await Promise.all([
-      tx.query.schools.findFirst({
-        where: eq(schools.id, school.id),
-        columns: { board: true },
-      }),
-      tx.query.reportCardTemplates.findMany({
-        where: eq(reportCardTemplates.schoolId, school.id),
-        orderBy: [desc(reportCardTemplates.createdAt)],
-      }),
-    ]);
-
-    return {
-      defaultBoard: (schoolRow?.board || "CBSE") as
-        | "CBSE"
-        | "ICSE"
-        | "STATE_BOARD"
-        | "IGCSE"
-        | "IB",
-      templates: templates.map((t) => ({
-        id: t.id,
-        board: t.board,
-        classCategory: t.classCategory,
-        templateKey: t.templateKey,
-        isDefault: t.isDefault,
-      })),
-    };
-  });
+  const data = await serverTrpcQuery<{
+    defaultBoard: "CBSE" | "ICSE" | "STATE_BOARD" | "IGCSE" | "IB";
+    templates: Array<{
+      id: string;
+      board: string;
+      classCategory: string;
+      templateKey: string;
+      isDefault: boolean;
+    }>;
+  }>("settings.reportCards.getPageData");
 
   return <ReportCardTemplatesClient {...data} />;
 }

@@ -1,11 +1,10 @@
-import { db } from "@/db";
-import { gradeRules, schools } from "@/db/schema";
-import { eq } from "drizzle-orm";
 import { Metadata } from "next";
-import { GradeRulesManager } from "./GradeRulesManager";
-import { getCachedSession as auth } from "@/lib/serverAuth";
-import { getCachedSchool } from "@/lib/schoolCache";
 import { redirect } from "next/navigation";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import { assertRouteAccess } from "@/lib/routeGuards";
+import { GradeRulesManager } from "./GradeRulesManager";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Grading Configuration | SchoolMitra ERP",
@@ -20,18 +19,21 @@ const CLASS_GROUPS = [
 ] as const;
 
 export default async function GradingSettingsPage() {
-  const session = await auth();
-  if (!session?.user?.schoolId) redirect("/login");
+  const authData = await getBackendServerAuth();
+  if (!authData?.user?.id || !authData?.user?.schoolId) redirect("/login");
 
-  // Scope query to the session's school — never use findFirst() without WHERE
-  const school = await getCachedSchool(session.user.schoolId);
+  const access = assertRouteAccess(authData.user.role, "/settings/grading", {
+    id: authData.user.id,
+    email: authData.user.email,
+  });
+  if (!access.allowed) redirect(access.redirectUrl || "/login");
 
-  const allRules = school
-    ? await db.query.gradeRules.findMany({
-        where: eq(gradeRules.schoolId, school.id),
-        orderBy: (t, { asc }) => [asc(t.classGroup), asc(t.minPercent)],
-      })
-    : [];
+  let pageData: { schoolId: string; existingRules: any[] } | null = null;
+  try {
+    pageData = await serverTrpcQuery("settings.grading.getPageData");
+  } catch {
+    pageData = null;
+  }
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-8">
@@ -45,19 +47,11 @@ export default async function GradingSettingsPage() {
         </p>
       </div>
 
-      {school ? (
+      {pageData?.schoolId ? (
         <GradeRulesManager
-          schoolId={school.id}
+          schoolId={pageData.schoolId}
           classGroups={CLASS_GROUPS}
-          existingRules={allRules.map((r) => ({
-            id: r.id,
-            classGroup: r.classGroup,
-            minPercent: parseFloat(r.minPercent),
-            maxPercent: parseFloat(r.maxPercent),
-            grade: r.grade,
-            gradePoint: parseFloat(r.gradePoint),
-            description: r.description ?? "",
-          }))}
+          existingRules={pageData.existingRules}
         />
       ) : (
         <div className="p-8 text-center text-gray-500">

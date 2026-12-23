@@ -38,7 +38,7 @@ export {
   checkClassTeacherAssignmentConflict,
   setClassSubjectLead,
 };
-import { getCanonicalTeachingStaff } from "../hr/teachingStaff";
+import { getCanonicalTeachingStaff } from "@/lib/teachingStaffShim";
 import { clearTeacherScopeCache } from "@/lib/teacherEventEngine/scopeResolver";
 
 async function getAuditContext(session: any) {

@@ -33,7 +33,7 @@ import {
   calculateSyllabusProgress,
 } from "./auth-helper";
 import { clearTeacherScopeCache } from "@/lib/teacherEventEngine/scopeResolver";
-import { getCanonicalTeachingStaff } from "../../hr/teachingStaff";
+import { getCanonicalTeachingStaff } from "@/lib/teachingStaffShim";
 import { getClientRequestContext } from "@/lib/requestContext";
 import { validateSectionRoom } from "@/lib/roomsService";
 

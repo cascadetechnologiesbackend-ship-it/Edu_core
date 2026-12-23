@@ -215,19 +215,19 @@ vi.mock("@/db", () => ({
 }));
 
 // Mock canonical teaching staff resolver
-vi.mock("@/app/(admin)/hr/actions", () => ({
+vi.mock("@/lib/teachingStaffShim", () => ({
   getCanonicalTeachingStaff: vi.fn(async (schoolId: string) => {
     return mockTwoSchoolStore.teachersBySchool[schoolId] || [];
   }),
 }));
 
-vi.mock("../hr/actions", () => ({
+vi.mock("@/lib/teachingStaffShim", () => ({
   getCanonicalTeachingStaff: vi.fn(async (schoolId: string) => {
     return mockTwoSchoolStore.teachersBySchool[schoolId] || [];
   }),
 }));
 
-vi.mock("@/app/(admin)/hr/teachingStaff", () => ({
+vi.mock("@/lib/teachingStaffShim", () => ({
   getCanonicalTeachingStaff: vi.fn(async (schoolId: string) => {
     return mockTwoSchoolStore.teachersBySchool[schoolId] || [];
   }),
