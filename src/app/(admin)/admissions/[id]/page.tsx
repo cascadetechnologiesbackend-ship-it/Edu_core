@@ -1,86 +1,115 @@
-import { db, withTenant } from "@/db";
-import {
-  admissionApplications,
-  admissionWorkflowSteps,
-  classes,
-  sections,
-} from "@/db/schema";
-import { eq, desc, and, asc, isNull } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
+import Link from "next/link";
 import { StatusUpdater } from "./StatusUpdater";
 import { AdmissionDocumentsList } from "./AdmissionDocumentsList";
-import Link from "next/link";
-import { decryptData } from "@/lib/encryption";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
+
+interface AdmissionDetailResponse {
+  application: {
+    id: string;
+    applicationNumber: string;
+    createdAt: string | null;
+    status: string;
+    enrolledStudentId: string | null;
+    preferredClassId: string | null;
+    preferredSectionId: string | null;
+    preferredClassDisplay: string | null;
+    isMidYear: boolean;
+    joiningDate: string | null;
+    lastClassCompleted: string | null;
+    previousSchool: string | null;
+    previousSchoolName: string | null;
+    previousSchoolUdiseCode: string | null;
+    previousSchoolBoard: string | null;
+    previousSchoolTcNumber: string | null;
+    previousSchoolWorkingDays: number;
+    previousSchoolDaysPresent: number;
+    previousMarksPercentage: string | null;
+    previousTcVerificationMethod: string | null;
+    sdmsDropboxStatus: string | null;
+    pendingDuesAtPreviousSchool: string | null;
+    applicantName: string;
+    gradeAppliedFor: string;
+    gender: string;
+    dateOfBirth: string | null;
+    category: string;
+    udiseSocialCategory: string | null;
+    motherTongue: string | null;
+    bloodGroup: string | null;
+    entranceScore: string | null;
+    interviewScore: string | null;
+    optInTransport: boolean;
+    optInHostel: boolean;
+    isRteApplicant: boolean;
+    knownPenNumber: string | null;
+    knownApaarId: string | null;
+    initialApaarConsentChoice: string;
+    isCwsn: boolean;
+    cwsnImpairmentCode: string | null;
+    aadhaarMasked: string | null;
+    fatherName: string;
+    motherName: string;
+    primaryContactMobile: string;
+    primaryContactEmail: string;
+    address: string;
+    pincode: string;
+    documents: Array<{
+      id: string;
+      documentType: string;
+      originalFileName: string;
+      s3Key: string;
+      isVerified: boolean;
+    }>;
+    workflowSteps: Array<{
+      id: string;
+      stepNumber: number;
+      stepName: string;
+      status: string;
+      completedAt: string | null;
+      notes: string | null;
+    }>;
+  };
+  availableClasses: Array<{
+    id: string;
+    name: string;
+    sections?: Array<{ id: string; name: string }>;
+  }>;
+}
 
 export default async function AdmissionDetailPage({
   params,
 }: {
   params: { id: string };
 }) {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-  ] as const);
-  const access = assertRouteAccess(ctx.role, "/admissions", {
-    id: ctx.userId,
-    email: ctx.email,
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+
+  const access = assertRouteAccess(auth.user.role, "/admissions", {
+    id: auth.user.id,
+    email: auth.user.email,
+    schoolId: auth.user.schoolId ?? undefined,
   });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  const school = await requireSchool(ctx);
-
-  const application = await withTenant(school.id, (tx) =>
-    tx.query.admissionApplications.findFirst({
-      where: and(
-        eq(admissionApplications.id, params.id),
-        eq(admissionApplications.schoolId, school.id),
-      ),
-      with: {
-        workflowSteps: {
-          orderBy: [desc(admissionWorkflowSteps.stepNumber)],
-        },
-        documents: true,
-      },
-    }),
-  );
-
-  if (!application) {
-    notFound();
+  let detail: AdmissionDetailResponse;
+  try {
+    detail = await serverTrpcQuery<AdmissionDetailResponse>(
+      "admissions.getDetail",
+      { applicationId: params.id },
+    );
+  } catch (err: any) {
+    if (String(err?.message || "").toLowerCase().includes("not found")) {
+      notFound();
+    }
+    throw err;
   }
 
-  const schoolClasses = await withTenant(school.id, async (tx) =>
-    tx.query.classes.findMany({
-      where: and(
-        eq(classes.schoolId, school.id),
-        eq(classes.isActive, true),
-        isNull(classes.deletedAt),
-      ),
-      with: {
-        sections: {
-          where: and(eq(sections.isActive, true), isNull(sections.deletedAt)),
-        },
-      },
-      orderBy: [asc(classes.sortOrder), asc(classes.displayName)],
-    }),
-  );
-
-  const availableClasses = schoolClasses.map((c) => ({
-    id: c.id,
-    name: c.displayName,
-    sections: c.sections?.map((s) => ({ id: s.id, name: s.name })),
-  }));
-
-  const preferredClass = schoolClasses.find(
-    (c) => c.id === application.preferredClassId,
-  );
-  const preferredSection = preferredClass?.sections?.find(
-    (s) => s.id === application.preferredSectionId,
-  );
+  const { application, availableClasses } = detail;
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
@@ -90,7 +119,10 @@ export default async function AdmissionDetailPage({
             Application {application.applicationNumber}
           </h1>
           <p className="text-gray-500 mt-1">
-            Submitted on {application.createdAt?.toLocaleDateString()}
+            Submitted on{" "}
+            {application.createdAt
+              ? new Date(application.createdAt).toLocaleDateString()
+              : ""}
           </p>
         </div>
 
@@ -105,7 +137,7 @@ export default async function AdmissionDetailPage({
           joiningDate={application.joiningDate}
           tcVerificationMethod={application.previousTcVerificationMethod}
           sdmsDropboxStatus={application.sdmsDropboxStatus}
-          viewerRole={ctx.role}
+          viewerRole={auth.user.role}
         />
       </div>
 
@@ -137,13 +169,17 @@ export default async function AdmissionDetailPage({
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Last Class Completed</p>
+              <p className="text-xs text-muted-foreground">
+                Last Class Completed
+              </p>
               <p className="font-medium text-foreground">
                 {application.lastClassCompleted?.replace("_", " ") || "N/A"}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Previous School & UDISE</p>
+              <p className="text-xs text-muted-foreground">
+                Previous School & UDISE
+              </p>
               <p className="font-medium text-foreground">
                 {application.previousSchoolName || "N/A"}
                 {application.previousSchoolUdiseCode
@@ -159,10 +195,12 @@ export default async function AdmissionDetailPage({
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Prior Attendance / Marks</p>
+              <p className="text-xs text-muted-foreground">
+                Prior Attendance / Marks
+              </p>
               <p className="font-mono text-foreground">
-                {application.previousSchoolDaysPresent ?? 0}/
-                {application.previousSchoolWorkingDays ?? 0} days
+                {application.previousSchoolDaysPresent}/
+                {application.previousSchoolWorkingDays} days
                 {application.previousMarksPercentage
                   ? ` (${application.previousMarksPercentage}%)`
                   : ""}
@@ -175,7 +213,9 @@ export default async function AdmissionDetailPage({
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">SDMS Dropbox Status</p>
+              <p className="text-xs text-muted-foreground">
+                SDMS Dropbox Status
+              </p>
               <p className="font-semibold text-foreground">
                 {application.sdmsDropboxStatus}
               </p>
@@ -185,7 +225,8 @@ export default async function AdmissionDetailPage({
                 Previous School Dues (RTE Sec 5 Advisory)
               </p>
               <p className="font-mono text-foreground">
-                ₹{application.pendingDuesAtPreviousSchool || "0.00"} (non-blocking)
+                ₹{application.pendingDuesAtPreviousSchool || "0.00"}{" "}
+                (non-blocking)
               </p>
             </div>
           </div>
@@ -202,7 +243,7 @@ export default async function AdmissionDetailPage({
             <div className="grid grid-cols-3">
               <span className="text-muted-foreground">Name</span>
               <span className="col-span-2 font-medium text-foreground">
-                {decryptData(application.applicantNameEncrypted)}
+                {application.applicantName}
               </span>
             </div>
             <div className="grid grid-cols-3">
@@ -214,19 +255,21 @@ export default async function AdmissionDetailPage({
             <div className="grid grid-cols-3">
               <span className="text-muted-foreground">Class Preference</span>
               <span className="col-span-2 text-foreground">
-                {preferredClass
-                  ? `${preferredClass.displayName}${preferredSection ? ` — Section ${preferredSection.name}` : ""}`
-                  : "Auto-assign at enrollment"}
+                {application.preferredClassDisplay || "Auto-assign at enrollment"}
               </span>
             </div>
             <div className="grid grid-cols-3">
               <span className="text-muted-foreground">Gender</span>
-              <span className="col-span-2 text-foreground">{application.gender}</span>
+              <span className="col-span-2 text-foreground">
+                {application.gender}
+              </span>
             </div>
             <div className="grid grid-cols-3">
               <span className="text-muted-foreground">DOB</span>
               <span className="col-span-2 text-foreground font-mono">
-                {application.dateOfBirth?.toLocaleDateString()}
+                {application.dateOfBirth
+                  ? new Date(application.dateOfBirth).toLocaleDateString()
+                  : ""}
               </span>
             </div>
             <div className="grid grid-cols-3">
@@ -248,7 +291,9 @@ export default async function AdmissionDetailPage({
             <div className="grid grid-cols-3">
               <span className="text-muted-foreground">Blood Group</span>
               <span className="col-span-2 text-foreground">
-                {application.bloodGroup ? application.bloodGroup.replace("_", " ") : "Not Specified"}
+                {application.bloodGroup
+                  ? application.bloodGroup.replace("_", " ")
+                  : "Not Specified"}
               </span>
             </div>
             <div className="grid grid-cols-3">
@@ -258,9 +303,12 @@ export default async function AdmissionDetailPage({
               </span>
             </div>
             <div className="grid grid-cols-3">
-              <span className="text-muted-foreground">Entrance / Interview</span>
+              <span className="text-muted-foreground">
+                Entrance / Interview
+              </span>
               <span className="col-span-2 font-mono text-foreground">
-                {application.entranceScore ?? "-"} / {application.interviewScore ?? "-"}
+                {application.entranceScore ?? "-"} /{" "}
+                {application.interviewScore ?? "-"}
               </span>
             </div>
             <div className="grid grid-cols-3">
@@ -298,7 +346,9 @@ export default async function AdmissionDetailPage({
             </div>
             <div className="grid grid-cols-3">
               <span className="text-muted-foreground">Aadhaar</span>
-              <span className="col-span-2 font-mono text-foreground">{decryptData(application.aadhaarNumberEncrypted) || "Not Provided"}</span>
+              <span className="col-span-2 font-mono text-foreground">
+                {application.aadhaarMasked || "Not Provided"}
+              </span>
             </div>
             <div className="grid grid-cols-3">
               <span className="text-muted-foreground">RTE Applicant</span>
@@ -317,47 +367,45 @@ export default async function AdmissionDetailPage({
           <div className="space-y-3 text-sm">
             <div className="grid grid-cols-3">
               <span className="text-gray-500">Father's Name</span>
-              <span className="col-span-2">
-                {decryptData(application.fatherNameEncrypted)}
-              </span>
+              <span className="col-span-2">{application.fatherName}</span>
             </div>
             <div className="grid grid-cols-3">
               <span className="text-gray-500">Mother's Name</span>
-              <span className="col-span-2">
-                {decryptData(application.motherNameEncrypted)}
-              </span>
+              <span className="col-span-2">{application.motherName}</span>
             </div>
             <div className="grid grid-cols-3">
               <span className="text-gray-500">Mobile</span>
               <span className="col-span-2 font-medium">
-                {(() => {
-                  const m = decryptData(application.primaryContactMobileEncrypted);
-                  return m ? (
-                    <a href={`tel:${m.replace(/[^+\d]/g, "")}`} className="hover:text-primary hover:underline">
-                      {m}
-                    </a>
-                  ) : "—";
-                })()}
+                {application.primaryContactMobile ? (
+                  <a
+                    href={`tel:${application.primaryContactMobile.replace(/[^+\d]/g, "")}`}
+                    className="hover:text-primary hover:underline"
+                  >
+                    {application.primaryContactMobile}
+                  </a>
+                ) : (
+                  "—"
+                )}
               </span>
             </div>
             <div className="grid grid-cols-3">
               <span className="text-gray-500">Email</span>
               <span className="col-span-2">
-                {(() => {
-                  const em = decryptData(application.primaryContactEmailEncrypted);
-                  return em ? (
-                    <a href={`mailto:${em}`} className="hover:text-primary hover:underline">
-                      {em}
-                    </a>
-                  ) : "—";
-                })()}
+                {application.primaryContactEmail ? (
+                  <a
+                    href={`mailto:${application.primaryContactEmail}`}
+                    className="hover:text-primary hover:underline"
+                  >
+                    {application.primaryContactEmail}
+                  </a>
+                ) : (
+                  "—"
+                )}
               </span>
             </div>
             <div className="grid grid-cols-3">
               <span className="text-gray-500">Address</span>
-              <span className="col-span-2">
-                {decryptData(application.addressEncrypted)}
-              </span>
+              <span className="col-span-2">{application.address}</span>
             </div>
             <div className="grid grid-cols-3">
               <span className="text-gray-500">Pincode</span>
@@ -387,7 +435,9 @@ export default async function AdmissionDetailPage({
               <div>
                 <p className="font-medium">{step.stepName}</p>
                 <p className="text-sm text-gray-500">
-                  {step.completedAt?.toLocaleString()}
+                  {step.completedAt
+                    ? new Date(step.completedAt).toLocaleString()
+                    : ""}
                 </p>
                 {step.notes && <p className="text-sm mt-1">{step.notes}</p>}
               </div>

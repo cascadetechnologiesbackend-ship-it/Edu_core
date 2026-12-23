@@ -29,8 +29,7 @@ import {
 import type {
   ApplicantPenDuplicateCheckResult,
   IntakeGradeSeatSummaryResult,
-} from "@schoolmitra/backend/lib/admissionsScreeningService";
-import type { MidYearFeeProrationPreviewResult } from "@/lib/feeAssignmentEngine";
+} from "@/app/(admin)/admissions/new/actions";
 import {
   checkApplicantPenDuplicateAction,
   getIntakeGradeSectionsAction,
@@ -38,6 +37,7 @@ import {
 import {
   previewMidYearFeeProrationAction,
   submitMidYearApplicationAction,
+  type MidYearFeeProrationPreviewResult,
   type UploadedDocumentRef,
 } from "../actions";
 

@@ -47,12 +47,10 @@ import {
   importSdmsReconciliationAction,
   exportIdCardsPdfAction,
   updateSchoolIdentitySettingsAction,
+  type IdIssuanceWorkspaceData,
+  type ActiveBatchClientSummary,
+  type SectionStudentIdentityRow,
 } from "@/app/(admin)/students/id-issuance/actions";
-import type {
-  IdIssuanceWorkspaceData,
-  ActiveBatchClientSummary,
-} from "@/app/(admin)/students/id-issuance/workspaceLoader";
-import type { SectionStudentIdentityRow } from "@/lib/rollNumberService";
 import {
   APAAR_FAILURE_REASONS,
   GUARDIAN_ID_TYPES,

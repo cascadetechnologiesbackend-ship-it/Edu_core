@@ -1,64 +1,68 @@
-"use server";
+import { trpcMutation, trpcQuery } from "@/lib/apiClient";
 
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import {
-  getStudentAccessQueue,
-  enableStudentAccess,
-  disableStudentAccess,
-  resendStudentClaim,
-} from "@schoolmitra/backend/lib/studentAccess";
-import { revalidatePath } from "next/cache";
+export interface StudentAccessQueueItem {
+  id: string;
+  admissionNumber: string;
+  studentName: string;
+  className: string;
+  sectionName: string;
+  userId: string | null;
+  accessStatus: "ACTIVE" | "DISABLED" | "UNPROVISIONED";
+  claimStatus: "CLAIMED" | "ISSUED" | "UNPROVISIONED";
+  isClaimed: boolean;
+  lastClaimUrl?: string | null;
+  createdAt: string;
+}
 
 export async function fetchStudentAccessQueueAction(options?: {
   search?: string;
   status?: "UNPROVISIONED" | "ACTIVE" | "DISABLED" | "ALL";
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
-    const school = await requireSchool(ctx);
-    const items = await getStudentAccessQueue(school.id, options);
-    return { success: true, items };
+    return await trpcQuery<{ success: true; items: StudentAccessQueueItem[] }>(
+      "students.access.getQueue",
+      options ?? {},
+    );
   } catch (error: any) {
-    console.error("fetchStudentAccessQueueAction error:", error);
-    return { success: false, message: error.message || "Failed to fetch student access queue", items: [] };
+    return {
+      success: false,
+      message: error?.message || "Failed to fetch student access queue",
+      items: [] as StudentAccessQueueItem[],
+    };
   }
 }
 
 export async function enableStudentAccessAction(studentId: string) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
-    const school = await requireSchool(ctx);
-    const res = await enableStudentAccess(school.id, studentId, ctx.userId);
-    revalidatePath("/students/access");
-    return res;
+    return await trpcMutation<any>("students.access.enable", { studentId });
   } catch (error: any) {
-    console.error("enableStudentAccessAction error:", error);
-    return { success: false, message: error.message || "Failed to enable student access" };
+    return {
+      success: false,
+      message: error?.message || "Failed to enable student access",
+    };
   }
 }
 
 export async function disableStudentAccessAction(studentId: string) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
-    const school = await requireSchool(ctx);
-    const res = await disableStudentAccess(school.id, studentId, ctx.userId);
-    revalidatePath("/students/access");
-    return res;
+    return await trpcMutation<any>("students.access.disable", { studentId });
   } catch (error: any) {
-    console.error("disableStudentAccessAction error:", error);
-    return { success: false, message: error.message || "Failed to disable student access" };
+    return {
+      success: false,
+      message: error?.message || "Failed to disable student access",
+    };
   }
 }
 
 export async function resendStudentClaimAction(studentId: string) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
-    const school = await requireSchool(ctx);
-    const res = await resendStudentClaim(school.id, studentId, ctx.userId);
-    revalidatePath("/students/access");
-    return res;
+    return await trpcMutation<any>("students.access.resendClaim", {
+      studentId,
+    });
   } catch (error: any) {
-    console.error("resendStudentClaimAction error:", error);
-    return { success: false, message: error.message || "Failed to generate claim link" };
+    return {
+      success: false,
+      message: error?.message || "Failed to generate claim link",
+    };
   }
 }

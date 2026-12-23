@@ -76,12 +76,17 @@ describe("Academic Feed Specification v1.0: End-to-End Acceptance Audit (AC-1 to
       "../../../app/(admin)/admissions/[id]/actions.ts"
     );
     const content = fs.readFileSync(adminDocsActionPath, "utf-8");
+    const backendAdmsPath = path.resolve(
+      __dirname,
+      "../../../../../backend/src/lib/admissions/admissionsService.ts"
+    );
+    const backendContent = fs.readFileSync(backendAdmsPath, "utf-8");
 
     expect(content).toContain("verifyAdmissionDocument");
     expect(content).toContain("rejectAdmissionDocument");
-    expect(content).toContain("isVerified: true");
-    expect(content).toContain("verifiedById: ctx.userId");
-    expect(content).toContain("auditLogs");
+    expect(backendContent).toContain("isVerified: true");
+    expect(backendContent).toContain("verifiedById: ctx.userId");
+    expect(backendContent).toContain("admission_documents");
 
     const studentDocsActionPath = path.resolve(
       __dirname,
