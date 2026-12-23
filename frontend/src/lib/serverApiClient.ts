@@ -58,6 +58,10 @@ export async function proxyBackendRequest(
   if (userAgent) forwardHeaders.set("user-agent", userAgent);
   const xff = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip");
   if (xff) forwardHeaders.set("x-forwarded-for", xff);
+  const rzpSig = req.headers.get("x-razorpay-signature");
+  if (rzpSig) forwardHeaders.set("x-razorpay-signature", rzpSig);
+  const rzpEventId = req.headers.get("x-razorpay-event-id");
+  if (rzpEventId) forwardHeaders.set("x-razorpay-event-id", rzpEventId);
 
   const method = req.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD";
@@ -73,6 +77,12 @@ export async function proxyBackendRequest(
   const responseHeaders = new Headers();
   const upstreamCt = upstream.headers.get("content-type");
   if (upstreamCt) responseHeaders.set("content-type", upstreamCt);
+  const contentDisposition = upstream.headers.get("content-disposition");
+  if (contentDisposition) responseHeaders.set("content-disposition", contentDisposition);
+  const contentLength = upstream.headers.get("content-length");
+  if (contentLength) responseHeaders.set("content-length", contentLength);
+  const xContentTypeOptions = upstream.headers.get("x-content-type-options");
+  if (xContentTypeOptions) responseHeaders.set("x-content-type-options", xContentTypeOptions);
   const cacheControl = upstream.headers.get("cache-control");
   if (cacheControl) {
     responseHeaders.set("cache-control", cacheControl);

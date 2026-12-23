@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { IncomeExpenditureReport } from "@schoolmitra/backend/lib/financialReportsEngine";
+import type { IncomeExpenditureReport } from "@/types/accounting";
 import { exportFinancialReportExcelAction } from "../actions";
 import {
   TrendingUp,

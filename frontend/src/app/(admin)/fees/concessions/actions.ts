@@ -1,41 +1,46 @@
 "use server";
 
-import { db } from "@/db";
-import { feeConcessions } from "@/db/schema";
-import { revalidatePath } from "next/cache";
-
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { serverTrpcMutation } from "@/lib/serverApiClient";
+import { safeRevalidateFinancePaths } from "@/lib/revalidateFinancePaths";
 
 export async function createFeeConcession(formData: FormData) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
-    const school = await requireSchool(ctx);
+    const academicYearId = String(formData.get("academicYearId") || "").trim();
+    const studentId = String(formData.get("studentId") || "").trim();
+    const concessionType = String(formData.get("concessionType") || "CUSTOM").trim();
+    const concessionName = String(formData.get("concessionName") || "").trim();
+    const appliesTo = String(formData.get("appliesTo") || "ALL").trim();
+    const discountPercentageRaw = formData.get("discountPercentage");
+    const discountAmountRaw = formData.get("discountAmount");
 
-    const academicYearId = formData.get("academicYearId") as string;
-    const studentId = formData.get("studentId") as string;
-    const concessionType = formData.get("concessionType") as any;
-    const concessionName = formData.get("concessionName") as string;
-    const appliesTo = formData.get("appliesTo") as string;
-    const discountPercentage = formData.get("discountPercentage") as string;
-    const discountAmount = formData.get("discountAmount") as string;
+    const discountPercentage =
+      discountPercentageRaw !== null && String(discountPercentageRaw).trim() !== ""
+        ? String(discountPercentageRaw).trim()
+        : null;
+    const discountAmount =
+      discountAmountRaw !== null && String(discountAmountRaw).trim() !== ""
+        ? String(discountAmountRaw).trim()
+        : null;
 
-    await db.insert(feeConcessions).values({
-      schoolId: school.id,
+    const result = await serverTrpcMutation<{
+      success: boolean;
+      message: string;
+    }>("fees.createLegacyFeeConcession", {
       academicYearId,
       studentId,
       concessionType,
       concessionName,
-      appliesTo: appliesTo || "ALL",
-      discountPercentage: discountPercentage ? discountPercentage : null,
-      discountAmount: discountAmount ? discountAmount : null,
-      approvedById: ctx.userId,
+      appliesTo,
+      discountPercentage,
+      discountAmount,
     });
 
-    revalidatePath("/fees/concessions");
-    revalidatePath("/school/fees-discount");
-    revalidatePath("/school/collect-fees");
-    return { success: true };
-  } catch (err: any) {
-    return { success: false, message: err.message };
+    safeRevalidateFinancePaths(["/fees/concessions", "/school/fees-discount"]);
+    return result;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: error?.message || "Failed to save concession.",
+    };
   }
 }

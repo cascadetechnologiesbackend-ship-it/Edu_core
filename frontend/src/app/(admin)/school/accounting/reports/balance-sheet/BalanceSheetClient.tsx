@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { BalanceSheetReport } from "@schoolmitra/backend/lib/financialReportsEngine";
+import type { BalanceSheetReport } from "@/types/accounting";
 import { exportFinancialReportExcelAction } from "../actions";
 import {
   ShieldCheck,

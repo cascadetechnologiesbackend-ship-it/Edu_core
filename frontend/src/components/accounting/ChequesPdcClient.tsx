@@ -15,7 +15,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { ChequeInstrumentView } from "@schoolmitra/backend/lib/chequeAndPettyCashService";
+import type { ChequeInstrumentView } from "@/types/accounting";
 import {
   bounceChequeAction,
   clearChequeAction,

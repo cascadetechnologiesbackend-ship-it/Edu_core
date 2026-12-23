@@ -1,40 +1,36 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import {
-  requestFeeConcession,
-  decideFeeConcession,
-} from "@schoolmitra/backend/lib/feeHardeningService";
-import { postRteClaimSettlementVoucher } from "@schoolmitra/backend/lib/erpAccountingPostingService";
-import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
-import {
-  createConcessionRequestSchema,
-  decideConcessionSchema,
-  type CreateConcessionRequestInput,
-} from "@schoolmitra/validators";
+import { serverTrpcMutation } from "@/lib/serverApiClient";
+import { safeRevalidateFinancePaths } from "@/lib/revalidateFinancePaths";
 
-export async function requestConcessionAction(input: CreateConcessionRequestInput) {
+export async function requestConcessionAction(input: {
+  studentId: string;
+  academicYearId: string;
+  concessionCategory: "GENERAL" | "RTE_STATUTORY" | "SIBLING" | "STAFF_WARD" | "SCHOLARSHIP";
+  concessionType:
+    | "STAFF_WARD"
+    | "SIBLING"
+    | "RTE_FREE"
+    | "MERIT_SCHOLARSHIP"
+    | "CUSTOM"
+    | "MANAGEMENT_QUOTA";
+  concessionName: string;
+  appliesTo?: string;
+  discountPercentage?: number | null;
+  discountAmount?: number | null;
+}) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const parsed = createConcessionRequestSchema.parse(input);
-    const result = await requestFeeConcession(school.id, parsed, {
-      userId: ctx.userId,
-      email: ctx.email || "staff@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/school/concession-approvals");
-    return { success: true as const, ...result };
-  } catch (err) {
+    const res = await serverTrpcMutation<{
+      success: true;
+      approvalStatus: string;
+    }>("fees.requestConcession", input);
+    safeRevalidateFinancePaths(["/school/concession-approvals"]);
+    return res;
+  } catch (error: any) {
     return {
       success: false as const,
-      error: err instanceof Error ? err.message : "Failed to submit concession request",
+      error: error?.message || "Failed to request concession.",
     };
   }
 }
@@ -45,26 +41,16 @@ export async function decideConcessionAction(input: {
   decisionNotes?: string;
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "PRINCIPAL"] as const);
-    const school = await requireSchool(ctx);
-    const parsed = decideConcessionSchema.parse(input);
-    const result = await decideFeeConcession(
-      school.id,
-      parsed.concessionId,
-      parsed.decision,
-      parsed.decisionNotes,
-      {
-        userId: ctx.userId,
-        email: ctx.email || "principal@schoolmitra.internal",
-        role: ctx.role,
-      },
+    const res = await serverTrpcMutation<{ success: true }>(
+      "fees.decideConcession",
+      input,
     );
-    revalidatePath("/school/concession-approvals");
-    return { success: true as const, ...result };
-  } catch (err) {
+    safeRevalidateFinancePaths(["/school/concession-approvals"]);
+    return res;
+  } catch (error: any) {
     return {
       success: false as const,
-      error: err instanceof Error ? err.message : "Failed to decide concession",
+      error: error?.message || "Failed to record decision.",
     };
   }
 }
@@ -72,37 +58,21 @@ export async function decideConcessionAction(input: {
 export async function settleRteClaimFromApprovalsAction(input: {
   claimId: string;
   receivedAmount: number;
-  bankAccountId?: string | null | undefined;
-  referenceNumber?: string | null | undefined;
+  bankAccountId?: string | null;
+  referenceNumber?: string | null;
 }) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await postRteClaimSettlementVoucher(
-      school.id,
-      {
-        claimId: input.claimId,
-        receivedAmount: input.receivedAmount,
-        bankAccountId: input.bankAccountId || null,
-        referenceNumber: input.referenceNumber || null,
-      },
-      ctx.userId,
-    );
+    const res = await serverTrpcMutation<{
+      success: true;
+      message?: string;
+    }>("fees.settleRteClaimFromApprovals", input);
     revalidatePath("/school/concession-approvals");
-    revalidatePath("/school/accounting/ledgers");
-    revalidatePath("/accountant/ledgers");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers");
     safeRevalidateFinancePaths();
-    return { success: true as const, ...res };
-  } catch (err) {
+    return res;
+  } catch (error: any) {
     return {
       success: false as const,
-      error: err instanceof Error ? err.message : "Failed to record RTE claim settlement",
+      error: error?.message || "Failed to settle RTE claim.",
     };
   }
 }

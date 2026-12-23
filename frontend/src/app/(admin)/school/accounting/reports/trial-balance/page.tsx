@@ -1,10 +1,11 @@
 import React from "react";
+import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { generateTrialBalanceReport } from "@schoolmitra/backend/lib/financialReportsEngine";
+import type { TrialBalanceReport } from "@/types/accounting";
 import { TrialBalanceClient } from "./TrialBalanceClient";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 
 interface TrialBalancePageProps {
   searchParams: {
@@ -14,12 +15,19 @@ interface TrialBalancePageProps {
 }
 
 export default async function TrialBalancePage({ searchParams }: TrialBalancePageProps) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
-  const school = await requireSchool(ctx);
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
+  if (!["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(authRes.user.role)) {
+    redirect("/login");
+  }
 
-  const report = await generateTrialBalanceReport(school.id, {
-    startDate: searchParams.startDate || null,
-    endDate: searchParams.endDate || null,
+  const { report, schoolName, userRole } = await serverTrpcQuery<{
+    userRole: string;
+    schoolName: string;
+    report: TrialBalanceReport;
+  }>("accounting.getTrialBalance", {
+    ...(searchParams.startDate ? { startDate: searchParams.startDate } : {}),
+    ...(searchParams.endDate ? { endDate: searchParams.endDate } : {}),
   });
 
   return (
@@ -39,14 +47,14 @@ export default async function TrialBalancePage({ searchParams }: TrialBalancePag
             Trial Balance Statement
           </h1>
           <p className="text-sm text-muted-foreground">
-            Verifies arithmetic balance of all debit and credit ledger balances for {school.name}
+            Verifies arithmetic balance of all debit and credit ledger balances for {schoolName}
           </p>
         </div>
       </div>
 
       <FinanceTabs activeSection="accounts" />
 
-      <TrialBalanceClient initialReport={report} userRole={ctx.role} />
+      <TrialBalanceClient initialReport={report} userRole={userRole} />
     </div>
   );
 }

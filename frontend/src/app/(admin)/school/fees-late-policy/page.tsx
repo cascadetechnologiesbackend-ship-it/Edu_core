@@ -1,37 +1,30 @@
 import { redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
-import { withTenant } from "@/db";
-import { feeHeads } from "@/db/schema";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
-import { getLateFeePolicy } from "@schoolmitra/backend/lib/feeHardeningService";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import LateFeePolicyClient from "./LateFeePolicyClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function FeesLatePolicyPage() {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-    "ACCOUNTANT",
-  ] as const);
-  const access = assertRouteAccess(ctx.role, "/school/fees-late-policy", {
-    id: ctx.userId,
-    email: ctx.email,
-  });
-  if (!access.allowed) redirect(access.redirectUrl || "/login");
+  const session = await getBackendServerAuth();
+  if (!session?.user?.schoolId) {
+    redirect("/login");
+  }
 
-  const school = await requireSchool(ctx);
-  const [policy, heads] = await Promise.all([
-    getLateFeePolicy(school.id),
-    withTenant(school.id, (tx) =>
-      tx.query.feeHeads.findMany({
-        where: and(eq(feeHeads.schoolId, school.id), eq(feeHeads.isActive, true)),
-        columns: { id: true, name: true, headType: true },
-      }),
-    ),
-  ]);
+  const data = await serverTrpcQuery<{
+    policy: {
+      graceDays: number;
+      mode: "FLAT" | "PERCENT";
+      value: number;
+      cap: number;
+      appliesToHeadIds: string[];
+    };
+    feeHeads: Array<{ id: string; name: string; headType: string }>;
+  }>("fees.getLateFeePolicyPage");
 
-  return <LateFeePolicyClient initialPolicy={policy} feeHeads={heads} />;
+  return (
+    <LateFeePolicyClient
+      initialPolicy={data.policy}
+      feeHeads={data.feeHeads}
+    />
+  );
 }

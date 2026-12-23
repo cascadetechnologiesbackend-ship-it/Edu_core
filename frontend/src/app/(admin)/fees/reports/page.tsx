@@ -1,145 +1,42 @@
-import { withTenant } from "@/db";
-import { feeInvoices, feePayments, students, academicYears } from "@/db/schema";
-import { eq, desc, inArray, and, isNull, ne } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { ExportButton } from "./ExportButton";
-import { decryptData } from "@/lib/encryption";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
-import { getCarriedFromYearIdsByStudent } from "@schoolmitra/backend/lib/feeCarryForwardService";
+
+export const dynamic = "force-dynamic";
 
 export default async function FeeReportsPage() {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT"] as const);
-  const school = await requireSchool(ctx);
+  const session = await getBackendServerAuth();
+  if (!session?.user?.schoolId) redirect("/login");
 
-  const reportData = await withTenant(school.id, async (tx) => {
-    const activeYear = await tx.query.academicYears.findFirst({
-      where: and(
-        eq(academicYears.isActive, true),
-        eq(academicYears.schoolId, school.id),
-      ),
-    });
-
-    if (!activeYear) return null;
-
-    const [allPayments, allInvoices, carriedFromMap] = await Promise.all([
-      tx.query.feePayments.findMany({
-        where: and(
-          eq(feePayments.schoolId, school.id),
-          eq(feePayments.isCancelled, false),
-          ne(feePayments.status, "REVERSED"),
-        ),
-        with: { invoice: true },
-        orderBy: [desc(feePayments.paymentDate)],
-      }),
-      tx.query.feeInvoices.findMany({
-        where: and(
-          eq(feeInvoices.schoolId, school.id),
-          eq(feeInvoices.academicYearId, activeYear.id),
-          isNull(feeInvoices.deletedAt),
-        ),
-      }),
-      getCarriedFromYearIdsByStudent(school.id, tx),
-    ]);
-
-    const pendingInvoices = allInvoices.filter(
-      (i) =>
-        ["PENDING", "PARTIAL", "OVERDUE"].includes(i.status) &&
-        parseFloat(i.balanceAmount) > 0 &&
-        !(i.academicYearId && carriedFromMap.get(i.studentId)?.has(i.academicYearId)),
-    );
-
-    const allStudentIds = Array.from(
-      new Set(pendingInvoices.map((i) => i.studentId)),
-    );
-    let mappedStudents: Record<string, any> = {};
-    if (allStudentIds.length > 0) {
-      const s = await tx.query.students.findMany({
-        where: and(
-          eq(students.schoolId, school.id),
-          inArray(students.id, allStudentIds),
-        ),
-      });
-      mappedStudents = s.reduce(
-        (acc, student) => {
-          acc[student.id] = {
-            name: `${decryptData(student.firstNameEncrypted)} ${decryptData(student.lastNameEncrypted)}`.trim(),
-            admissionNumber: student.admissionNumber,
-          };
-          return acc;
-        },
-        {} as Record<string, any>,
-      );
-    }
-
-    return {
-      activeYear,
-      allPayments,
-      pendingInvoices,
-      mappedStudents,
+  const reportData = await serverTrpcQuery<{
+    userRole: string;
+    dailyCollectionData: Array<[string, number]>;
+    ageingBuckets: {
+      "0_30": number;
+      "31_60": number;
+      "61_90": number;
+      "90_plus": number;
     };
-  });
+    defaulterListForExport: Array<{
+      Invoice: string;
+      Student: string;
+      AdmissionNo: string;
+      DueDate: string;
+      OverdueDays: number;
+      Balance: number;
+    }>;
+  } | null>("fees.getFeeReportsPage");
 
   if (!reportData) return <div>No active academic year found.</div>;
 
-  const { allPayments, pendingInvoices, mappedStudents } = reportData;
-
-  // Daily grouping of active non-cancelled collections (latest 10 days)
-  const collectionsByDate = allPayments.reduce(
-    (acc, p) => {
-      const dateStr =
-        new Date(p.paymentDate).toISOString().split("T")[0] || "Unknown Date";
-      if (!acc[dateStr]) acc[dateStr] = 0;
-      acc[dateStr] += parseFloat(p.amountPaid);
-      return acc;
-    },
-    {} as Record<string, number>,
-  );
-
-  const dailyCollectionData = Object.entries(collectionsByDate)
-    .sort((a, b) => b[0].localeCompare(a[0]))
-    .slice(0, 10);
-
-  const ageingBuckets = {
-    "0_30": 0,
-    "31_60": 0,
-    "61_90": 0,
-    "90_plus": 0,
-  };
-
-  const today = new Date();
-
-  const defaulterListForExport: any[] = [];
-
-  pendingInvoices.forEach((inv) => {
-    const diffTime = Math.abs(
-      today.getTime() - new Date(inv.dueDate).getTime(),
-    );
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-    // Only count if overdue
-    if (new Date(inv.dueDate) < today) {
-      const balance = parseFloat(inv.balanceAmount);
-
-      defaulterListForExport.push({
-        Invoice: inv.invoiceNumber,
-        Student: mappedStudents[inv.studentId]?.name || "Unknown",
-        AdmissionNo: mappedStudents[inv.studentId]?.admissionNumber || "N/A",
-        DueDate: new Date(inv.dueDate).toLocaleDateString(),
-        OverdueDays: diffDays,
-        Balance: balance,
-      });
-
-      if (diffDays <= 30) ageingBuckets["0_30"] += balance;
-      else if (diffDays <= 60) ageingBuckets["31_60"] += balance;
-      else if (diffDays <= 90) ageingBuckets["61_90"] += balance;
-      else ageingBuckets["90_plus"] += balance;
-    }
-  });
+  const { dailyCollectionData, ageingBuckets, defaulterListForExport } = reportData;
+  const ctx = { role: reportData.userRole || session.user.role };
 
   return (
     <div className="space-y-6">
-      <FinanceTabs activeSection="finance" />
+      <FinanceTabs activeSection="finance" userRole={ctx.role} />
 
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-card p-6 rounded-3xl border border-gray-200 dark:border-border/40 shadow-sm">
         <div>

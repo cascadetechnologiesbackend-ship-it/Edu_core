@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ConcessionSummaryReport } from "@schoolmitra/backend/lib/financialReportsEngine";
+import type { ConcessionSummaryReport } from "@/types/accounting";
 import { exportConcessionSummaryXlsxAction, getConcessionSummaryReportAction } from "./actions";
 import {
   FileText,

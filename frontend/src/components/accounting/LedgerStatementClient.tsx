@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Calendar, Download, Printer } from "lucide-react";
-import type { LedgerStatementLine } from "@schoolmitra/backend/lib/ledgerStatementService";
+import type { LedgerStatementLine } from "@/types/accounting";
 
 interface Props {
   basePath?: string;

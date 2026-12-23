@@ -101,9 +101,6 @@ importers:
       '@types/react':
         specifier: ^18.2.79
         version: 18.3.31
-      '@types/react-dom':
-        specifier: ^18.2.25
-        version: 18.3.7(@types/react@18.3.31)
       '@types/web-push':
         specifier: ^3.6.4
         version: 3.6.4
@@ -137,12 +134,6 @@ importers:
       jose:
         specifier: ^5.2.3
         version: 5.10.0
-      next:
-        specifier: 14.2.25
-        version: 14.2.25(@babel/core@7.29.7)(@playwright/test@1.61.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      next-auth:
-        specifier: ^5.0.0-beta.16
-        version: 5.0.0-beta.31(next@14.2.25(@babel/core@7.29.7)(@playwright/test@1.61.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(nodemailer@6.10.1)(react@18.3.1)
       nodemailer:
         specifier: ^6.10.1
         version: 6.10.1
@@ -161,12 +152,12 @@ importers:
       qrcode:
         specifier: ^1.5.3
         version: 1.5.4
+      razorpay:
+        specifier: ^2.9.2
+        version: 2.9.6
       react:
         specifier: ^18.2.0
         version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
       superjson:
         specifier: ^2.2.1
         version: 2.2.6

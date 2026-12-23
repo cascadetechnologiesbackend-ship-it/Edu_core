@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { BookOpen, Download, Printer, Search } from "lucide-react";
-import type { DayBookRow } from "@schoolmitra/backend/lib/dayBookService";
+import type { DayBookRow } from "@/types/accounting";
 import { useTallyHotkeys } from "./useTallyHotkeys";
 import { cn } from "@/lib/utils";
 

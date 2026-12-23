@@ -1,9 +1,5 @@
 export const dynamic = "force-dynamic";
 
-import { withTenant } from "@/db";
-import { bankAccounts } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
@@ -18,30 +14,26 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { createBankAccount, toggleBankAccountStatus } from "./actions";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 
 export default async function BankAccountsPage() {
-  const session = await auth();
-  if (!session?.user?.schoolId) redirect("/login");
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
 
-  const access = assertRouteAccess(session.user.role, "/school/accounts/bank-accounts", {
-    id: session.user.id,
-    email: session.user.email ?? undefined,
-    schoolId: session.user.schoolId,
+  const access = assertRouteAccess(authRes.user.role, "/school/accounts/bank-accounts", {
+    id: authRes.user.id,
+    email: authRes.user.email ?? undefined,
+    schoolId: authRes.school.id,
   });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  const schoolId = session.user.schoolId;
-  const canManageBanks =
-    session.user.role === "SUPER_ADMIN" || session.user.role === "SCHOOL_ADMIN";
-
-  const accounts = await withTenant(schoolId, (tx) =>
-    tx.query.bankAccounts.findMany({
-      where: eq(bankAccounts.schoolId, schoolId),
-      orderBy: [desc(bankAccounts.createdAt)],
-    }),
-  );
+  const { userRole, canManageBanks, accounts } = await serverTrpcQuery<{
+    userRole: string;
+    canManageBanks: boolean;
+    accounts: any[];
+  }>("accounting.getBankAccountsPage");
 
   const totalBalance = accounts.reduce(
     (sum, acc) => sum + parseFloat(acc.currentBalance || "0"),
@@ -50,7 +42,7 @@ export default async function BankAccountsPage() {
 
   return (
     <div className="space-y-6">
-      <FinanceTabs activeSection="accounts" userRole={session.user.role} />
+      <FinanceTabs activeSection="accounts" userRole={userRole} />
 
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-card p-6 rounded-2xl border border-border/40 shadow-sm">

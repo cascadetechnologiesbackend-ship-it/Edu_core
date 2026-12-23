@@ -21,7 +21,7 @@ export default defineConfig({
       { find: "@schoolmitra/entity-engine", replacement: path.resolve(__dirname, "../packages/entity-engine/src/index.ts") },
       { find: /^@\/lib\/pii\/(.*)$/, replacement: path.resolve(__dirname, "./src/lib/pii/$1") },
       { find: /^@\/lib\/offline\/(.*)$/, replacement: path.resolve(__dirname, "./src/lib/offline/$1") },
-      { find: /^@\/lib\/(timetableEngine|provisioningEngine|importExportEngine|canonicalBlueprints|requestContext|serverTiming|sanitizeHtml|gradeConstants|razorpayGateway|razorpayClientSdk|onlinePaymentSettlementService|modulePrepEngine|navigationPrefetchConfig|queryKeys|clientCacheLifecycle|authClient|apiClient|serverApiClient|authSessionEdge|tempPassword|superAdminPageGuard|serverAuth|apiAuth|teachingStaffShim)$/, replacement: path.resolve(__dirname, "./src/lib/$1.ts") },
+      { find: /^@\/lib\/(timetableEngine|provisioningEngine|importExportEngine|canonicalBlueprints|requestContext|serverTiming|sanitizeHtml|gradeConstants|razorpayClientSdk|revalidateFinancePaths|modulePrepEngine|navigationPrefetchConfig|queryKeys|clientCacheLifecycle|authClient|apiClient|serverApiClient|authSessionEdge|tempPassword|superAdminPageGuard|serverAuth|apiAuth)$/, replacement: path.resolve(__dirname, "./src/lib/$1.ts") },
       { find: /^@\/lib\/auth$/, replacement: path.resolve(__dirname, "./src/lib/auth/index.ts") },
       { find: /^@\/lib\/auth\/(auth\.config|actions)$/, replacement: path.resolve(__dirname, "./src/lib/auth/$1.ts") },
       { find: /^@\/lib\/(.*)$/, replacement: path.resolve(__dirname, "../backend/src/lib/$1") },

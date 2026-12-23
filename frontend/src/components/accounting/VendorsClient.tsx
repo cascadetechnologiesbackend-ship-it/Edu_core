@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { AccountingVendorView } from "@schoolmitra/backend/lib/tallyMastersService";
+import type { AccountingVendorView } from "@/types/accounting";
 import { createVendorAction, updateVendorAction } from "./actions";
 import { cn } from "@/lib/utils";
 

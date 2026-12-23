@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Layers, Plus, CheckCircle2, XCircle, X } from "lucide-react";
 import { toast } from "sonner";
-import type { CostCentreSummaryView } from "@schoolmitra/backend/lib/tallyMastersService";
+import type { CostCentreSummaryView } from "@/types/accounting";
 import { createCostCentreAction, toggleCostCentreAction } from "./actions";
 import { cn } from "@/lib/utils";
 

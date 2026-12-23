@@ -16,8 +16,10 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { CoaDirectoryItem } from "@schoolmitra/backend/lib/chartOfAccountsEngine";
-import type { SchoolAccountingSettings } from "@schoolmitra/backend/lib/erpAccountingPostingService";
+import type {
+  CoaDirectoryItem,
+  SchoolAccountingSettings,
+} from "@/types/accounting";
 import {
   createLedgerAccountAction,
   updateLedgerAccountAction,

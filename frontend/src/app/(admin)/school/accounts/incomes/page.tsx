@@ -1,9 +1,5 @@
 export const dynamic = "force-dynamic";
 
-import { withTenant } from "@/db";
-import { incomeVouchers, incomeHeads, bankAccounts } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
@@ -18,44 +14,27 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { createIncomeVoucher } from "./actions";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 
 export default async function IncomesPage() {
-  const session = await auth();
-  if (!session?.user?.schoolId) redirect("/login");
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
 
-  const access = assertRouteAccess(session.user.role, "/school/accounts/incomes", {
-    id: session.user.id,
-    email: session.user.email ?? undefined,
-    schoolId: session.user.schoolId,
+  const access = assertRouteAccess(authRes.user.role, "/school/accounts/incomes", {
+    id: authRes.user.id,
+    email: authRes.user.email ?? undefined,
+    schoolId: authRes.school.id,
   });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  const schoolId = session.user.schoolId;
-
-  const [vouchers, activeHeads, activeBanks] = await withTenant(schoolId, (tx) =>
-    Promise.all([
-      tx.query.incomeVouchers.findMany({
-        where: eq(incomeVouchers.schoolId, schoolId),
-        with: {
-          incomeHead: true,
-          bankAccount: true,
-          createdBy: true,
-        },
-        orderBy: [desc(incomeVouchers.entryDate)],
-        limit: 100,
-      }),
-      tx.query.incomeHeads.findMany({
-        where: eq(incomeHeads.schoolId, schoolId),
-        orderBy: [desc(incomeHeads.name)],
-      }),
-      tx.query.bankAccounts.findMany({
-        where: eq(bankAccounts.schoolId, schoolId),
-        orderBy: [desc(bankAccounts.bankName)],
-      }),
-    ]),
-  );
+  const { userRole, vouchers, activeHeads, activeBanks } = await serverTrpcQuery<{
+    userRole: string;
+    vouchers: any[];
+    activeHeads: any[];
+    activeBanks: any[];
+  }>("accounting.getIncomesPage");
 
   const totalIncome = vouchers.reduce(
     (sum, v) => sum + parseFloat(v.amount || "0"),
@@ -64,7 +43,7 @@ export default async function IncomesPage() {
 
   return (
     <div className="space-y-6">
-      <FinanceTabs activeSection="accounts" userRole={session.user.role} />
+      <FinanceTabs activeSection="accounts" userRole={userRole} />
 
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-card p-6 rounded-2xl border border-border/40 shadow-sm">

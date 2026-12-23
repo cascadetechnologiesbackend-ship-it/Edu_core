@@ -1,5 +1,4 @@
 import crypto from "crypto";
-import { revalidatePath } from "next/cache";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
   bankAccounts,
@@ -15,9 +14,9 @@ import {
   getCashMainChartAccountId,
   getStudentReceivableChartAccountId,
 } from "@/lib/chartOfAccountsEngine";
-import { allocatePaymentToInstallmentsOldestFirst } from "@schoolmitra/backend/lib/feeHardeningService";
-import { postSystemVoucher } from "@schoolmitra/backend/lib/voucherPostingService";
-import { syncCarryForwardStatusForStudents } from "@schoolmitra/backend/lib/feeCarryForwardService";
+import { allocatePaymentToInstallmentsOldestFirst } from "@/lib/feeHardeningService";
+import { postSystemVoucher } from "@/lib/voucherPostingService";
+import { syncCarryForwardStatusForStudents } from "@/lib/feeCarryForwardService";
 import { invalidateFinanceOnPayment } from "@/lib/financeCache";
 
 export interface GatewayOrderAllocation {
@@ -69,57 +68,6 @@ const STAFF_COLLECTOR_ROLES = new Set([
   "SUPER_ADMIN",
 ]);
 
-const CROSS_ROLE_REVALIDATE_PATHS = [
-  "/portal",
-  "/parent/dashboard",
-  "/parent/fees",
-  "/student/dashboard",
-  "/student/fees",
-  "/fees",
-  "/fees/collect",
-  "/fees/reports",
-  "/school/fees-dashboard",
-  "/school/collect-fees",
-  "/school/online-payments",
-  "/school/transactions",
-  "/school/due-fees",
-  "/school/defaulter-list",
-  "/school/fees-carry-forward",
-  "/school/fee-audit",
-  "/school/refunds",
-  "/academics/rollover",
-  "/school/accounts/bank-accounts",
-  "/school/accounts/bank-reconciliation",
-  "/school/accounting/dashboard",
-  "/school/accounting/day-book",
-  "/school/accounting/vouchers",
-  "/school/accounting/sub-ledgers",
-  "/school/accounting/bank-reconciliation",
-  "/school/accounting/reports",
-  "/school/accounting/reports/concessions",
-  "/school/accounting/audit",
-  "/accountant/dashboard",
-  "/accountant/day-book",
-  "/accountant/vouchers",
-  "/accountant/sub-ledgers",
-  "/accountant/bank-reconciliation",
-  "/accountant/reports",
-  "/accountant/audit",
-] as const;
-
-export function safeRevalidateFinancePaths(extraPaths: string[] = []): void {
-  const allPaths = Array.from(
-    new Set<string>([...CROSS_ROLE_REVALIDATE_PATHS, ...extraPaths]),
-  );
-  for (const path of allPaths) {
-    try {
-      revalidatePath(path);
-    } catch {
-      // Safe no-op outside Next.js request render/action store (e.g. Vitest or worker script)
-    }
-  }
-}
-
 export function parseGatewayMetadata(
   webhookPayload: string | null | undefined,
 ): Record<string, any> {
@@ -136,11 +84,6 @@ export function parseGatewayMetadata(
   }
 }
 
-/**
- * Multi-invoice online orders record Row 0 with `transactionReference = pay_...` and
- * secondary rows with `pay_...#2` + `receiptGroupId = pay_...` so Postgres unique index
- * `fee_payments_txn_ref_unique_idx` prevents duplicate inserts while preserving receipt grouping.
- */
 export function extractRazorpayPaymentId(
   transactionReference?: string | null,
   receiptGroupId?: string | null,
@@ -278,14 +221,6 @@ export async function findExistingPaymentsForGatewayTx(
   return [];
 }
 
-/**
- * Atomically settles a Razorpay gateway order inside an active `withTenant` transaction:
- * 1. CAS flip `payment_gateway_logs.status` -> `'PAID'` (prevents double settlement across verify/webhook/sync)
- * 2. Locks target `fee_invoices` FOR UPDATE in deterministic order & inserts `fee_payments`
- * 3. Updates invoice balances, installment plans (`allocatePaymentToInstallmentsOldestFirst`), and `fee_audit_logs`
- * 4. Posts a balanced double-entry `RECEIPT` voucher (`vouchers`, `voucher_lines`, `account_ledger_transactions`) & updates `bank_accounts`
- * 5. Records `ledgerSynced` metadata in `payment_gateway_logs.webhookPayload` and emits `FeePaidEvent` into `domain_events`
- */
 export async function settleOnlineGatewayOrder(
   params: SettleOnlineGatewayOrderParams,
 ): Promise<SettleOnlineGatewayOrderResult> {
@@ -616,7 +551,6 @@ export async function settleOnlineGatewayOrder(
     (voucherRes as any)?.voucherNumber ??
     null;
 
-  // Non-returning metadata enrichment so /school/online-payments reflects exact settlement state
   await tx
     .update(paymentGatewayLogs)
     .set({
@@ -678,7 +612,6 @@ export async function finalizeOnlineSettlementPostCommit(params: {
   schoolId: string;
   paymentIds: string[];
   invoiceIds: string[];
-  extraRevalidatePaths?: string[];
 }): Promise<void> {
   for (const pid of params.paymentIds) {
     if (!pid) continue;
@@ -692,6 +625,4 @@ export async function finalizeOnlineSettlementPostCommit(params: {
   } catch (cacheErr) {
     console.error("[OnlinePaymentSettlement] Cache invalidation warning:", cacheErr);
   }
-
-  safeRevalidateFinancePaths(params.extraRevalidatePaths || []);
 }

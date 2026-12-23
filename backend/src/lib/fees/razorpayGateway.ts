@@ -87,10 +87,10 @@ async function gatewayFetch<T>(
     method,
     headers: {
       Authorization: `Basic ${authToken}`,
+      "Cache-Control": "no-store",
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    cache: "no-store",
   };
 
   let res: Response;

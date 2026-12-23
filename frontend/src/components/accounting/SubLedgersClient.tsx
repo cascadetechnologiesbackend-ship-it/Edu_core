@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Download, Printer } from "lucide-react";
-import type { SubLedgerPartyRow } from "@schoolmitra/backend/lib/subLedgerService";
+import type { SubLedgerPartyRow } from "@/types/accounting";
 import { cn } from "@/lib/utils";
 
 interface Props {
