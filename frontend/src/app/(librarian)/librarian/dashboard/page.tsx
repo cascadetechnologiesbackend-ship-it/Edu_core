@@ -1,9 +1,9 @@
 export const dynamic = "force-dynamic";
 
 import React from "react";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertQueryBudget } from "@schoolmitra/database";
-import { getLibrarianConsoleMetrics } from "@/lib/roleConsoleEngine";
+import { redirect } from "next/navigation";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import type { LibrarianDashboardMetrics } from "./actions";
 import Link from "next/link";
 import {
   BookOpen,
@@ -21,13 +21,26 @@ export const metadata = {
 };
 
 export default async function LibrarianDashboardPage() {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "LIBRARIAN"] as const);
-  const school = await requireSchool(ctx);
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) {
+    redirect("/login");
+  }
+  if (
+    !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "LIBRARIAN"].includes(
+      authRes.user.role,
+    )
+  ) {
+    redirect("/login");
+  }
 
-  const metrics = await assertQueryBudget(
-    async () => getLibrarianConsoleMetrics(school.id),
-    { maxQueries: 6, label: "Librarian Dashboard" }
-  );
+  const { schoolName, metrics } = await serverTrpcQuery<{
+    schoolName: string;
+    metrics: LibrarianDashboardMetrics;
+  }>("library.getDashboardMetrics");
+  const school = {
+    id: authRes.school.id,
+    name: schoolName || authRes.school.name,
+  };
 
   const isFreshLibrary = metrics.totalCopies === 0 && metrics.currentlyIssued === 0;
 

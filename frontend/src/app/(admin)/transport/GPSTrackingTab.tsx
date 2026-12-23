@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
+import { submitGpsPing } from "./actions";
 import {
   Bus,
   Navigation,
@@ -141,20 +142,16 @@ export default function GPSTrackingTab({ routes }: { routes: Route[] }) {
       const randomLng = baseLng + (Math.random() - 0.5) * 0.005;
       const speed = Math.floor(25 + Math.random() * 20);
 
-      const res = await fetch("/api/webhooks/gps-ping", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          vehicleId,
-          latitude: randomLat,
-          longitude: randomLng,
-          speed,
-        }),
+      const res = await submitGpsPing({
+        vehicleId,
+        latitude: randomLat,
+        longitude: randomLng,
+        speed,
       });
 
-      if (res.ok) {
+      if (res?.success) {
         setLivePosition({ lat: randomLat, lng: randomLng, speed });
-        setLastPingTime(new Date().toLocaleTimeString());
+        setLastPingTime(new Date(res.recordedAt).toLocaleTimeString());
         setIsLiveConnected(true);
       }
     } catch (err) {

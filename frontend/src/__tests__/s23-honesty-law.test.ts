@@ -40,8 +40,8 @@ describe("Sprint S23 Layer 7: Honesty Law Static Code Scanner", () => {
       expect(content).not.toMatch(/>\s*18\s*</);
     });
 
-    it("verifies binding to live getLibrarianConsoleMetrics", () => {
-      expect(content).toContain("getLibrarianConsoleMetrics");
+    it("verifies binding to live library.getDashboardMetrics", () => {
+      expect(content).toContain("library.getDashboardMetrics");
       expect(content).toContain("metrics.totalCopies");
       expect(content).toContain("metrics.currentlyIssued");
       expect(content).toContain("metrics.overdueCount");
@@ -62,8 +62,8 @@ describe("Sprint S23 Layer 7: Honesty Law Static Code Scanner", () => {
       expect(content).not.toMatch(/<p[^>]*>\s*Active GPS Tracking\s*<\/p>/);
     });
 
-    it("verifies binding to live getTransportConsoleMetrics", () => {
-      expect(content).toContain("getTransportConsoleMetrics");
+    it("verifies binding to live transport.getDashboardMetrics", () => {
+      expect(content).toContain("transport.getDashboardMetrics");
       expect(content).toContain("metrics.activeVehiclesCount");
       expect(content).toContain("metrics.activeRoutesCount");
       expect(content).toContain("metrics.optedInStudentsCount");

@@ -8,7 +8,7 @@ import {
 import type {
   DistributionProposal,
   GenerateDistributionsResult,
-} from "@/lib/distributionAutomation";
+} from "@/types/exams";
 import {
   Sparkles,
   Layers,

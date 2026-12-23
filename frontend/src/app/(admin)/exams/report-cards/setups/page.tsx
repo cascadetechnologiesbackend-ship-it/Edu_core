@@ -1,102 +1,48 @@
-import { db } from "@/db";
-import {
-  reportCardSetups,
-  academicYears,
-  exams,
-} from "@/db/schema";
-import { eq, and } from "drizzle-orm";
 import { Metadata } from "next";
-import { requireAuth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { withDataPhaseTiming } from "@/lib/serverTiming";
-import { assertQueryBudget } from "@schoolmitra/database";
 import { SetupBuilderClient } from "./SetupBuilderClient";
 import Link from "next/link";
 import { ArrowLeft, SlidersHorizontal } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Report Card Framework Setups | SchoolMitra ERP",
-  description: "Configure report card structures, assessment weightages, and grading templates",
+  description:
+    "Configure report card structures, assessment weightages, and grading templates",
 };
 
-const SETUP_ADMIN_ROLES = [
-  "SUPER_ADMIN",
-  "SCHOOL_ADMIN",
-  "PRINCIPAL",
-] as const;
+export const dynamic = "force-dynamic";
 
 export default async function ReportCardSetupsPage() {
-  const ctx = await requireAuth(SETUP_ADMIN_ROLES);
-  const access = assertRouteAccess(ctx.role, "/exams/report-cards/setups", {
-    id: ctx.userId,
-    email: ctx.email,
-  });
-  if (!access.allowed) {
-    redirect(access.redirectUrl || "/login");
-  }
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
 
-  const schoolId = ctx.schoolId || "";
+  const access = assertRouteAccess(
+    authRes.user.role,
+    "/exams/report-cards/setups",
+    {
+      id: authRes.user.id,
+      email: authRes.user.email ?? undefined,
+      schoolId: authRes.school.id,
+    },
+  );
+  if (!access.allowed) redirect(access.redirectUrl || "/login");
 
-  const data = await withDataPhaseTiming("/exams/report-cards/setups", async () => {
-    return assertQueryBudget(
-      async () => {
-        const activeYear = await db.query.academicYears.findFirst({
-          where: and(
-            eq(academicYears.schoolId, schoolId),
-            eq(academicYears.isActive, true),
-          ),
-        });
-
-        if (!activeYear) {
-          return {
-            activeYear: { id: "", label: "No Active Year" },
-            examsList: [],
-            existingSetups: [],
-          };
-        }
-
-        const [examsList, rawSetups] = await Promise.all([
-          db.query.exams.findMany({
-            where: and(
-              eq(exams.schoolId, schoolId),
-              eq(exams.academicYearId, activeYear.id),
-            ),
-            orderBy: (t, { desc }) => [desc(t.startDate)],
-          }),
-          db.query.reportCardSetups.findMany({
-            where: and(
-              eq(reportCardSetups.schoolId, schoolId),
-              eq(reportCardSetups.academicYearId, activeYear.id),
-            ),
-            orderBy: (t, { desc }) => [desc(t.createdAt)],
-          }),
-        ]);
-
-        const formattedSetups = rawSetups.map((s) => ({
-          id: s.id,
-          name: s.name,
-          examWeightages:
-            (s.examWeightages as Array<{ examId: string; weightPercent: number }>) ||
-            [],
-          layout: s.layout,
-          isActive: s.isActive,
-          createdAt: s.createdAt.toISOString(),
-        }));
-
-        return {
-          activeYear: { id: activeYear.id, label: activeYear.label },
-          examsList: examsList.map((e) => ({ id: e.id, name: e.name })),
-          existingSetups: formattedSetups,
-        };
-      },
-      { maxQueries: 6 },
-    );
-  });
+  const data = await withDataPhaseTiming(
+    "/exams/report-cards/setups",
+    async () => {
+      return await serverTrpcQuery<{
+        activeYear: { id: string; label: string };
+        examsList: any[];
+        existingSetups: any[];
+      }>("exams.getReportCardSetupsPageData");
+    },
+  );
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto p-4 md:p-8">
-      {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border/40 pb-5">
         <div className="flex items-center gap-3">
           <Link

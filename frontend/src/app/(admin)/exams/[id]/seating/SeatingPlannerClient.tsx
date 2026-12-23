@@ -18,8 +18,10 @@ import {
   allocateSeatingAction,
   publishSeatingAction,
 } from "@/app/(admin)/exams/actions/seatingActions";
-import type { SeatingProposalResult } from "@/lib/examSeatingEngine";
-import type { ExamInvigilatorRole } from "@schoolmitra/database";
+import type {
+  ExamInvigilatorRole,
+  SeatingProposalResult,
+} from "@/types/exams";
 
 export interface SeatingPlannerScheduleItem {
   id: string;

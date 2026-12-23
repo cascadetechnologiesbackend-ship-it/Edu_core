@@ -114,6 +114,35 @@ vi.mock("@/lib/roleConsoleEngine", () => ({
   getTransportConsoleMetrics: vi.fn(async () => mockTransportMetrics),
 }));
 
+vi.mock("@/lib/serverApiClient", () => ({
+  getBackendServerAuth: vi.fn(async () => ({
+    user: {
+      id: "test-user-1",
+      role: "SCHOOL_ADMIN",
+      schoolId: "school-123",
+    },
+    school: {
+      id: "school-123",
+      name: "Delhi Public School",
+    },
+  })),
+  serverTrpcQuery: vi.fn(async (procedure: string) => {
+    if (procedure === "library.getDashboardMetrics") {
+      return {
+        schoolName: "Delhi Public School",
+        metrics: mockLibrarianMetrics,
+      };
+    }
+    if (procedure === "transport.getDashboardMetrics") {
+      return {
+        schoolName: "Delhi Public School",
+        metrics: mockTransportMetrics,
+      };
+    }
+    return {};
+  }),
+}));
+
 import PrincipalDashboardPage from "../app/(principal)/principal/dashboard/page";
 import LibrarianDashboardPage from "../app/(librarian)/librarian/dashboard/page";
 import TransportManagerDashboardPage from "../app/(transport-manager)/transport/dashboard/page";

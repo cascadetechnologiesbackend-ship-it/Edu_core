@@ -22,7 +22,7 @@ import {
   bulkAssignSectionElectiveAction,
   runMandatoryBackfillAction,
 } from "../../actions/enrollmentActions";
-import type { ClassEnrollmentMatrixResult } from "@/lib/enrollmentEngine";
+import type { ClassEnrollmentMatrixResult } from "@/types/exams";
 
 interface ClassOption {
   id: string;

@@ -406,6 +406,41 @@ import PrincipalDashboardPage from "../app/(principal)/principal/dashboard/page"
 import LibrarianDashboardPage from "../app/(librarian)/librarian/dashboard/page";
 import TransportManagerDashboardPage from "../app/(transport-manager)/transport/dashboard/page";
 import DriverDashboardPage from "../app/(driver)/driver/dashboard/page";
+import {
+  getLibrarianConsoleMetrics,
+  getTransportConsoleMetrics,
+} from "@/lib/roleConsoleEngine";
+
+vi.mock("@/lib/serverApiClient", () => ({
+  getBackendServerAuth: vi.fn(async () => ({
+    user: {
+      id: "walkthrough-admin",
+      role: "SCHOOL_ADMIN",
+      schoolId: currentSchoolRef.current,
+    },
+    school: {
+      id: currentSchoolRef.current,
+      name: walkthroughData[currentSchoolRef.current]!.schoolName,
+    },
+  })),
+  serverTrpcQuery: vi.fn(async (procedure: string) => {
+    const schoolId = currentSchoolRef.current;
+    const schoolName = walkthroughData[schoolId]!.schoolName;
+    if (procedure === "library.getDashboardMetrics") {
+      return {
+        schoolName,
+        metrics: await getLibrarianConsoleMetrics(schoolId),
+      };
+    }
+    if (procedure === "transport.getDashboardMetrics") {
+      return {
+        schoolName,
+        metrics: await getTransportConsoleMetrics(schoolId),
+      };
+    }
+    return {};
+  }),
+}));
 
 describe("Sprint S23 Layer 8: Live Two-Tenant Walkthrough Verification", () => {
   beforeEach(() => {

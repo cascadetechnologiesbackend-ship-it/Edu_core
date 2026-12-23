@@ -11,6 +11,17 @@ import { staff, designations } from "@/db/schema/hr";
 import { appRouter } from "./root";
 import { createTRPCContext } from "./trpc";
 import {
+  getLiveGpsPingForActor,
+  recordDeviceGpsPing,
+} from "@/lib/transport/transportService";
+import {
+  enqueueBulkReportCardsForActor,
+  generateAdmitCardPdfForActor,
+  generateDatesheetPdfForActor,
+  generateReportCardPdfForActor,
+  listBulkReportCardJobsForActor,
+} from "@/lib/exams/examsPdfService";
+import {
   SESSION_COOKIE_NAME,
   signSessionToken,
   verifySessionToken,
@@ -1082,6 +1093,234 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
                   ? 403
                   : 400;
             return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  // ─── Transport GPS Routes ──────────────────────────────────────────────────
+  app.get("/api/transport/live-ping", async (req, reply) => {
+    const query = (req.query || {}) as { vehicleId?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          if (!session?.user?.id) {
+            return reply.code(401).send({ error: "Unauthorized" });
+          }
+          const result = await getLiveGpsPingForActor(
+            {
+              userId: session.user.id,
+              role: session.user.role,
+              schoolId: session.user.schoolId,
+            },
+            query.vehicleId || "",
+          );
+          if (!result.ok) {
+            return reply.code(result.status).send({ error: result.error });
+          }
+          return reply.code(200).send({
+            success: true,
+            ping: result.ping,
+          });
+        },
+      ),
+    );
+  });
+
+  app.post("/api/webhooks/gps-ping", async (req, reply) => {
+    const incomingKey =
+      typeof req.headers["x-device-api-key"] === "string"
+        ? req.headers["x-device-api-key"]
+        : undefined;
+    const body = (req.body || {}) as {
+      vehicleId?: unknown;
+      latitude?: unknown;
+      longitude?: unknown;
+      speed?: unknown;
+    };
+    const result = await recordDeviceGpsPing(incomingKey, body);
+    if (!result.ok) {
+      return reply
+        .code(result.status)
+        .send({ success: false, error: result.error });
+    }
+    return reply.code(200).send({
+      success: true,
+      pingId: result.pingId,
+      recordedAt: result.recordedAt,
+    });
+  });
+
+  // ─── Examinations PDF & Bulk Routes ─────────────────────────────────────────
+  app.get("/api/admit-cards/:studentId/:examId/pdf", async (req, reply) => {
+    const { studentId, examId } = req.params as {
+      studentId: string;
+      examId: string;
+    };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const actor = await toHttpActor();
+            const result = await generateAdmitCardPdfForActor(
+              actor,
+              studentId,
+              examId,
+            );
+            if (!result.ok) {
+              return reply.code(result.status).send(result.payload);
+            }
+            reply.header("Content-Type", "application/pdf");
+            reply.header("Content-Disposition", result.contentDisposition);
+            reply.header("Cache-Control", "no-store, max-age=0");
+            reply.header("X-Content-Type-Options", "nosniff");
+            return reply.code(200).send(result.buffer);
+          } catch (err: any) {
+            return reply
+              .code(500)
+              .send({ error: err?.message || "Unable to generate Hall Ticket PDF." });
+          }
+        },
+      ),
+    );
+  });
+
+  app.get("/api/exams/datesheet/:examId/pdf", async (req, reply) => {
+    const { examId } = req.params as { examId: string };
+    const { classId } = (req.query || {}) as { classId?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const actor = await toHttpActor();
+            const result = await generateDatesheetPdfForActor(
+              actor,
+              examId,
+              classId,
+            );
+            if (!result.ok) {
+              return reply.code(result.status).send(result.payload);
+            }
+            reply.header("Content-Type", "application/pdf");
+            reply.header("Content-Disposition", result.contentDisposition);
+            reply.header("Cache-Control", "no-store");
+            reply.header("X-Content-Type-Options", "nosniff");
+            return reply.code(200).send(result.buffer);
+          } catch (err: any) {
+            return reply
+              .code(500)
+              .send({ error: err?.message || "Failed to generate datesheet PDF" });
+          }
+        },
+      ),
+    );
+  });
+
+  app.get("/api/report-cards/:id/download", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const actor = await toHttpActor();
+            const result = await generateReportCardPdfForActor(actor, id);
+            if (!result.ok) {
+              return reply.code(result.status).send(result.payload);
+            }
+            reply.header("Content-Type", "application/pdf");
+            reply.header("Content-Disposition", result.contentDisposition);
+            reply.header("Cache-Control", "no-store");
+            reply.header("X-Content-Type-Options", "nosniff");
+            return reply.code(200).send(result.buffer);
+          } catch (err: any) {
+            return reply
+              .code(500)
+              .send({ error: err?.message || "Failed to generate report card PDF" });
+          }
+        },
+      ),
+    );
+  });
+
+  app.post("/api/report-cards/generate-bulk", async (req, reply) => {
+    const body = (req.body || {}) as { examId?: string; classId?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const actor = await toHttpActor();
+            const result = await enqueueBulkReportCardsForActor(actor, body);
+            return reply.code(result.status).send(result.payload);
+          } catch (err: any) {
+            return reply
+              .code(500)
+              .send({ error: err?.message || "Failed to enqueue bulk report cards" });
+          }
+        },
+      ),
+    );
+  });
+
+  app.get("/api/report-cards/generate-bulk", async (req, reply) => {
+    const query = (req.query || {}) as { examId?: string; classId?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const actor = await toHttpActor();
+            const result = await listBulkReportCardJobsForActor(
+              actor,
+              query.examId ?? null,
+              query.classId ?? null,
+            );
+            return reply.code(result.status).send(result.payload);
+          } catch (err: any) {
+            return reply
+              .code(500)
+              .send({ error: err?.message || "Failed to fetch report card jobs" });
           }
         },
       ),

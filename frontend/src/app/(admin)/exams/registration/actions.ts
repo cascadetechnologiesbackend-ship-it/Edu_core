@@ -1,41 +1,25 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import {
-  confirmBoardRegistration,
-  runLocPreSubmissionAudit,
-  type BoardRegistrationType,
-} from "@schoolmitra/backend/lib/boardRegistrationService";
-import { confirmBoardRegistrationSchema } from "@schoolmitra/validators";
+import { serverTrpcMutation } from "@/lib/serverApiClient";
 
 export async function runLocAuditAction(input: {
   academicYearId: string;
   classId: string;
-  registrationType: BoardRegistrationType;
+  registrationType:
+    | "CLASS_9_11_REG"
+    | "CLASS_10_LOC"
+    | "CLASS_12_LOC"
+    | "CLASS_X_SECOND_BOARD"
+    | "CLASS_XII_SUPPLEMENTARY"
+    | "CHECKPOINT"
+    | "DP";
 }) {
-  try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-      "EXAM_COORDINATOR",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const rows = await runLocPreSubmissionAudit(
-      school.id,
-      input.academicYearId,
-      input.classId,
-      input.registrationType,
-    );
-    revalidatePath("/exams/registration");
-    return { success: true as const, count: rows.length };
-  } catch (err) {
-    return {
-      success: false as const,
-      error: err instanceof Error ? err.message : "Failed to run LOC audit",
-    };
-  }
+  const res = await serverTrpcMutation<
+    { success: true; count: number } | { success: false; error: string }
+  >("exams.runLocAudit", input);
+  if (res.success) revalidatePath("/exams/registration");
+  return res;
 }
 
 export async function confirmBoardRollAction(input: {
@@ -43,32 +27,9 @@ export async function confirmBoardRollAction(input: {
   boardRollNumber: string;
   overrideReason?: string;
 }) {
-  try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-      "EXAM_COORDINATOR",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const parsed = confirmBoardRegistrationSchema.parse(input);
-    await confirmBoardRegistration(
-      school.id,
-      parsed.registrationId,
-      parsed.boardRollNumber,
-      {
-        userId: ctx.userId,
-        email: ctx.email || "exams@schoolmitra.internal",
-        role: ctx.role,
-      },
-      parsed.overrideReason,
-    );
-    revalidatePath("/exams/registration");
-    return { success: true as const };
-  } catch (err) {
-    return {
-      success: false as const,
-      error: err instanceof Error ? err.message : "Failed to confirm roll number",
-    };
-  }
+  const res = await serverTrpcMutation<
+    { success: true } | { success: false; error: string }
+  >("exams.confirmBoardRoll", input);
+  if (res.success) revalidatePath("/exams/registration");
+  return res;
 }

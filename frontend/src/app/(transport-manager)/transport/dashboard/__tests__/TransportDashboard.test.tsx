@@ -30,24 +30,22 @@ const mockTransportMetrics = {
   },
 };
 
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn(async () => ({
-    userId: "transport-user-1",
-    role: "TRANSPORT_MANAGER",
-    schoolId: "school-123",
+vi.mock("@/lib/serverApiClient", () => ({
+  getBackendServerAuth: vi.fn(async () => ({
+    user: {
+      id: "transport-user-1",
+      role: "TRANSPORT_MANAGER",
+      schoolId: "school-123",
+    },
+    school: {
+      id: "school-123",
+      name: "Delhi Public School",
+    },
   })),
-  requireSchool: vi.fn(async () => ({
-    id: "school-123",
-    name: "Delhi Public School",
+  serverTrpcQuery: vi.fn(async () => ({
+    schoolName: "Delhi Public School",
+    metrics: mockTransportMetrics,
   })),
-}));
-
-vi.mock("@schoolmitra/database", () => ({
-  assertQueryBudget: vi.fn(async (cb: any) => await cb()),
-}));
-
-vi.mock("@/lib/roleConsoleEngine", () => ({
-  getTransportConsoleMetrics: vi.fn(async () => mockTransportMetrics),
 }));
 
 import TransportManagerDashboardPage from "../page";

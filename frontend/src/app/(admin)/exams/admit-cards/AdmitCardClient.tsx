@@ -11,7 +11,7 @@ import {
   type BulkHallTicketJobItem,
   type AdmitCardHoldDetail,
 } from "./BulkHallTicketsAndGatesPanel";
-import type { HallTicketEligibilityResult } from "@/lib/hallTicketEligibility";
+import type { HallTicketEligibilityResult } from "@/types/exams";
 import {
   FileCheck2,
   Calendar,
