@@ -1,10 +1,9 @@
 import { Metadata } from "next";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { db, withTenant } from "@/db";
-import { ptmEvents, ptmSlots, ptmBookings, events } from "@/db/schema";
-import { eq, and, desc, asc, gte } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import { TeacherPTMClient } from "./TeacherPTMClient";
-import { getTeacherPTMSlots } from "./actions";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "PTM Slot Schedule | Educator PWA",
@@ -12,56 +11,24 @@ export const metadata: Metadata = {
 };
 
 export default async function TeacherPTMPage() {
-  const ctx = await requireAuth(["TEACHER", "SCHOOL_ADMIN", "SUPER_ADMIN", "PRINCIPAL"] as const);
-  const school = await requireSchool(ctx);
-  const now = new Date();
-
   let ptmEventSummaries: any[] = [];
   let initialSlots: any[] = [];
   let firstEventId = "";
 
   try {
-    await withTenant(school.id, async (tx) => {
-      const rows = await tx
-        .select({
-          id: ptmEvents.id,
-          eventId: ptmEvents.eventId,
-          venue: ptmEvents.venue,
-          bookingOpensAt: ptmEvents.bookingOpensAt,
-          bookingClosesAt: ptmEvents.bookingClosesAt,
-          title: events.title,
-          startDate: events.startDate,
-        })
-        .from(ptmEvents)
-        .innerJoin(events, eq(ptmEvents.eventId, events.id))
-        .where(
-          and(
-            eq(ptmEvents.schoolId, school.id),
-            ctx.role === "TEACHER" ? eq(ptmEvents.teacherUserId, ctx.userId) : undefined
-          )
-        )
-        .orderBy(asc(events.startDate))
-        .limit(5);
-
-      ptmEventSummaries = rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        venue: r.venue,
-        startDate: r.startDate ? new Date(r.startDate).toISOString() : "",
-        bookingOpensAt: r.bookingOpensAt ? new Date(r.bookingOpensAt).toISOString() : "",
-        bookingClosesAt: r.bookingClosesAt ? new Date(r.bookingClosesAt).toISOString() : "",
-      }));
-
-      if (rows.length > 0 && rows[0]?.id) {
-        firstEventId = rows[0].id;
-      }
-    });
-
-    if (firstEventId) {
-      initialSlots = await getTeacherPTMSlots(firstEventId);
+    const data = await serverTrpcQuery<{
+      ptmEventSummaries: any[];
+      firstEventId: string;
+      initialSlots: any[];
+    }>("teacher.getPtmPage");
+    ptmEventSummaries = data.ptmEventSummaries || [];
+    firstEventId = data.firstEventId || "";
+    initialSlots = data.initialSlots || [];
+  } catch (err: any) {
+    const msg = String(err?.message || "");
+    if (msg.includes("UNAUTHORIZED") || msg.includes("401")) {
+      redirect("/login");
     }
-  } catch (e) {
-    // If empty or error, render empty state cleanly
   }
 
   return (

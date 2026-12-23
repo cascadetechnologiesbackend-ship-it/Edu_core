@@ -14,7 +14,7 @@ import {
   UserX,
   XCircle,
 } from "lucide-react";
-import type { PrincipalConsoleMetrics } from "@/lib/roleConsoleEngine";
+import type { PrincipalConsoleMetrics } from "@/types/principal";
 import {
   approvePendingMarksAction,
   decideStaffLeaveAction,

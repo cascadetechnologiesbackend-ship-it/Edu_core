@@ -139,6 +139,23 @@ vi.mock("@/lib/serverApiClient", () => ({
         metrics: mockTransportMetrics,
       };
     }
+    if (procedure === "principal.getDashboardMetrics") {
+      return {
+        success: true,
+        schoolName: "Delhi Public School",
+        metrics: mockPrincipalMetrics,
+      };
+    }
+    if (procedure === "driver.getDashboardData") {
+      return {
+        role: "DRIVER",
+        driverExists: false,
+        decryptedDriver: null,
+        assignedVehicle: null,
+        assignedRoute: null,
+        stops: [],
+      };
+    }
     return {};
   }),
 }));

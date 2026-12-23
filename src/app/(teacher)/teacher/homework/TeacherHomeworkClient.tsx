@@ -187,7 +187,7 @@ export function TeacherHomeworkClient({
             const alloc = allocations.find((a) => a.classSubjectId === classSubjectId && a.sectionId === sectionId);
 
             const newItem: TeacherHomeworkItem = {
-              id: res.assignmentId,
+              id: res.assignmentId || "",
               classSubjectId,
               sectionId,
               className: alloc?.className || "Class",

@@ -248,13 +248,18 @@ describe("Phase P9: Snapshot Assembly Defects Regression Suite (AC-P13: D1-D9)",
       "../../../app/(parent)/parent/dashboard/page.tsx"
     );
     const code = fs.readFileSync(dashboardFile, "utf-8");
+    const backendSvcCode = fs.readFileSync(
+      path.resolve(__dirname, "../../../../../backend/src/lib/parent/parentService.ts"),
+      "utf-8",
+    );
 
-    // Must check for explicit searchParams?.studentId when role is not PARENT
-    expect(code).toContain("searchParams?.studentId");
+    // Must check for explicit ?studentId= preview prompt when role is not PARENT
     expect(code).toContain("admin-preview-prompt");
-    expect(code).toContain("D7 FIX: Admins / Principals previewing parent portal require explicit ?studentId=");
+    expect(code).toContain("isPreviewNonParent");
+    expect(backendSvcCode).toContain("resolveParentWards");
     // Verify students query for non-parent does not blindly limit to 5 arbitrary students
     expect(code).not.toMatch(/studentRows\s*=\s*await\s*tx\.query\.students\.findMany\([\s\S]*?limit:\s*5/);
+    expect(backendSvcCode).not.toMatch(/studentRows\s*=\s*await\s*tx\.query\.students\.findMany\([\s\S]*?limit:\s*5/);
   });
 
   // ─── D8: Invoice Term Name Mapping ───────────────────────────────────────────

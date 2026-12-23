@@ -62,6 +62,12 @@ export async function proxyBackendRequest(
   if (rzpSig) forwardHeaders.set("x-razorpay-signature", rzpSig);
   const rzpEventId = req.headers.get("x-razorpay-event-id");
   if (rzpEventId) forwardHeaders.set("x-razorpay-event-id", rzpEventId);
+  const healthToken = req.headers.get("x-health-token");
+  if (healthToken) forwardHeaders.set("x-health-token", healthToken);
+  const hubSig = req.headers.get("x-hub-signature-256");
+  if (hubSig) forwardHeaders.set("x-hub-signature-256", hubSig);
+  const waSig = req.headers.get("x-wa-signature");
+  if (waSig) forwardHeaders.set("x-wa-signature", waSig);
 
   const method = req.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD";
@@ -171,3 +177,5 @@ export async function serverTrpcMutation<T = unknown>(
   }
   return res.data?.result?.data?.json as T;
 }
+
+export const getBackendServerSession = getBackendServerAuth;

@@ -1,15 +1,7 @@
 export const dynamic = "force-dynamic";
 
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { withDataPhaseTiming } from "@/lib/serverTiming";
-import { assertQueryBudget } from "@schoolmitra/database";
-import { db } from "@/db";
-import {
-  feeInvoices,
-  feePayments,
-  examSchedules,
-} from "@/db/schema";
-import { eq, and, desc, asc, sql, isNotNull } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import Link from "next/link";
 import {
   GraduationCap,
@@ -23,9 +15,6 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { CheckoutButton } from "@/app/(parent)/portal/CheckoutButton";
-import { resolveStudentScope } from "@/lib/studentEventEngine/scopeResolver";
-import { assembleStudentSnapshot } from "@/lib/studentEventEngine/snapshotAssembler";
-import { deriveStudentFeed } from "@/lib/studentEventEngine/deriveStudentFeed";
 import { StudentFeedContainer } from "@/components/student/feed/StudentFeedContainer";
 
 export const metadata = {
@@ -38,25 +27,35 @@ export default async function StudentDashboardPage({
 }: {
   searchParams?: { studentId?: string };
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "STUDENT"] as const);
-  const school = await requireSchool(ctx);
-  const schoolId = school.id;
-  const userId = ctx.userId;
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) {
+    redirect("/login");
+  }
+  const role = authRes.user.role;
   const studentIdParam = searchParams?.studentId;
 
-  // Authoritative scope resolution (SD4 fixed: arbitrary findFirst fallback removed)
-  let scope: any = null;
-  try {
-    scope = await resolveStudentScope(userId, {
-      schoolId,
-      studentId: studentIdParam ?? null,
-      role: ctx.role,
-    });
-  } catch (err) {
-    // If admin preview with no studentId or student not found
-  }
+  const data = await serverTrpcQuery<
+    | { found: false; role: string }
+    | {
+        found: true;
+        role: string;
+        feedCards: any[];
+        studentId: string;
+        studentName: string;
+        className: string;
+        sectionName: string;
+        rollNumber: string | null;
+        admissionNumber: string;
+        academicYearLabel: string;
+        attendanceRate: string;
+        invoices: any[];
+        payments: any[];
+        totalDue: number;
+        upcomingExamSchedules: any[];
+      }
+  >("student.getDashboardData", { studentId: studentIdParam ?? null });
 
-  if (!scope) {
+  if (!data.found) {
     return (
       <div className="space-y-6 p-6 max-w-3xl mx-auto">
         <div className="bg-slate-900/90 dark:bg-slate-950/90 backdrop-blur-xl border border-white/[0.12] rounded-3xl p-8 text-center space-y-4 shadow-level-2">
@@ -65,17 +64,17 @@ export default async function StudentDashboardPage({
           </div>
           <div>
             <h1 className="text-lg font-bold text-white tracking-tight">
-              {["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(ctx.role)
+              {["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(role)
                 ? "Admin Student Preview"
                 : "Student Record Not Found"}
             </h1>
             <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto leading-relaxed">
-              {["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(ctx.role)
+              {["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(role)
                 ? "Please provide an active student's ID via ?studentId=<id> to preview their learning portal."
                 : "No active student enrollment is associated with your account in this school."}
             </p>
           </div>
-          {["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(ctx.role) && (
+          {["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(role) && (
             <Link
               href="/students"
               className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-level-1 active:scale-[0.98] transition-all"
@@ -90,6 +89,7 @@ export default async function StudentDashboardPage({
 
   const {
     feedCards,
+    studentId: resolvedStudentId,
     studentName,
     className,
     sectionName,
@@ -101,88 +101,14 @@ export default async function StudentDashboardPage({
     payments,
     totalDue,
     upcomingExamSchedules,
-  } = await withDataPhaseTiming("/student/dashboard", () =>
-    assertQueryBudget(
-      async () => {
-        const studentId = scope.studentId;
-        const currentClassId = scope.classId;
-
-        // 1. Assemble full student snapshot & derive active feed cards (Phase S3)
-        const snapshot = await assembleStudentSnapshot(db, scope);
-        const derivedCards = deriveStudentFeed(studentId, new Date(), snapshot);
-
-        // 2. Fetch fee invoices, payments, and upcoming exams concurrently
-        const [invs, pmts, examScheds] = await Promise.all([
-          db.query.feeInvoices.findMany({
-            where: eq(feeInvoices.studentId, studentId),
-            with: {
-              feeStructure: {
-                with: {
-                  feeHead: true,
-                },
-              },
-            },
-            orderBy: [desc(feeInvoices.dueDate)],
-          }),
-          db.query.feePayments.findMany({
-            where: eq(feePayments.studentId, studentId),
-            orderBy: [desc(feePayments.paymentDate)],
-            limit: 5,
-          }),
-          currentClassId
-            ? db.query.examSchedules.findMany({
-                where: and(
-                  eq(examSchedules.schoolId, schoolId),
-                  eq(examSchedules.classId, currentClassId),
-                  isNotNull(examSchedules.datesheetPublishedAt),
-                  sql`${examSchedules.examDate} >= CURRENT_DATE`,
-                ),
-                with: {
-                  exam: true,
-                  subject: true,
-                },
-                orderBy: [asc(examSchedules.examDate)],
-                limit: 6,
-              })
-            : Promise.resolve([]),
-        ]);
-
-        let totDue = 0;
-        invs.forEach((inv) => {
-          totDue += parseFloat(inv.balanceAmount || "0");
-        });
-
-        // Derive honest attendance rate (AC-11: zero hardcoded fallbacks)
-        let attRate = "No logs yet";
-        if (snapshot.attendanceSummary?.ratePercent !== null && snapshot.attendanceSummary?.ratePercent !== undefined) {
-          attRate = `${snapshot.attendanceSummary.ratePercent}%`;
-        }
-
-        return {
-          feedCards: derivedCards,
-          studentName: scope.studentName,
-          className: scope.className,
-          sectionName: scope.sectionName,
-          rollNumber: scope.rollNumber,
-          admissionNumber: scope.admissionNumber,
-          academicYearLabel: scope.academicYearLabel,
-          attendanceRate: attRate,
-          invoices: invs,
-          payments: pmts,
-          totalDue: totDue,
-          upcomingExamSchedules: examScheds,
-        };
-      },
-      { maxQueries: 16, label: "Student Dashboard" },
-    ),
-  );
+  } = data;
 
   return (
     <div className="space-y-8 p-4 sm:p-6 max-w-4xl mx-auto pb-24">
       {/* 1. Primary Chronological Feed & Due Today Strip (Phase S3, Surface S1) */}
       <StudentFeedContainer
         initialCards={feedCards}
-        studentId={scope.studentId}
+        studentId={resolvedStudentId}
         studentName={studentName}
         className={className}
         sectionName={sectionName}
@@ -248,7 +174,7 @@ export default async function StudentDashboardPage({
                 </a>
               ) : (
                 <Link
-                  href={upcomingExamSchedules[0]?.examId ? (`/api/admit-cards/${scope.studentId}/${upcomingExamSchedules[0].examId}/pdf` as any) : ("#" as any)}
+                  href={upcomingExamSchedules[0]?.examId ? (`/api/admit-cards/${resolvedStudentId}/${upcomingExamSchedules[0].examId}/pdf` as any) : ("#" as any)}
                   download
                   className="px-4 py-2.5 min-h-[44px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shrink-0 flex items-center justify-center gap-1.5 self-start sm:self-center shadow-level-1 active:scale-[0.98] transition-all"
                 >

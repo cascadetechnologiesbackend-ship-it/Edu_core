@@ -21,7 +21,7 @@ vi.mock("@/db/schema", () => ({
 import {
   scanContentForPII,
   deriveRiskLevel,
-} from "../pii/scanEnforcement";
+} from "@schoolmitra/backend/lib/pii/scanEnforcement";
 import { generateVerhoeff } from "@schoolmitra/entity-engine/dpdp-ner";
 
 describe("DPDP scanContentForPII enforcement (Phase E2 / BR4, BR5, BR6, BR7)", () => {

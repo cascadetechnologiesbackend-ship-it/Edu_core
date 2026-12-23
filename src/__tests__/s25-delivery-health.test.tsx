@@ -47,51 +47,40 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn(async () => {
-    if (!authUserRef.userId) throw new Error("Unauthorized");
-    return { ...authUserRef };
-  }),
-}));
-
-vi.mock("@/lib/routeGuards", () => ({
-  assertRouteAccess: vi.fn((role: string) => {
-    if (role === "STUDENT" || role === "PARENT") {
+vi.mock("@/lib/serverApiClient", () => ({
+  serverTrpcQuery: vi.fn(async (proc: string) => {
+    if (proc !== "adminOps.getNotificationDeliveryHealth") return {};
+    if (!authUserRef.userId || !authUserRef.schoolId) {
+      return { allowed: false, redirectUrl: "/login" };
+    }
+    if (authUserRef.role === "STUDENT" || authUserRef.role === "PARENT") {
       return { allowed: false, redirectUrl: "/unauthorized" };
     }
-    return { allowed: true };
-  }),
-}));
-
-vi.mock("@/lib/tenant", () => ({
-  withTenant: vi.fn(async (schoolId: string, cb: any) => {
-    const tx = {
-      query: {
-        schools: {
-          findFirst: vi.fn(async () => ({ name: "Delhi Academy of Sciences", udiseCode: "DAS-01" })),
-        },
-        pushNotificationLogs: {
-          findMany: vi.fn(async () => mockDbLogs.push),
-        },
-        smsLogs: {
-          findMany: vi.fn(async () => mockDbLogs.sms),
-        },
+    return {
+      allowed: true,
+      schoolInfo: { name: "Delhi Academy of Sciences", udiseCode: "DAS-01" },
+      pushStats: {
+        total: mockDbLogs.push.length,
+        delivered: mockDbLogs.push.filter((p) => p.status === "DELIVERED").length,
+        failed: mockDbLogs.push.filter((p) => p.status === "FAILED").length,
+        deferred: mockDbLogs.push.filter((p) => p.status === "DEFERRED_QUIET_HOURS").length,
+        skipped: mockDbLogs.push.filter((p) => p.status === "SKIPPED_UNCONFIGURED").length,
       },
+      smsStats: {
+        total: mockDbLogs.sms.length,
+        sent: mockDbLogs.sms.filter((s) => s.status === "SENT").length,
+        failed: mockDbLogs.sms.filter((s) => s.status === "FAILED").length,
+        queued: mockDbLogs.sms.filter((s) => s.status === "QUEUED").length,
+        todaySent: 2,
+        dailyCap: 500,
+        remainingCap: 498,
+      },
+      recentLogs: mockDbLogs,
+      webPushOk: configRef.webPushOk,
+      smsOk: configRef.smsOk,
+      emailOk: configRef.emailOk,
     };
-    return await cb(tx);
   }),
-}));
-
-vi.mock("@schoolmitra/backend/lib/webPushDispatcher", () => ({
-  isWebPushConfigured: vi.fn(() => configRef.webPushOk),
-}));
-
-vi.mock("@schoolmitra/backend/lib/sms", () => ({
-  isSmsConfigured: vi.fn(() => configRef.smsOk),
-}));
-
-vi.mock("@schoolmitra/backend/lib/email", () => ({
-  isEmailConfigured: vi.fn(() => configRef.emailOk),
 }));
 
 describe("S25 Layer L6: Admin Notification Delivery Health Surface", () => {

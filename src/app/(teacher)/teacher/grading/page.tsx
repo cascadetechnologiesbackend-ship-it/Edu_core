@@ -1,7 +1,8 @@
+import React, { Suspense } from "react";
 import { Metadata } from "next";
-import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import TeacherGradingClient from "./TeacherGradingClient";
-import { requireAuth } from "@/lib/serverAuth";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import {
   getTeacherGradingAssignments,
   getAssignmentSubmissionsForGrading,
@@ -41,7 +42,10 @@ export default async function TeacherGradingPage({
   const resolvedParams =
     searchParams instanceof Promise ? await searchParams : searchParams || {};
 
-  await requireAuth();
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id) {
+    redirect("/login");
+  }
 
   const activeTab = (resolvedParams.tab as "assignments" | "exams") || "assignments";
 

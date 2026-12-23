@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { generateVerhoeff } from "@schoolmitra/entity-engine/dpdp-ner";
-import { scanContentForPII } from "../pii/scanEnforcement";
+import { scanContentForPII } from "@schoolmitra/backend/lib/pii/scanEnforcement";
 
 // Mock DB insert
 vi.mock("@/db", () => ({

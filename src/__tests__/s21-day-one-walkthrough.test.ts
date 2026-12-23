@@ -800,13 +800,19 @@ async function commitSectionTimetable(sectionId: string, slots: any[]) {
   const actor = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
   return commitSectionTimetableSvc(actor as any, sectionId, slots);
 }
+vi.mock("@schoolmitra/database/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => {
+    const m = (await import("@/db")) as any;
+    return m.withTenant ? m.withTenant(_schoolId, cb) : cb(m.db);
+  }),
+}));
 import {
-  commitStaffImportAction,
-  commitStudentImportAction,
-} from "@/app/(admin)/school/import-center/actions";
+  commitStaffImportForActor as commitStaffImportAction,
+  commitStudentImportForActor as commitStudentImportAction,
+} from "@schoolmitra/backend/lib/admin/importCenterService";
 import { resolveTeacherScope } from "@/lib/teacherEventEngine/scopeResolver";
 import { assembleTeacherSnapshot } from "@/lib/teacherEventEngine/snapshotAssembler";
-import { saveTeacherAttendanceRoster } from "@/app/(teacher)/teacher/attendance/attendanceActions";
+import { saveTeacherAttendanceRosterForActor as saveTeacherAttendanceRoster } from "@schoolmitra/backend/lib/teacher/teacherClassOpsService";
 import { deriveParentFeed } from "@schoolmitra/backend/lib/parentEventEngine/deriveParentFeed";
 import { getSchoolConfigurationHealthAction } from "@schoolmitra/backend/lib/settings/schoolSettingsService";
 

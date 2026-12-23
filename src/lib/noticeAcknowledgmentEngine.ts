@@ -1,13 +1,8 @@
 /**
  * Notice Acknowledgment & Bulk Reminder Evaluation Engine (Spec v1.2 Phase P13, OP7, AC-P20)
  *
- * Pure business logic isolated from Next.js server runtime / next-auth.
+ * Pure business logic isolated from database / backend / next-auth runtime.
  */
-
-import {
-  evaluateNotificationEligibility,
-  type NotificationDecisionInput,
-} from "../../../backend/src/lib/parentEventEngine/notificationMatrix";
 
 export interface NoticeParentRecipient {
   parentUserId: string;
@@ -44,9 +39,162 @@ export interface BulkReminderResult {
   error?: string;
 }
 
-/**
- * Pure calculation helper: calculates acknowledgment percentage.
- */
+type CardTier = "T1_action_required" | "T2_informational" | "T3_system_state";
+
+interface NotificationDecisionInput {
+  studentId: string;
+  parentUserId: string;
+  tier: CardTier;
+  eventKind: string;
+  now?: Date;
+  todayPushCountForParent: number;
+  previouslyDispatchedDedupeKeys: Set<string>;
+  quietHoursStart?: string;
+  quietHoursEnd?: string;
+  tierOptOuts?: string[];
+}
+
+type NotificationOutcome =
+  | "DISPATCH_NOW"
+  | "QUEUE_QUIET_HOURS"
+  | "SKIP_DAILY_CAP"
+  | "SKIP_DEDUPE_LIMIT"
+  | "SKIP_TIER_FEED_ONLY"
+  | "SKIP_TIER_SYSTEM_STATE"
+  | "SKIP_USER_OPTOUT";
+
+interface NotificationDecision {
+  outcome: NotificationOutcome;
+  shouldPushNow: boolean;
+  isQueuedForMorning: boolean;
+  queuedForDate?: Date;
+  dedupeKey: string;
+  reason: string;
+}
+
+function isInsideQuietHours(
+  now: Date,
+  quietStart: string = "21:30",
+  quietEnd: string = "07:00"
+): boolean {
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const [startH, startM] = quietStart.split(":").map(Number);
+  const [endH, endM] = quietEnd.split(":").map(Number);
+
+  const startMinutes = (startH ?? 21) * 60 + (startM ?? 30);
+  const endMinutes = (endH ?? 7) * 60 + (endM ?? 0);
+
+  if (startMinutes > endMinutes) {
+    return currentMinutes >= startMinutes || currentMinutes < endMinutes;
+  }
+  return currentMinutes >= startMinutes && currentMinutes < endMinutes;
+}
+
+function getNextQuietHoursEnd(now: Date, quietEnd: string = "07:00"): Date {
+  const [endH, endM] = quietEnd.split(":").map(Number);
+  const target = new Date(now);
+  target.setHours(endH ?? 7, endM ?? 0, 0, 0);
+  if (now.getTime() >= target.getTime()) {
+    target.setDate(target.getDate() + 1);
+  }
+  return target;
+}
+
+function generateDedupeKey(
+  studentId: string,
+  eventKind: string,
+  date: Date = new Date()
+): string {
+  const calendarDay = date.toISOString().slice(0, 10);
+  return `${studentId}:${eventKind}:${calendarDay}`;
+}
+
+function evaluateNotificationEligibility(
+  input: NotificationDecisionInput
+): NotificationDecision {
+  const now = input.now || new Date();
+  const dedupeKey = generateDedupeKey(input.studentId, input.eventKind, now);
+
+  if (input.tier === "T3_system_state") {
+    return {
+      outcome: "SKIP_TIER_SYSTEM_STATE",
+      shouldPushNow: false,
+      isQueuedForMorning: false,
+      dedupeKey,
+      reason: "Tier 3 system state events are in-app toasts only, no web push.",
+    };
+  }
+
+  if (input.tierOptOuts && input.tierOptOuts.includes(input.tier)) {
+    return {
+      outcome: "SKIP_USER_OPTOUT",
+      shouldPushNow: false,
+      isQueuedForMorning: false,
+      dedupeKey,
+      reason: `Parent opted out of ${input.tier} push notifications.`,
+    };
+  }
+
+  if (input.tier === "T2_informational") {
+    const isReportCardEvent = input.eventKind === "REPORT_CARD_PUBLISHED";
+    if (!isReportCardEvent) {
+      return {
+        outcome: "SKIP_TIER_FEED_ONLY",
+        shouldPushNow: false,
+        isQueuedForMorning: false,
+        dedupeKey,
+        reason: "Tier 2 informational updates live on the home feed; no push sent.",
+      };
+    }
+  }
+
+  if (input.previouslyDispatchedDedupeKeys.has(dedupeKey)) {
+    return {
+      outcome: "SKIP_DEDUPE_LIMIT",
+      shouldPushNow: false,
+      isQueuedForMorning: false,
+      dedupeKey,
+      reason: `Duplicate push suppressed for ${dedupeKey}.`,
+    };
+  }
+
+  const DAILY_PUSH_CAP = 3;
+  if (input.todayPushCountForParent >= DAILY_PUSH_CAP) {
+    return {
+      outcome: "SKIP_DAILY_CAP",
+      shouldPushNow: false,
+      isQueuedForMorning: false,
+      dedupeKey,
+      reason: `Daily cap of ${DAILY_PUSH_CAP} push notifications reached for parent today.`,
+    };
+  }
+
+  const isQuiet = isInsideQuietHours(
+    now,
+    input.quietHoursStart || "21:30",
+    input.quietHoursEnd || "07:00"
+  );
+
+  if (isQuiet) {
+    return {
+      outcome: "QUEUE_QUIET_HOURS",
+      shouldPushNow: false,
+      isQueuedForMorning: true,
+      queuedForDate: getNextQuietHoursEnd(now, input.quietHoursEnd || "07:00"),
+      dedupeKey,
+      reason: "Queued during parent quiet hours.",
+    };
+  }
+
+  return {
+    outcome: "DISPATCH_NOW",
+    shouldPushNow: true,
+    isQueuedForMorning: false,
+    dedupeKey,
+    reason: "Eligible for immediate dispatch.",
+  };
+}
+
 export function calculateAcknowledgmentPercentage(
   acknowledgedCount: number,
   totalTargeted: number
@@ -55,18 +203,12 @@ export function calculateAcknowledgmentPercentage(
   return Math.min(100, Math.round((acknowledgedCount / totalTargeted) * 100));
 }
 
-/**
- * Pure helper to filter unacknowledged parents from full recipient set.
- */
 export function filterUnacknowledgedRecipients(
   recipients: NoticeParentRecipient[]
 ): NoticeParentRecipient[] {
   return recipients.filter((r) => !r.acknowledged);
 }
 
-/**
- * Pure evaluation helper for bulk reminder dispatch respecting daily caps and quiet hours.
- */
 export function evaluateBulkReminderBatch(
   unacknowledgedParents: Array<{ parentUserId: string; studentId: string }>,
   options: {
@@ -96,7 +238,7 @@ export function evaluateBulkReminderBatch(
   for (const parent of unacknowledgedParents) {
     const todayCount = parentPushCounts.get(parent.parentUserId) || 0;
 
-    const input: NotificationDecisionInput = {
+    const decision = evaluateNotificationEligibility({
       studentId: parent.studentId,
       parentUserId: parent.parentUserId,
       tier: "T1_action_required",
@@ -106,9 +248,7 @@ export function evaluateBulkReminderBatch(
       previouslyDispatchedDedupeKeys: dispatchedDedupeKeys,
       quietHoursStart: options.quietHoursStart || "21:30",
       quietHoursEnd: options.quietHoursEnd || "07:00",
-    };
-
-    const decision = evaluateNotificationEligibility(input);
+    });
 
     if (decision.outcome === "DISPATCH_NOW") {
       reminded.push({

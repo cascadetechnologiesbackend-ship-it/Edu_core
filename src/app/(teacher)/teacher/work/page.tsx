@@ -1,18 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { withTenant } from "@/db";
-import {
-  assignments,
-  assignmentSubmissions,
-  lessonPlans,
-  sectionSubjectTeachers,
-  syllabusChapters,
-  syllabusTopics,
-  syllabusUnits,
-} from "@/db/schema";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import {
   BookOpen,
   ClipboardCheck,
@@ -39,108 +28,6 @@ interface WorkStats {
   syllabusProgressPct: number;
 }
 
-async function getTeacherWorkStats(): Promise<WorkStats> {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-    "TEACHER",
-  ] as const);
-  const school = await requireSchool(ctx);
-
-  return await withTenant(school.id, async (tx: any) => {
-    const allocations = await tx.query.sectionSubjectTeachers.findMany({
-      where: and(
-        eq(sectionSubjectTeachers.schoolId, school.id),
-        eq(sectionSubjectTeachers.teacherId, ctx.userId)
-      ),
-    });
-
-    const classSubjectIds = Array.from(
-      new Set(allocations.map((a: any) => a.classSubjectId).filter(Boolean))
-    ) as string[];
-    const sectionIds = Array.from(
-      new Set(allocations.map((a: any) => a.sectionId).filter(Boolean))
-    ) as string[];
-
-    let pendingHomework = 0;
-    let pendingSubmissionsToGrade = 0;
-
-    if (classSubjectIds.length > 0 && sectionIds.length > 0) {
-      const teacherAssignments = await tx.query.assignments.findMany({
-        where: and(
-          eq(assignments.schoolId, school.id),
-          inArray(assignments.classSubjectId, classSubjectIds),
-          inArray(assignments.sectionId, sectionIds)
-        ),
-      });
-
-      pendingHomework = teacherAssignments.filter(
-        (a: any) => a.status === "PUBLISHED" || a.status === "DRAFT"
-      ).length;
-
-      const assignmentIds = teacherAssignments.map((a: any) => a.id);
-      if (assignmentIds.length > 0) {
-        const ungradedSubs = await tx.query.assignmentSubmissions.findMany({
-          where: and(
-            eq(assignmentSubmissions.schoolId, school.id),
-            inArray(assignmentSubmissions.assignmentId, assignmentIds),
-            isNull(assignmentSubmissions.gradedAt)
-          ),
-        });
-        pendingSubmissionsToGrade = ungradedSubs.length;
-      }
-    }
-
-    const duePlans = await tx.query.lessonPlans.findMany({
-      where: and(
-        eq(lessonPlans.schoolId, school.id),
-        eq(lessonPlans.teacherId, ctx.userId),
-        ne(lessonPlans.status, "COMPLETED")
-      ),
-    });
-
-    let topics: any[] = [];
-    if (classSubjectIds.length > 0) {
-      const units = await tx.query.syllabusUnits.findMany({
-        where: and(
-          eq(syllabusUnits.schoolId, school.id),
-          inArray(syllabusUnits.classSubjectId, classSubjectIds)
-        ),
-      });
-      const unitIds = units.map((u: any) => u.id);
-      if (unitIds.length > 0) {
-        const chapters = await tx.query.syllabusChapters.findMany({
-          where: and(
-            eq(syllabusChapters.schoolId, school.id),
-            inArray(syllabusChapters.unitId, unitIds)
-          ),
-        });
-        const chapterIds = chapters.map((c: any) => c.id);
-        if (chapterIds.length > 0) {
-          topics = await tx.query.syllabusTopics.findMany({
-            where: and(
-              eq(syllabusTopics.schoolId, school.id),
-              inArray(syllabusTopics.chapterId, chapterIds)
-            ),
-          });
-        }
-      }
-    }
-
-    const completedTopics = topics.filter((t: any) => t.isCompleted).length;
-    const syllabusProgressPct =
-      topics.length > 0 ? Math.round((completedTopics / topics.length) * 100) : 0;
-
-    return {
-      pendingHomework,
-      pendingSubmissionsToGrade,
-      lessonPlansDue: duePlans.length,
-      syllabusProgressPct,
-    };
-  });
-}
-
 export default async function TeacherWorkHubPage() {
   let stats: WorkStats = {
     pendingHomework: 0,
@@ -150,7 +37,7 @@ export default async function TeacherWorkHubPage() {
   };
 
   try {
-    stats = await getTeacherWorkStats();
+    stats = await serverTrpcQuery<WorkStats>("teacher.getWorkStats");
   } catch (err) {
     console.error("[TeacherWorkHubPage] Error fetching work stats:", err);
   }

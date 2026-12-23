@@ -2,67 +2,33 @@ export const dynamic = "force-dynamic";
 
 import React from "react";
 import Link from "next/link";
-import { getCachedSession } from "@/lib/serverAuth";
-import { withDataPhaseTiming } from "@/lib/serverTiming";
-import { assertQueryBudget } from "@schoolmitra/database";
 import { redirect } from "next/navigation";
-import { db } from "@/db";
-import { drivers, routes } from "@/db/schema";
-import { eq, and, isNull } from "drizzle-orm";
-import { decryptData } from "@/lib/encryption";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import DriverDashboardClient from "./DriverDashboardClient";
 import { Bus, AlertCircle } from "lucide-react";
 
 export default async function DriverDashboardPage() {
-  const session = await getCachedSession();
-
-  if (!session?.user) {
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id) {
     redirect("/login");
   }
 
-  const userId = session.user.id;
+  const data = await serverTrpcQuery<{
+    role: string;
+    driverExists: boolean;
+    decryptedDriver: {
+      id: string;
+      name: string;
+      licence: string;
+      mobile: string;
+    } | null;
+    assignedVehicle: any;
+    assignedRoute: any;
+    stops: any[];
+  }>("driver.getDashboardData");
 
-  const { driverRecord, assignedVehicle, assignedRoute } =
-    await withDataPhaseTiming("/driver/dashboard", () =>
-      assertQueryBudget(
-        async () => {
-          // 1. Fetch driver profile linked to authenticated user
-          const driverRecord = await db.query.drivers.findFirst({
-            where: and(eq(drivers.userId, userId), isNull(drivers.deletedAt)),
-            with: {
-              vehicle: true,
-              school: true,
-            },
-          });
-
-          // 2. Fetch assigned vehicle & routes if driver profile exists
-          let assignedVehicle: any = driverRecord?.vehicle || null;
-          let assignedRoute: any = null;
-
-          if (driverRecord?.vehicleId) {
-            assignedRoute = await db.query.routes.findFirst({
-              where: and(
-                eq(routes.vehicleId, driverRecord.vehicleId),
-                isNull(routes.deletedAt)
-              ),
-              with: {
-                stops: true,
-              },
-            });
-          }
-
-          return { driverRecord, assignedVehicle, assignedRoute };
-        },
-        { maxQueries: 5, label: "Driver Dashboard" },
-      ),
-    );
-
-  // Honest Setup-Missing State (Flaw S23-F05 Closure):
-  // When no driver record, assigned vehicle, or route exists, render actionable missing state.
-  if (!driverRecord || !assignedVehicle || !assignedRoute) {
-    const driverName = driverRecord
-      ? decryptData(driverRecord.nameEncrypted) || session.user.name || "Driver"
-      : null;
+  if (!data.driverExists || !data.assignedVehicle || !data.assignedRoute) {
+    const driverName = data.decryptedDriver?.name || authRes.user.name || "Driver";
 
     return (
       <div
@@ -80,19 +46,19 @@ export default async function DriverDashboardPage() {
             No Vehicle or Route Assigned
           </h2>
           <p className="text-slate-400 text-sm leading-relaxed">
-            {!driverRecord
+            {!data.driverExists
               ? "Your account is not linked to an active driver profile in this school. Please contact the Transport Operations Office to register your commercial driving licence and mobile number."
-              : !assignedVehicle
-              ? `Your driver profile is registered (${driverName}), but no transit vehicle is currently assigned to you.`
-              : `Vehicle ${assignedVehicle.busNumber} is assigned, but no active transit route is linked to it.`}
+              : !data.assignedVehicle
+                ? `Your driver profile is registered (${driverName}), but no transit vehicle is currently assigned to you.`
+                : `Vehicle ${data.assignedVehicle.busNumber} is assigned, but no active transit route is linked to it.`}
           </p>
         </div>
         <div className="pt-2 border-t border-slate-800 text-xs text-slate-500">
           Contact Transport Operations Office or your School Administrator to complete allocation.
         </div>
-        {(session.user.role === "SUPER_ADMIN" ||
-          session.user.role === "SCHOOL_ADMIN" ||
-          session.user.role === "TRANSPORT_MANAGER") && (
+        {(authRes.user.role === "SUPER_ADMIN" ||
+          authRes.user.role === "SCHOOL_ADMIN" ||
+          authRes.user.role === "TRANSPORT_MANAGER") && (
           <div className="pt-2">
             <Link
               href="/transport"
@@ -106,23 +72,12 @@ export default async function DriverDashboardPage() {
     );
   }
 
-  const decryptedDriver = {
-    id: driverRecord.id,
-    name: decryptData(driverRecord.nameEncrypted) || "Driver",
-    licence: decryptData(driverRecord.licenceEncrypted) || "LIC-PENDING",
-    mobile: decryptData(driverRecord.mobileEncrypted) || "",
-  };
-
-  const stops = assignedRoute.stops
-    ? [...assignedRoute.stops].sort((a, b) => a.stopOrder - b.stopOrder)
-    : [];
-
   return (
     <DriverDashboardClient
-      driver={decryptedDriver}
-      vehicle={assignedVehicle}
-      route={assignedRoute}
-      stops={stops}
+      driver={data.decryptedDriver!}
+      vehicle={data.assignedVehicle}
+      route={data.assignedRoute}
+      stops={data.stops}
     />
   );
 }

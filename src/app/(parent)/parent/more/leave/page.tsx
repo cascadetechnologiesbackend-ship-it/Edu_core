@@ -1,9 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import React from "react";
-import { getCachedSession } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
-import { resolveParentWards } from "@/lib/parentEventEngine/resolveParentWards";
+import { getBackendServerSession, serverTrpcQuery } from "@/lib/serverApiClient";
 import { getStudentLeaveRequests } from "../../actions/leaveActions";
 import { ParentLeaveClient } from "./ParentLeaveClient";
 
@@ -17,19 +16,18 @@ interface ParentLeavePageProps {
 }
 
 export default async function ParentLeavePage({ searchParams }: ParentLeavePageProps) {
-  const session = await getCachedSession();
-  if (!session?.user?.id) {
+  const session = await getBackendServerSession();
+  if (!session?.user?.id || !session.user.schoolId) {
     redirect("/auth/login");
   }
 
-  const schoolId = session.user.schoolId;
-  if (!schoolId) {
-    redirect("/auth/login");
-  }
+  const wfRes = await serverTrpcQuery<{
+    success: boolean;
+    wards: Array<{ id: string; name: string }>;
+  }>("parent.getUnifiedWorkflows");
+  const safeWards = wfRes.wards || [];
 
-  const wards = await resolveParentWards(session.user, schoolId, searchParams?.studentId);
-
-  if (wards.length === 0) {
+  if (safeWards.length === 0) {
     return (
       <div className="p-6 text-center space-y-2">
         <h2 className="text-base font-bold text-slate-100">No Student Records Found</h2>
@@ -39,11 +37,6 @@ export default async function ParentLeavePage({ searchParams }: ParentLeavePageP
       </div>
     );
   }
-
-  const safeWards = wards.map((w) => ({
-    id: w.id,
-    name: w.fullName,
-  }));
 
   const selectedStudentId =
     searchParams?.studentId && safeWards.some((w) => w.id === searchParams.studentId)

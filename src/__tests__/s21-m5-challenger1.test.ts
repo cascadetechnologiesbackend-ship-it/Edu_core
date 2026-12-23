@@ -465,11 +465,17 @@ vi.mock("@/db", () => {
   };
 });
 
-// ─── 5. Import Real Production Server Actions ────────────────────────────────
+// ─── 5. Import Canonical Backend Services ────────────────────────────────────
+vi.mock("@schoolmitra/database/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => {
+    const m = (await import("@/db")) as any;
+    return m.withTenant ? m.withTenant(_schoolId, cb) : cb(m.db);
+  }),
+}));
 import {
-  commitStudentImportAction,
-  commitStaffImportAction,
-} from "@/app/(admin)/school/import-center/actions";
+  commitStudentImportForActor as commitStudentImportAction,
+  commitStaffImportForActor as commitStaffImportAction,
+} from "@schoolmitra/backend/lib/admin/importCenterService";
 import { requireAuth } from "@/lib/serverAuth";
 import {
   generateSectionTimetablePreview as generateSectionTimetablePreviewSvc,

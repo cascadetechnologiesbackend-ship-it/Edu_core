@@ -262,7 +262,7 @@ export function Header({
       <button
         onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
         className="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-muted/60 transition-colors text-muted-foreground hover:text-foreground"
-        aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+        aria-label={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
         id="theme-toggle"
       >
         {!mounted ? (

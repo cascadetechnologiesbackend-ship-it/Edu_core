@@ -2,8 +2,7 @@ export const dynamic = "force-dynamic";
 
 import React from "react";
 import Link from "next/link";
-import { getCachedSession } from "@/lib/serverAuth";
-import { resolveStudentScope } from "@/lib/studentEventEngine/scopeResolver";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import {
   Award,
   CalendarCheck,
@@ -91,23 +90,23 @@ export default async function StudentMorePage({
 }: {
   searchParams?: { studentId?: string };
 }) {
-  const session = await getCachedSession();
-  const userId = session?.user?.id || "";
-  const schoolId = session?.user?.schoolId || "";
-  const role = session?.user?.role || "STUDENT";
   const studentIdParam = searchParams?.studentId;
 
   let scope: any = null;
   let scopeError: string | null = null;
 
   try {
-    scope = await resolveStudentScope(userId, {
-      schoolId,
-      studentId: studentIdParam ?? null,
-      role,
-    });
+    const res = await serverTrpcQuery<any>(
+      "student.getDashboardData",
+      studentIdParam ? { studentId: studentIdParam } : undefined,
+    );
+    if (res?.found) {
+      scope = res;
+    } else {
+      scopeError = "Student profile not linked";
+    }
   } catch (err: any) {
-    scopeError = err.message || "Failed to resolve student identity";
+    scopeError = err?.message || "Failed to resolve student identity";
   }
 
   return (

@@ -6,10 +6,16 @@ import {
   enforceImportRowLimit,
   MAX_IMPORT_ROWS,
 } from "../lib/importExportEngine";
+vi.mock("@schoolmitra/database/tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => {
+    const m = (await import("@/db")) as any;
+    return m.withTenant ? m.withTenant(_schoolId, cb) : cb(m.db);
+  }),
+}));
 import {
-  commitStudentImportAction,
-  commitStaffImportAction,
-} from "../app/(admin)/school/import-center/actions";
+  commitStudentImportForActor as commitStudentImportAction,
+  commitStaffImportForActor as commitStaffImportAction,
+} from "@schoolmitra/backend/lib/admin/importCenterService";
 import { StudentLifecycleEngine } from "@schoolmitra/backend/lib/studentLifecycleEngine";
 
 // ─── 1. Mocks for React, Next, Auth & Context ──────────────────────────────

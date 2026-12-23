@@ -782,7 +782,7 @@ export function StaffOnboardingDocumentsVault({
       if (!res.success || !res.url) {
         throw new Error(res.error || "Unable to load preview");
       }
-      setPreviewDoc({ url: res.url, fileName: res.fileName, label });
+      setPreviewDoc({ url: res.url, fileName: res.fileName || doc.fileName, label });
     } catch (err: any) {
       toast.error(err.message || "Preview failed");
     } finally {

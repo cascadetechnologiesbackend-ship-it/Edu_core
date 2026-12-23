@@ -1,27 +1,22 @@
-import { db, withTenant } from "@/db";
-import { students, rightsRequests, dpdpGrievances } from "@/db/schema";
-import { eq, and, isNotNull, desc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
+export const dynamic = "force-dynamic";
+
 import Link from "next/link";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import RightsPortalClient from "./RightsPortalClient";
-import { decryptData } from "@/lib/encryption";
 
 export default async function RightsPage() {
-  const session = await auth();
-  if (!session?.user?.id) {
+  let data: any;
+  try {
+    data = await serverTrpcQuery("parent.getPortalRightsPageData");
+  } catch {
+    data = { unauthenticated: true };
+  }
+
+  if (data.unauthenticated) {
     return <div className="p-6">Please log in to manage subject rights.</div>;
   }
 
-  const parentUserId = session.user.id;
-  const schoolId = (session.user as any).schoolId;
-
-  const { resolveParentWards } = await import("@schoolmitra/backend/parentEventEngine/resolveParentWards");
-  const myStudents = await resolveParentWards(
-    { role: session.user.role, userId: parentUserId },
-    schoolId,
-  );
-
-  if (myStudents.length === 0) {
+  if (data.restricted) {
     return (
       <div className="p-6">
         <h2 className="text-xl font-bold text-red-650">Access Restricted</h2>
@@ -31,30 +26,6 @@ export default async function RightsPage() {
       </div>
     );
   }
-
-  // Fetch parent's submitted rights requests & grievances sequentially within tenant context
-  const { requests, grievances } = await withTenant(schoolId, async (tx: any) => {
-    const reqs = await tx.query.rightsRequests.findMany({
-      where: and(
-        eq(rightsRequests.schoolId, schoolId),
-        eq(rightsRequests.requestedByUserId, parentUserId),
-      ),
-      orderBy: [desc(rightsRequests.createdAt)],
-    });
-    const grieves = await tx.query.dpdpGrievances.findMany({
-      where: and(
-        eq(dpdpGrievances.schoolId, schoolId),
-        eq(dpdpGrievances.submittedByUserId, parentUserId),
-      ),
-      orderBy: [desc(dpdpGrievances.createdAt)],
-    });
-    return { requests: reqs, grievances: grieves };
-  });
-
-  const studentsWithNames = myStudents.map((s) => ({
-    ...s,
-    displayName: s.fullName || "Student",
-  }));
 
   return (
     <div className="space-y-6">
@@ -68,7 +39,6 @@ export default async function RightsPage() {
           </p>
         </div>
 
-        {/* Dedicated Horizontal Pill Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto p-1.5 rounded-2xl bg-muted/40 border border-border/40 no-scrollbar text-xs w-fit">
           <Link
             href="/portal"
@@ -101,9 +71,9 @@ export default async function RightsPage() {
       </div>
 
       <RightsPortalClient
-        students={studentsWithNames}
-        initialRequests={requests}
-        initialGrievances={grievances}
+        students={data.studentsWithNames}
+        initialRequests={data.requests}
+        initialGrievances={data.grievances}
       />
     </div>
   );

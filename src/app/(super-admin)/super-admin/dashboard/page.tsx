@@ -1,6 +1,3 @@
-import { db } from "@/db";
-import { schools, students, staff, academicYears, auditLogs } from "@/db/schema";
-import { count, eq, desc } from "drizzle-orm";
 import Link from "next/link";
 import {
   Building2,
@@ -16,12 +13,10 @@ import {
   Eye,
   CheckCircle2,
   History,
-  Clock,
-  ExternalLink,
 } from "lucide-react";
-import { getInfrastructureTelemetryAction } from "./telemetryActions";
 import { InfrastructureTelemetryPanel } from "./InfrastructureTelemetryPanel";
 import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 
 export const metadata = {
   title: "Platform Command Center | SchoolMitra ERP",
@@ -40,29 +35,25 @@ export default async function SuperAdminDashboardPage() {
   let telemetryRes: any = { success: false, data: undefined };
 
   try {
-    const results = await Promise.all([
-      db.select({ count: count() }).from(schools),
-      db.select({ count: count() }).from(students),
-      db.select({ count: count() }).from(staff),
-      db.select({ count: count() }).from(auditLogs),
-      db.query.schools.findMany({
-        orderBy: [desc(schools.createdAt)],
-        limit: 8,
-      }),
-      getInfrastructureTelemetryAction().catch((err: any) => {
-        console.error("[SuperAdminDashboard] Telemetry fetch error:", err);
-        return { success: false, data: undefined, error: err?.message || "Failed to load telemetry" };
-      }),
-    ]);
-    totalSchools = results[0][0] ?? { count: 0 };
-    totalStudents = results[1][0] ?? { count: 0 };
-    totalStaff = results[2][0] ?? { count: 0 };
-    totalAudits = results[3][0] ?? { count: 0 };
-    activeSchools = results[4] || [];
-    telemetryRes = results[5];
+    const data = await serverTrpcQuery<{
+      totalSchools: number;
+      totalStudents: number;
+      totalStaff: number;
+      totalAudits: number;
+      activeSchools: any[];
+      dbError: string | null;
+      telemetryRes: any;
+    }>("platform.getDashboardData");
+    totalSchools = { count: data.totalSchools ?? 0 };
+    totalStudents = { count: data.totalStudents ?? 0 };
+    totalStaff = { count: data.totalStaff ?? 0 };
+    totalAudits = { count: data.totalAudits ?? 0 };
+    activeSchools = data.activeSchools || [];
+    dbError = data.dbError ?? null;
+    telemetryRes = data.telemetryRes ?? { success: false };
   } catch (err: any) {
-    console.error("[SuperAdminDashboard] DB query error:", err);
-    dbError = err?.message || "Failed to connect to database";
+    console.error("[SuperAdminDashboard] RPC query error:", err);
+    dbError = err?.message || "Failed to connect to backend";
   }
 
   return (

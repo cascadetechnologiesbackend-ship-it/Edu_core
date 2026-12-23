@@ -407,6 +407,7 @@ import LibrarianDashboardPage from "../app/(librarian)/librarian/dashboard/page"
 import TransportManagerDashboardPage from "../app/(transport-manager)/transport/dashboard/page";
 import DriverDashboardPage from "../app/(driver)/driver/dashboard/page";
 import {
+  getPrincipalConsoleMetrics,
   getLibrarianConsoleMetrics,
   getTransportConsoleMetrics,
 } from "@/lib/roleConsoleEngine";
@@ -426,6 +427,13 @@ vi.mock("@/lib/serverApiClient", () => ({
   serverTrpcQuery: vi.fn(async (procedure: string) => {
     const schoolId = currentSchoolRef.current;
     const schoolName = walkthroughData[schoolId]!.schoolName;
+    if (procedure === "principal.getDashboardMetrics") {
+      return {
+        success: true,
+        schoolName,
+        metrics: await getPrincipalConsoleMetrics(schoolId),
+      };
+    }
     if (procedure === "library.getDashboardMetrics") {
       return {
         schoolName,
@@ -436,6 +444,30 @@ vi.mock("@/lib/serverApiClient", () => ({
       return {
         schoolName,
         metrics: await getTransportConsoleMetrics(schoolId),
+      };
+    }
+    if (procedure === "driver.getDashboardData") {
+      const data = walkthroughData[schoolId]!;
+      const drv =
+        currentDriverRef.current === "driver-assigned"
+          ? data.drivers.find((d) => d.id === "driver-assigned") || null
+          : null;
+      const veh = drv ? data.vehicles.find((v) => v.id === drv.vehicleId) || null : null;
+      const rt = drv && veh ? data.routes[0] || null : null;
+      return {
+        role: "DRIVER",
+        driverExists: Boolean(drv),
+        decryptedDriver: drv
+          ? {
+              id: drv.id,
+              name: drv.nameEncrypted,
+              licence: drv.licenceEncrypted,
+              mobile: "",
+            }
+          : null,
+        assignedVehicle: veh,
+        assignedRoute: rt,
+        stops: rt?.stops ?? [],
       };
     }
     return {};

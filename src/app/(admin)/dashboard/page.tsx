@@ -4,34 +4,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getCachedSession, requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
-import { db } from "@/db";
-import {
-  books,
-  bookIssues,
-  vehicles,
-  routes,
-  studentBusPasses,
-  students,
-  studentAttendance,
-  sections,
-  schools,
-  academicYears,
-  admissionApplications,
-  feeInvoices,
-  feePayments,
-  leaveRequests,
-  rightsRequests,
-  assignments,
-  lessonPlans,
-  timetableSubstitutions,
-  academicCalendarEvents,
-} from "@/db/schema";
-import { calculateSchoolProfileCompleteness } from "@/lib/profileCompleteness";
-import { eq, and, isNull, sql, inArray, ne, or, gte, lt, lte } from "drizzle-orm";
-import { getOrComputeDashboardSummary } from "@/lib/dashboardCache";
-import { withDataPhaseTiming } from "@/lib/serverTiming";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import {
   Users,
   IndianRupee,
@@ -45,114 +18,43 @@ import {
   Book,
   UserCheck,
   CheckCircle,
-  Info,
   Navigation,
   Sparkles,
 } from "lucide-react";
-import { OnboardingMetricBadge } from "@/components/telemetry/OnboardingMetricBadge";
-import { getNorthStarMetricsSummary } from "@/lib/northStarTelemetry";
+import {
+  OnboardingMetricBadge,
+  type MetricReadout,
+} from "@/components/telemetry/OnboardingMetricBadge";
 
-async function DashboardNorthStarSection({ schoolId }: { schoolId: string }) {
-  const northStarSummary = await getNorthStarMetricsSummary(schoolId).catch(() => null);
-  if (!northStarSummary) return null;
+async function DashboardNorthStarSection() {
+  const res = await serverTrpcQuery<{ onboardingDays: MetricReadout | null }>(
+    "adminOps.getDashboardNorthStar",
+  ).catch(() => null);
+  if (!res?.onboardingDays) return null;
   return (
     <OnboardingMetricBadge
-      summary={northStarSummary.onboardingDays}
+      summary={res.onboardingDays}
       variant="banner"
     />
   );
 }
 
-async function DashboardOperationalPulseSection({
-  schoolId,
-  todayIso,
-  pulseStartOfDay,
-  pulseEndOfDay,
-}: {
-  schoolId: string;
-  todayIso: string;
-  pulseStartOfDay: Date;
-  pulseEndOfDay: Date;
-}) {
-  let unmarkedSectionsCount = 0;
-  let unmarkedSectionNames: string[] = [];
-  let teachersOnLeaveTodayCount = 0;
-  let pendingSubstitutionsCount = 0;
-  let activeCalendarEventsToday: { id: string; title: string; eventType: string | null }[] = [];
-
-  if (schoolId) {
-    try {
-      const [
-        allActiveSections,
-        markedAttendanceToday,
-        approvedLeavesToday,
-        subsToday,
-        eventsToday,
-      ] = await Promise.all([
-        db.query.sections.findMany({
-          where: and(eq(sections.schoolId, schoolId), isNull(sections.deletedAt)),
-          columns: { id: true, name: true },
-          with: { class: { columns: { displayName: true } } },
-        }),
-        db
-          .select({ sectionId: studentAttendance.sectionId })
-          .from(studentAttendance)
-          .where(
-            and(
-              eq(studentAttendance.schoolId, schoolId),
-              gte(studentAttendance.attendanceDate, pulseStartOfDay),
-              lte(studentAttendance.attendanceDate, pulseEndOfDay)
-            )
-          )
-          .groupBy(studentAttendance.sectionId),
-        db.query.leaveRequests.findMany({
-          where: and(
-            eq(leaveRequests.schoolId, schoolId),
-            eq(leaveRequests.status, "HR_APPROVED"),
-            lte(leaveRequests.startDate, pulseEndOfDay),
-            gte(leaveRequests.endDate, pulseStartOfDay)
-          ),
-          columns: { id: true, staffId: true },
-        }),
-        db.query.timetableSubstitutions.findMany({
-          where: and(
-            eq(timetableSubstitutions.schoolId, schoolId),
-            eq(timetableSubstitutions.date, todayIso)
-          ),
-          columns: { id: true, status: true, substituteTeacherId: true },
-        }),
-        db.query.academicCalendarEvents.findMany({
-          where: and(
-            eq(academicCalendarEvents.schoolId, schoolId),
-            isNull(academicCalendarEvents.deletedAt),
-            lte(academicCalendarEvents.startDate, todayIso),
-            gte(academicCalendarEvents.endDate, todayIso)
-          ),
-          columns: { id: true, title: true, eventType: true },
-          limit: 5,
-        }),
-      ]);
-
-      const markedSet = new Set(markedAttendanceToday.map((r) => r.sectionId));
-      const unmarked = (allActiveSections as any[]).filter((s) => !markedSet.has(s.id));
-      unmarkedSectionsCount = unmarked.length;
-      unmarkedSectionNames = unmarked
-        .slice(0, 5)
-        .map((s) => `${s.class?.displayName ?? "Class"} ${s.name}`.trim());
-
-      teachersOnLeaveTodayCount = new Set(
-        approvedLeavesToday.map((l) => l.staffId).filter(Boolean)
-      ).size;
-
-      pendingSubstitutionsCount = subsToday.filter(
-        (s) => !s.substituteTeacherId || s.status === "PENDING"
-      ).length;
-
-      activeCalendarEventsToday = eventsToday;
-    } catch {
-      // Non-fatal fallback
-    }
-  }
+async function DashboardOperationalPulseSection() {
+  const pulse = await serverTrpcQuery<{
+    todayIso: string;
+    unmarkedSectionsCount: number;
+    unmarkedSectionNames: string[];
+    teachersOnLeaveTodayCount: number;
+    pendingSubstitutionsCount: number;
+    activeCalendarEventsToday: { id: string; title: string; eventType: string | null }[];
+  }>("adminOps.getDashboardOperationalPulse").catch(() => ({
+    todayIso: new Date().toISOString().slice(0, 10),
+    unmarkedSectionsCount: 0,
+    unmarkedSectionNames: [] as string[],
+    teachersOnLeaveTodayCount: 0,
+    pendingSubstitutionsCount: 0,
+    activeCalendarEventsToday: [] as { id: string; title: string; eventType: string | null }[],
+  }));
 
   return (
     <section className="rounded-2xl border border-border/60 bg-card p-5 shadow-level-1 space-y-4">
@@ -162,7 +64,7 @@ async function DashboardOperationalPulseSection({
             Today&apos;s Operational Pulse
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Live school-wide readiness for {todayIso}
+            Live school-wide readiness for {pulse.todayIso}
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
@@ -192,14 +94,16 @@ async function DashboardOperationalPulseSection({
           <p className="text-xs font-medium text-muted-foreground">Unmarked Attendance Sections</p>
           <p
             className={`text-2xl font-bold mt-1 ${
-              unmarkedSectionsCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"
+              pulse.unmarkedSectionsCount > 0
+                ? "text-amber-600 dark:text-amber-400"
+                : "text-emerald-600 dark:text-emerald-400"
             }`}
           >
-            {unmarkedSectionsCount}
+            {pulse.unmarkedSectionsCount}
           </p>
           <p className="text-[11px] text-muted-foreground mt-1 truncate">
-            {unmarkedSectionsCount > 0
-              ? unmarkedSectionNames.join(", ") + (unmarkedSectionsCount > 5 ? "…" : "")
+            {pulse.unmarkedSectionsCount > 0
+              ? pulse.unmarkedSectionNames.join(", ") + (pulse.unmarkedSectionsCount > 5 ? "…" : "")
               : "All sections marked today"}
           </p>
         </Link>
@@ -210,7 +114,7 @@ async function DashboardOperationalPulseSection({
           className="rounded-xl border border-border/50 bg-background/60 p-3.5 hover:border-border transition block"
         >
           <p className="text-xs font-medium text-muted-foreground">Teachers on Approved Leave</p>
-          <p className="text-2xl font-bold text-foreground mt-1">{teachersOnLeaveTodayCount}</p>
+          <p className="text-2xl font-bold text-foreground mt-1">{pulse.teachersOnLeaveTodayCount}</p>
           <p className="text-[11px] text-muted-foreground mt-1">Approved leave today</p>
         </Link>
 
@@ -222,24 +126,26 @@ async function DashboardOperationalPulseSection({
           <p className="text-xs font-medium text-muted-foreground">Pending Substitutions</p>
           <p
             className={`text-2xl font-bold mt-1 ${
-              pendingSubstitutionsCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"
+              pulse.pendingSubstitutionsCount > 0
+                ? "text-rose-600 dark:text-rose-400"
+                : "text-emerald-600 dark:text-emerald-400"
             }`}
           >
-            {pendingSubstitutionsCount}
+            {pulse.pendingSubstitutionsCount}
           </p>
           <p className="text-[11px] text-muted-foreground mt-1">
-            {pendingSubstitutionsCount > 0 ? "Needs substitute assignment" : "All periods covered"}
+            {pulse.pendingSubstitutionsCount > 0 ? "Needs substitute assignment" : "All periods covered"}
           </p>
         </Link>
 
         <div className="rounded-xl border border-border/50 bg-background/60 p-3.5">
           <p className="text-xs font-medium text-muted-foreground">Academic Calendar Today</p>
           <p className="text-2xl font-bold text-foreground mt-1">
-            {activeCalendarEventsToday.length}
+            {pulse.activeCalendarEventsToday.length}
           </p>
           <p className="text-[11px] text-muted-foreground mt-1 truncate">
-            {activeCalendarEventsToday.length > 0
-              ? activeCalendarEventsToday.map((e) => e.title).join(" · ")
+            {pulse.activeCalendarEventsToday.length > 0
+              ? pulse.activeCalendarEventsToday.map((e) => e.title).join(" · ")
               : "No scheduled events today"}
           </p>
         </div>
@@ -263,17 +169,16 @@ function DashboardPulseFallback() {
 
 export const metadata: Metadata = {
   title: "Dashboard",
-  description: "SchoolMitra ERP institutional command center for attendance, fees, exams, and daily operations.",
+  description:
+    "SchoolMitra ERP institutional command center for attendance, fees, exams, and daily operations.",
 };
-
-// ─── Metric Card ─────────────────────────────────────────────────────────────
 
 interface MetricCardProps {
   title: string;
   value: string;
   subtext?: string;
   trend?: { value: string; direction: "up" | "down" | "neutral" };
-  icon: any;
+  icon: React.ElementType;
   iconBgClass: string;
   accentColor: string;
 }
@@ -300,12 +205,13 @@ function MetricCard({
           )}
           {trend && (
             <div
-              className={`inline-flex items-center gap-1 mt-2.5 px-2 py-0.5 rounded-full text-xs font-semibold ${trend.direction === "up"
-                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                : trend.direction === "down"
-                  ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                  : "bg-muted text-muted-foreground"
-                }`}
+              className={`inline-flex items-center gap-1 mt-2.5 px-2 py-0.5 rounded-full text-xs font-semibold ${
+                trend.direction === "up"
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  : trend.direction === "down"
+                    ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                    : "bg-muted text-muted-foreground"
+              }`}
             >
               {trend.direction === "up" ? (
                 <TrendingUp className="w-3 h-3" aria-hidden="true" />
@@ -329,8 +235,6 @@ function MetricCard({
   );
 }
 
-// ─── Quick Action Button ──────────────────────────────────────────────────────
-
 function QuickAction({
   label,
   href,
@@ -351,108 +255,99 @@ function QuickAction({
   );
 }
 
-// ─── Dashboard Component Renderers ──────────────────────────────────────────
+interface AdminDashboardSummary {
+  activeYearLabel: string;
+  totalStudents: number;
+  attendancePercent: string;
+  attendanceSubtext: string;
+  feeCollectedTodayStr: string;
+  feeCollectedSubtext: string;
+  outstandingDuesStr: string;
+  outstandingSubtext: string;
+  newAdmissionsToday: number;
+  attendanceTrend30d: Array<{
+    date: string;
+    present: number;
+    total: number;
+    rate: number;
+  }>;
+  pendingTasks: Array<{
+    label: string;
+    href: string;
+    urgency: "warning" | "danger" | "info";
+  }>;
+  examLifecycle?: {
+    pendingMarksLocks: number;
+    activeAdmitCardExams: number;
+    releasedResultExams: number;
+    ongoingExams: number;
+  };
+}
+
+type DashboardPageResponse =
+  | { allowed: false; redirectUrl: string }
+  | {
+      allowed: true;
+      roleBranch: "TEACHER";
+      userName: string;
+      assignedClassroomsCount: number;
+      assignedSectionNames: string;
+      totalStudentsUnderCare: number;
+      markedTodayCount: number;
+      attendancePct: string;
+      activePublishedAssignments: number;
+      activeLessonPlansCount: number;
+    }
+  | {
+      allowed: true;
+      roleBranch: "LIBRARIAN";
+      userName: string;
+      booksCount: number;
+      issuedCount: number;
+      overdueCount: number;
+    }
+  | {
+      allowed: true;
+      roleBranch: "TRANSPORT_MANAGER";
+      userName: string;
+      vehiclesCount: number;
+      routesCount: number;
+      activePassesCount: number;
+    }
+  | {
+      allowed: true;
+      roleBranch: "ADMIN";
+      userName: string;
+      schoolName: string;
+      summary: AdminDashboardSummary;
+      schoolCompleteness: { percent: number; missing: string[] } | null;
+    };
 
 export default async function DashboardPage() {
-  let ctx;
+  let data: DashboardPageResponse;
   try {
-    ctx = await requireAuth();
+    data = await serverTrpcQuery<DashboardPageResponse>("adminOps.getDashboardPageData");
   } catch {
     redirect("/login");
   }
 
-  const role = ctx.role;
-  const access = assertRouteAccess(role, "/dashboard", { id: ctx.userId, email: ctx.email });
-  if (!access.allowed) {
-    redirect(access.redirectUrl || "/login");
+  if (!data.allowed) {
+    redirect(data.redirectUrl || "/login");
   }
 
-  const schoolId = ctx.schoolId || "";
-  const session = await getCachedSession();
-
-  // Render dashboard layout based on the active role
-  if (role === "TEACHER") {
-    // ─── TEACHER DASHBOARD ───
-    const activeTeacherSections = session?.user?.id
-      ? await db.query.sections.findMany({
-        where: eq(sections.classTeacherId, session.user.id),
-      })
-      : [];
-
-    const sectionIds = activeTeacherSections.map((s) => s.id);
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const [studentCountRow, markedCountRow, pendingAssignmentsRow, pendingLessonsRow] =
-      sectionIds.length > 0 && schoolId
-        ? await Promise.all([
-          db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(students)
-            .where(
-              and(
-                eq(students.schoolId, schoolId),
-                inArray(students.currentSectionId, sectionIds),
-                eq(students.isActive, true)
-              )
-            ),
-          db
-            .select({ count: sql<number>`count(distinct ${studentAttendance.studentId})::int` })
-            .from(studentAttendance)
-            .where(
-              and(
-                eq(studentAttendance.schoolId, schoolId),
-                inArray(studentAttendance.sectionId, sectionIds),
-                gte(studentAttendance.attendanceDate, new Date(todayStr))
-              )
-            ),
-          db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(assignments)
-            .where(
-              and(
-                eq(assignments.schoolId, schoolId),
-                eq(assignments.createdByTeacherId, ctx.userId),
-                eq(assignments.status, "PUBLISHED"),
-                isNull(assignments.deletedAt)
-              )
-            ),
-          db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(lessonPlans)
-            .where(
-              and(
-                eq(lessonPlans.schoolId, schoolId),
-                eq(lessonPlans.teacherId, ctx.userId),
-                inArray(lessonPlans.status, ["PLANNED", "IN_PROGRESS"]),
-                isNull(lessonPlans.deletedAt)
-              )
-            ),
-        ])
-        : [[{ count: 0 }], [{ count: 0 }], [{ count: 0 }], [{ count: 0 }]];
-
-    const activePublishedAssignments = pendingAssignmentsRow[0]?.count ?? 0;
-    const activeLessonPlansCount = pendingLessonsRow[0]?.count ?? 0;
-
-    const totalStudentsUnderCare = studentCountRow[0]?.count ?? 0;
-    const markedTodayCount = markedCountRow[0]?.count ?? 0;
-    const attendancePct =
-      totalStudentsUnderCare > 0
-        ? `${Math.round((markedTodayCount / totalStudentsUnderCare) * 100)}%`
-        : "0%";
-
+  if (data.roleBranch === "TEACHER") {
     const metrics = [
       {
         title: "Assigned Classrooms",
-        value: activeTeacherSections.length.toString(),
-        subtext:
-          activeTeacherSections.map((s) => s.name).join(", ") ||
-          "No homeroom assigned",
+        value: data.assignedClassroomsCount.toString(),
+        subtext: data.assignedSectionNames || "No homeroom assigned",
         icon: UserCheck,
         iconBgClass: "bg-primary/10",
         accentColor: "text-primary",
       },
       {
         title: "Total Students under care",
-        value: totalStudentsUnderCare.toString(),
+        value: data.totalStudentsUnderCare.toString(),
         subtext: "Active enrolled students",
         icon: Users,
         iconBgClass: "bg-secondary/10",
@@ -460,8 +355,8 @@ export default async function DashboardPage() {
       },
       {
         title: "Marked Attendance today",
-        value: attendancePct,
-        subtext: `${markedTodayCount} of ${totalStudentsUnderCare} marked`,
+        value: data.attendancePct,
+        subtext: `${data.markedTodayCount} of ${data.totalStudentsUnderCare} marked`,
         icon: CalendarCheck,
         iconBgClass: "bg-warning/20",
         accentColor: "text-warning",
@@ -505,29 +400,31 @@ export default async function DashboardPage() {
             <h2 className="font-bold text-lg text-foreground flex items-center gap-2">
               <CheckCircle className="w-5 h-5 text-primary" /> Active Tasks
             </h2>
-            {activePublishedAssignments === 0 && activeLessonPlansCount === 0 ? (
+            {data.activePublishedAssignments === 0 && data.activeLessonPlansCount === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No pending published assignments or uncompleted lesson plans.
               </p>
             ) : (
               <ul className="space-y-3 text-sm">
-                {activePublishedAssignments > 0 && (
+                {data.activePublishedAssignments > 0 && (
                   <li className="flex items-center justify-between p-3 bg-muted/40 rounded-lg">
                     <Link href="/teacher/grading" prefetch={false} className="hover:underline">
-                      {activePublishedAssignments} active published assignment{activePublishedAssignments === 1 ? "" : "s"} to grade
+                      {data.activePublishedAssignments} active published assignment
+                      {data.activePublishedAssignments === 1 ? "" : "s"} to grade
                     </Link>
                     <span className="text-xs bg-amber-500/15 text-amber-600 dark:text-amber-400 px-2 py-0.5 rounded font-semibold">
-                      {activePublishedAssignments}
+                      {data.activePublishedAssignments}
                     </span>
                   </li>
                 )}
-                {activeLessonPlansCount > 0 && (
+                {data.activeLessonPlansCount > 0 && (
                   <li className="flex items-center justify-between p-3 bg-muted/40 rounded-lg">
                     <Link href="/teacher/classes" prefetch={false} className="hover:underline">
-                      {activeLessonPlansCount} planned or in-progress lesson plan{activeLessonPlansCount === 1 ? "" : "s"}
+                      {data.activeLessonPlansCount} planned or in-progress lesson plan
+                      {data.activeLessonPlansCount === 1 ? "" : "s"}
                     </Link>
                     <span className="text-xs bg-primary/15 text-primary px-2 py-0.5 rounded font-semibold">
-                      {activeLessonPlansCount}
+                      {data.activeLessonPlansCount}
                     </span>
                   </li>
                 )}
@@ -539,35 +436,11 @@ export default async function DashboardPage() {
     );
   }
 
-  if (role === "LIBRARIAN") {
-    // ─── LIBRARIAN DASHBOARD ───
-    const booksCount = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(books)
-      .where(eq(books.schoolId, schoolId));
-    const activeIssues = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(bookIssues)
-      .where(
-        and(eq(bookIssues.schoolId, schoolId), eq(bookIssues.status, "ISSUED")),
-      );
-    const overdueIssues = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(bookIssues)
-      .where(
-        and(
-          eq(bookIssues.schoolId, schoolId),
-          isNull(bookIssues.returnedAt),
-          ne(bookIssues.status, "RETURNED"),
-          ne(bookIssues.status, "LOST"),
-          or(eq(bookIssues.status, "OVERDUE"), lt(bookIssues.dueDate, new Date())),
-        ),
-      );
-
+  if (data.roleBranch === "LIBRARIAN") {
     const metrics = [
       {
         title: "Total Catalog Books",
-        value: (booksCount[0]?.count || 0).toString(),
+        value: data.booksCount.toString(),
         subtext: "Volumes registered in system",
         icon: Book,
         iconBgClass: "bg-primary/10",
@@ -575,7 +448,7 @@ export default async function DashboardPage() {
       },
       {
         title: "Issued Books",
-        value: (activeIssues[0]?.count || 0).toString(),
+        value: data.issuedCount.toString(),
         subtext: "Books out with students/staff",
         icon: BookOpen,
         iconBgClass: "bg-secondary/10",
@@ -583,7 +456,7 @@ export default async function DashboardPage() {
       },
       {
         title: "Overdue Books",
-        value: (overdueIssues[0]?.count || 0).toString(),
+        value: data.overdueCount.toString(),
         subtext: "Past due date across active issues",
         icon: AlertCircle,
         iconBgClass: "bg-danger/10",
@@ -620,30 +493,11 @@ export default async function DashboardPage() {
     );
   }
 
-  if (role === "TRANSPORT_MANAGER") {
-    // ─── TRANSPORT MANAGER DASHBOARD ───
-    const vehiclesCount = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(vehicles)
-      .where(eq(vehicles.schoolId, schoolId));
-    const routesCount = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(routes)
-      .where(eq(routes.schoolId, schoolId));
-    const activePasses = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(studentBusPasses)
-      .where(
-        and(
-          eq(studentBusPasses.schoolId, schoolId),
-          eq(studentBusPasses.isActive, true),
-        ),
-      );
-
+  if (data.roleBranch === "TRANSPORT_MANAGER") {
     const metrics = [
       {
         title: "Registered Buses",
-        value: (vehiclesCount[0]?.count || 0).toString(),
+        value: data.vehiclesCount.toString(),
         subtext: "Driver & Conductor encrypted",
         icon: Bus,
         iconBgClass: "bg-primary/10",
@@ -651,7 +505,7 @@ export default async function DashboardPage() {
       },
       {
         title: "Total Routes",
-        value: (routesCount[0]?.count || 0).toString(),
+        value: data.routesCount.toString(),
         subtext: "Mapped locations & stops",
         icon: Navigation,
         iconBgClass: "bg-secondary/10",
@@ -659,7 +513,7 @@ export default async function DashboardPage() {
       },
       {
         title: "Issued Bus Passes",
-        value: (activePasses[0]?.count || 0).toString(),
+        value: data.activePassesCount.toString(),
         subtext: "DPDP Consent verified",
         icon: Shield,
         iconBgClass: "bg-warning/20",
@@ -696,329 +550,7 @@ export default async function DashboardPage() {
     );
   }
 
-  // ─── ADMIN / PRINCIPAL / SCHOOL_ADMIN DASHBOARD ───
-  const now = new Date();
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const endOfDay = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    23,
-    59,
-    59,
-    999
-  );
-
-  // Re-use cached school from requireSchool gracefully
-  let school: any = null;
-  if (ctx.schoolId) {
-    try {
-      school = await requireSchool(ctx);
-    } catch (e) {
-      console.warn("DashboardPage: requireSchool fallback", e);
-      school = await db.query.schools.findFirst({
-        where: eq(schools.id, ctx.schoolId),
-      }).catch(() => null);
-    }
-  }
-
-  interface AdminDashboardSummary {
-    activeYearLabel: string;
-    totalStudents: number;
-    attendancePercent: string;
-    attendanceSubtext: string;
-    feeCollectedTodayStr: string;
-    feeCollectedSubtext: string;
-    outstandingDuesStr: string;
-    outstandingSubtext: string;
-    newAdmissionsToday: number;
-    attendanceTrend30d: Array<{
-      date: string;
-      present: number;
-      total: number;
-      rate: number;
-    }>;
-    pendingTasks: Array<{
-      label: string;
-      href: string;
-      urgency: "warning" | "danger" | "info";
-    }>;
-    examLifecycle?: {
-      pendingMarksLocks: number;
-      activeAdmitCardExams: number;
-      releasedResultExams: number;
-      ongoingExams: number;
-    };
-  }
-
-  // Measure data phase with Server-Timing p95 budget (PF-R00 / PF-R80)
-  const summary: AdminDashboardSummary = await withDataPhaseTiming("/dashboard", async () => {
-    if (!schoolId) {
-      return {
-        activeYearLabel: "2026-27",
-        totalStudents: 0,
-        attendancePercent: "Not Marked",
-        attendanceSubtext: "No attendance recorded today",
-        feeCollectedTodayStr: "₹0",
-        feeCollectedSubtext: "0 transactions today",
-        outstandingDuesStr: "₹0",
-        outstandingSubtext: "No outstanding dues",
-        newAdmissionsToday: 0,
-        attendanceTrend30d: [],
-        pendingTasks: [],
-        examLifecycle: {
-          pendingMarksLocks: 0,
-          activeAdmitCardExams: 0,
-          releasedResultExams: 0,
-          ongoingExams: 0,
-        },
-      };
-    }
-
-    // 1. S2 Cache + Single-Flight Stampede Coalescing (t:{schoolId}:v1:dashboard_summary)
-    return await getOrComputeDashboardSummary<AdminDashboardSummary>(schoolId, async () => {
-    const thirtyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
-
-    // 2. Cache Miss: Execute consolidated Promise.all across pool connections
-    const [
-      activeYear,
-      consolidatedCountsRaw,
-      todayAttendance,
-      todayFeePayments,
-      outstandingInvoices,
-      trendRowsRaw,
-    ] = await Promise.all([
-      // Query 1: Active Academic Year
-      db.query.academicYears.findFirst({
-        where: and(
-          eq(academicYears.schoolId, schoolId),
-          eq(academicYears.isActive, true),
-        ),
-      }),
-
-      // Query 2: Consolidated Rollup Counts (students, admissions, leaves, rights, exam lifecycle) in 1 roundtrip
-      db.execute(sql`
-        SELECT 
-          (SELECT count(*) FROM students WHERE school_id = ${schoolId})::int as total_students,
-          (SELECT count(*) FROM admission_applications WHERE school_id = ${schoolId} AND status IN ('APPLIED', 'SCREENING'))::int as pending_admissions,
-          (SELECT count(*) FROM students WHERE school_id = ${schoolId} AND created_at >= ${startOfDay} AND created_at <= ${endOfDay})::int as new_admissions_today,
-          (SELECT count(*) FROM leave_requests WHERE school_id = ${schoolId} AND status = 'PENDING')::int as pending_leaves,
-          (SELECT count(*) FROM rights_requests WHERE school_id = ${schoolId} AND status IN ('SUBMITTED', 'ACKNOWLEDGED', 'IN_PROGRESS'))::int as pending_rights,
-          (SELECT count(*) FROM exam_marks_locks WHERE school_id = ${schoolId} AND status = 'SUBMITTED')::int as pending_marks_locks,
-          (SELECT count(DISTINCT exam_id) FROM exam_admit_card_settings WHERE school_id = ${schoolId} AND is_released = true)::int as active_admit_card_exams,
-          (SELECT count(*) FROM result_settings WHERE school_id = ${schoolId} AND release_at <= NOW())::int as released_result_exams,
-          (SELECT count(*) FROM exams WHERE school_id = ${schoolId} AND deleted_at IS NULL AND start_date <= NOW() AND end_date >= NOW())::int as ongoing_exams
-      `),
-
-      // Query 3: Today's Student Attendance Grouped by Status
-      db
-        .select({
-          status: studentAttendance.status,
-          count: sql<number>`count(*)`,
-        })
-        .from(studentAttendance)
-        .where(
-          and(
-            eq(studentAttendance.schoolId, schoolId),
-            sql`${studentAttendance.attendanceDate} >= ${startOfDay} AND ${studentAttendance.attendanceDate} <= ${endOfDay}`,
-            or(isNull(studentAttendance.source), ne(studentAttendance.source, "EXAM")),
-          ),
-        )
-        .groupBy(studentAttendance.status),
-
-      // Query 4: Today's Fee Collections
-      db
-        .select({
-          totalAmount: sql<string>`COALESCE(SUM(${feePayments.amountPaid}), 0)`,
-          txCount: sql<number>`count(*)`,
-        })
-        .from(feePayments)
-        .where(
-          and(
-            eq(feePayments.schoolId, schoolId),
-            sql`${feePayments.paymentDate} >= ${startOfDay} AND ${feePayments.paymentDate} <= ${endOfDay}`,
-          ),
-        ),
-
-      // Query 5: Outstanding Invoices & Overdue Rollup
-      db
-        .select({
-          totalBalance: sql<string>`COALESCE(SUM(${feeInvoices.balanceAmount}), 0)`,
-          overdueCount: sql<number>`count(CASE WHEN ${feeInvoices.status} = 'OVERDUE' THEN 1 END)`,
-        })
-        .from(feeInvoices)
-        .where(
-          and(
-            eq(feeInvoices.schoolId, schoolId),
-            inArray(feeInvoices.status, ["PENDING", "PARTIAL", "OVERDUE"]),
-          ),
-        ),
-
-      // Query 6: 30-day Attendance Trend
-      db
-        .select({
-          day: sql<string>`TO_CHAR(${studentAttendance.attendanceDate}::date, 'YYYY-MM-DD')`,
-          total: sql<number>`count(*)::int`,
-          present: sql<number>`count(CASE WHEN ${studentAttendance.status} IN ('PRESENT', 'LATE', 'HALF_DAY') THEN 1 END)::int`,
-        })
-        .from(studentAttendance)
-        .where(
-          and(
-            eq(studentAttendance.schoolId, schoolId),
-            gte(studentAttendance.attendanceDate, thirtyDaysAgo),
-            ne(studentAttendance.status, "HOLIDAY"),
-            or(isNull(studentAttendance.source), ne(studentAttendance.source, "EXAM")),
-          ),
-        )
-        .groupBy(sql`${studentAttendance.attendanceDate}::date`)
-        .orderBy(sql`${studentAttendance.attendanceDate}::date`),
-    ]);
-
-    // Parse counts from Query 2
-    const countsRow = ((consolidatedCountsRaw as any)?.rows && (consolidatedCountsRaw as any).rows[0]) || (consolidatedCountsRaw as any)[0] || {};
-    const totalStudents = Number(countsRow.total_students || 0);
-    const pendingAdmissionsCount = Number(countsRow.pending_admissions || 0);
-    const newAdmissionsToday = Number(countsRow.new_admissions_today || 0);
-    const pendingLeavesCount = Number(countsRow.pending_leaves || 0);
-    const pendingRightsCount = Number(countsRow.pending_rights || 0);
-    const pendingMarksLocksCount = Number(countsRow.pending_marks_locks || 0);
-    const activeAdmitCardExamsCount = Number(countsRow.active_admit_card_exams || 0);
-    const releasedResultExamsCount = Number(countsRow.released_result_exams || 0);
-    const ongoingExamsCount = Number(countsRow.ongoing_exams || 0);
-
-    // Compute attendance metrics
-    let totalMarkedToday = 0;
-    let presentToday = 0;
-    for (const row of todayAttendance) {
-      const c = Number(row.count) || 0;
-      totalMarkedToday += c;
-      if (
-        row.status === "PRESENT" ||
-        row.status === "LATE" ||
-        row.status === "HALF_DAY"
-      ) {
-        presentToday += c;
-      }
-    }
-
-    const attendancePercent =
-      totalMarkedToday > 0
-        ? `${Math.round((presentToday / totalMarkedToday) * 100)}%`
-        : "Not Marked";
-    const attendanceSubtext =
-      totalMarkedToday > 0
-        ? `${presentToday} of ${totalMarkedToday} marked present`
-        : "No attendance recorded today";
-
-    // Compute fee metrics
-    const feeCollectedTodayNum = Number(todayFeePayments[0]?.totalAmount || 0);
-    const feeTxCount = Number(todayFeePayments[0]?.txCount || 0);
-    const feeCollectedTodayStr = `₹${feeCollectedTodayNum.toLocaleString("en-IN")}`;
-    const feeCollectedSubtext =
-      feeTxCount > 0
-        ? `${feeTxCount} transaction${feeTxCount === 1 ? "" : "s"} today`
-        : "0 transactions today";
-
-    const outstandingDuesNum = Number(outstandingInvoices[0]?.totalBalance || 0);
-    const overdueCount = Number(outstandingInvoices[0]?.overdueCount || 0);
-    const outstandingDuesStr = `₹${outstandingDuesNum.toLocaleString("en-IN")}`;
-    const outstandingSubtext =
-      overdueCount > 0
-        ? `${overdueCount} overdue invoice${overdueCount === 1 ? "" : "s"}`
-        : outstandingDuesNum > 0
-          ? "Pending balance"
-          : "No outstanding dues";
-
-    // Build pending tasks
-    const pendingTasksList: Array<{
-      label: string;
-      href: string;
-      urgency: "warning" | "danger" | "info";
-    }> = [];
-
-    if (newAdmissionsToday > 0) {
-      pendingTasksList.push({
-        label: `${newAdmissionsToday} new student admission${newAdmissionsToday === 1 ? "" : "s"} enrolled today`,
-        href: "/students",
-        urgency: "info",
-      });
-    }
-
-    if (pendingMarksLocksCount > 0) {
-      pendingTasksList.push({
-        label: `${pendingMarksLocksCount} class-subject marks submission${pendingMarksLocksCount === 1 ? "" : "s"} awaiting final lock`,
-        href: "/exams/marks",
-        urgency: "warning",
-      });
-    }
-
-    if (pendingAdmissionsCount > 0) {
-      pendingTasksList.push({
-        label: `${pendingAdmissionsCount} admission application${pendingAdmissionsCount === 1 ? "" : "s"} pending review`,
-        href: "/admissions",
-        urgency: "warning",
-      });
-    }
-
-    if (pendingLeavesCount > 0) {
-      pendingTasksList.push({
-        label: `${pendingLeavesCount} staff leave request${pendingLeavesCount === 1 ? "" : "s"} awaiting approval`,
-        href: "/hr",
-        urgency: "warning",
-      });
-    }
-
-    if (overdueCount > 0) {
-      pendingTasksList.push({
-        label: `${overdueCount} student fee invoice${overdueCount === 1 ? "" : "s"} overdue`,
-        href: "/fees",
-        urgency: "danger",
-      });
-    }
-
-    if (pendingRightsCount > 0) {
-      pendingTasksList.push({
-        label: `${pendingRightsCount} DPDP rights request${pendingRightsCount === 1 ? "" : "s"} awaiting response`,
-        href: "/dpdp",
-        urgency: "danger",
-      });
-    }
-
-    const attendanceTrend30d = (trendRowsRaw || []).map((row) => {
-      const total = Number(row.total || 0);
-      const present = Number(row.present || 0);
-      return {
-        date: row.day,
-        present,
-        total,
-        rate: total > 0 ? Math.round((present / total) * 100) : 0,
-      };
-    });
-
-    const calculatedSummary: AdminDashboardSummary = {
-      activeYearLabel: activeYear?.label || "2026-27",
-      totalStudents,
-      attendancePercent,
-      attendanceSubtext,
-      feeCollectedTodayStr,
-      feeCollectedSubtext,
-      outstandingDuesStr,
-      outstandingSubtext,
-      newAdmissionsToday,
-      attendanceTrend30d,
-      pendingTasks: pendingTasksList,
-      examLifecycle: {
-        pendingMarksLocks: pendingMarksLocksCount,
-        activeAdmitCardExams: activeAdmitCardExamsCount,
-        releasedResultExams: releasedResultExamsCount,
-        ongoingExams: ongoingExamsCount,
-      },
-    };
-
-    return calculatedSummary;
-    });
-  });
-
+  const { summary, schoolCompleteness, userName, schoolName } = data;
   const metrics = [
     {
       title: "Total Enrolment",
@@ -1054,45 +586,15 @@ export default async function DashboardPage() {
     },
   ];
 
-  const schoolCompleteness = school
-    ? calculateSchoolProfileCompleteness({
-      name: school.name,
-      address: school.address,
-      city: school.city,
-      state: school.state,
-      pincode: school.pincode,
-      phone: school.phone,
-      email: school.email,
-      principalName: school.principalName,
-      establishedYear: school.establishedYear,
-      board: school.board,
-      udiseCode: school.udiseCode,
-      logoS3Key: school.logoS3Key,
-      themeColors: school.themeColors,
-      website: school.website,
-      motto: school.motto,
-      about: school.about,
-      socialHandles: school.socialHandles,
-    })
-    : null;
-
-  // Stream North-Star & Today Operational Pulse in Suspense so TTFB/LCP aren't blocked by live pulse aggregations
-  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-    now.getDate()
-  ).padStart(2, "0")}`;
-  const pulseStartOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const pulseEndOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
   return (
     <div className="space-y-8">
-      {/* Page header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-            Good morning, {session?.user?.name || "Admin"} 👋
+            Good morning, {userName} 👋
           </h1>
           <p className="text-muted-foreground text-xs sm:text-sm mt-1 leading-relaxed">
-            {school?.name || "School ERP"} — Academic Year {summary.activeYearLabel}
+            {schoolName} — Academic Year {summary.activeYearLabel}
           </p>
         </div>
         <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar -mx-3 sm:mx-0 px-3 sm:px-0 py-1">
@@ -1114,22 +616,14 @@ export default async function DashboardPage() {
         </div>
       </div>
 
-      {/* North-Star Onboarding Clock Readout (D1-L1) */}
       <Suspense fallback={null}>
-        <DashboardNorthStarSection schoolId={schoolId} />
+        <DashboardNorthStarSection />
       </Suspense>
 
-      {/* Today's Operational Pulse */}
       <Suspense fallback={<DashboardPulseFallback />}>
-        <DashboardOperationalPulseSection
-          schoolId={schoolId}
-          todayIso={todayIso}
-          pulseStartOfDay={pulseStartOfDay}
-          pulseEndOfDay={pulseEndOfDay}
-        />
+        <DashboardOperationalPulseSection />
       </Suspense>
 
-      {/* New Admissions Enrolled Today Card (S13 Layer 8) */}
       {summary.newAdmissionsToday > 0 && (
         <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/20 p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -1157,7 +651,6 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      {/* School Profile Completeness Alert Card */}
       {schoolCompleteness && schoolCompleteness.percent < 90 && (
         <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/20 p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -1189,7 +682,6 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      {/* Metric Cards */}
       <section aria-labelledby="metrics-heading">
         <h2 id="metrics-heading" className="sr-only">
           Key Metrics
@@ -1203,9 +695,7 @@ export default async function DashboardPage() {
         </div>
       </section>
 
-      {/* Two-column layout */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Attendance Trend Chart */}
         <div className="lg:col-span-2 bg-card rounded-xl border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-semibold text-foreground">
@@ -1257,7 +747,6 @@ export default async function DashboardPage() {
           )}
         </div>
 
-        {/* Pending Tasks */}
         <div className="bg-card rounded-xl border p-6">
           <h2 className="font-semibold text-foreground mb-4">Pending Tasks</h2>
           {summary.pendingTasks.length > 0 ? (
@@ -1266,12 +755,13 @@ export default async function DashboardPage() {
                 <li key={task.label}>
                   <a
                     href={task.href}
-                    className={`flex items-start gap-2 text-sm hover:underline p-2 rounded-lg transition-colors ${task.urgency === "danger"
-                      ? "text-danger hover:bg-danger/10"
-                      : task.urgency === "warning"
-                        ? "text-warning hover:bg-warning/10"
-                        : "text-muted-foreground hover:bg-muted"
-                      }`}
+                    className={`flex items-start gap-2 text-sm hover:underline p-2 rounded-lg transition-colors ${
+                      task.urgency === "danger"
+                        ? "text-danger hover:bg-danger/10"
+                        : task.urgency === "warning"
+                          ? "text-warning hover:bg-warning/10"
+                          : "text-muted-foreground hover:bg-muted"
+                    }`}
                   >
                     <AlertCircle
                       className="w-4 h-4 mt-0.5 flex-shrink-0"
@@ -1296,7 +786,6 @@ export default async function DashboardPage() {
         </div>
       </div>
 
-      {/* Examination Lifecycle Command Card */}
       <div className="bg-card rounded-2xl border border-border p-6 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1351,8 +840,11 @@ export default async function DashboardPage() {
             <span className="text-[11px] text-muted-foreground font-medium block">
               Marks Awaiting Lock
             </span>
-            <strong className={`text-base font-bold mt-0.5 block ${(summary.examLifecycle?.pendingMarksLocks || 0) > 0 ? "text-amber-500" : "text-foreground"
-              }`}>
+            <strong
+              className={`text-base font-bold mt-0.5 block ${
+                (summary.examLifecycle?.pendingMarksLocks || 0) > 0 ? "text-amber-500" : "text-foreground"
+              }`}
+            >
               {summary.examLifecycle?.pendingMarksLocks || 0}
             </strong>
             <span className="text-[10px] text-muted-foreground">Class-subject marksheets</span>
@@ -1380,7 +872,6 @@ export default async function DashboardPage() {
         </div>
       </div>
 
-      {/* DPDP Compliance Banner */}
       <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 flex items-center gap-4">
         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
           <span className="text-primary font-bold text-sm">🔒</span>

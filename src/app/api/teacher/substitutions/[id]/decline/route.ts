@@ -1,25 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
-import { declineSubstitutionAction } from "@/app/(teacher)/teacher/classes/substitutionsActions";
+import { proxyBackendRequest } from "@/lib/serverApiClient";
 
 export async function POST(
-  req: NextRequest,
-  { params }: { params: { id: string } }
+  req: Request,
+  { params }: { params: { id: string } },
 ) {
-  try {
-    let reason: string | undefined;
-    try {
-      const body = await req.json();
-      reason = body.reason;
-    } catch {
-      // Body is optional
-    }
-    const result = await declineSubstitutionAction(params.id, reason);
-    return NextResponse.json(result);
-  } catch (error: any) {
-    const status = error.message?.includes("Unauthorized") ? 403 : 500;
-    return NextResponse.json(
-      { error: error.message || "Failed to decline substitution" },
-      { status }
-    );
-  }
+  return await proxyBackendRequest(
+    req,
+    `/api/teacher/substitutions/${encodeURIComponent(params.id)}/decline`,
+  );
 }

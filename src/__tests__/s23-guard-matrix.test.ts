@@ -189,6 +189,16 @@ vi.mock("@/lib/serverApiClient", () => ({
       }
       return { schoolName: "School A", metrics: {} };
     }
+    if (procedure === "principal.getDashboardMetrics") {
+      if (!["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(user.role)) {
+        throw new Error(`FORBIDDEN: Role ${user.role} is not permitted`);
+      }
+      return {
+        success: true,
+        schoolName: "School A",
+        metrics: { activeSectionsCount: 2 },
+      };
+    }
     return {};
   }),
 }));
