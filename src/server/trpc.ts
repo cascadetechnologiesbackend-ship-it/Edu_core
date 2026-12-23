@@ -12,6 +12,7 @@ import {
   runWithRequestAuthContext,
   validateImpersonationTokenForUser,
 } from "../lib/serverAuth";
+import { runWithClientRequestContext } from "../lib/requestContext";
 
 // ─── Request & Context Helpers (Framework-Agnostic) ──────────────────────────
 
@@ -220,61 +221,77 @@ const isAuthed = t.middleware(async ({ ctx, next }) => {
           impersonatedBySuperAdminId: session.user.id,
         },
       };
-      return await runWithRequestAuthContext(
-        { session, rawImpersonationToken: rawImpCookie },
+      return await runWithClientRequestContext(
+        { ipAddress: ctx.ip, userAgent: ctx.userAgent },
         () =>
-          withTenant(impCheck.state.schoolId, async (tx) => {
-            return next({
-              ctx: {
-                ...ctx,
-                session: impersonatedSession,
-                db: tx as any,
-              },
-            });
-          }),
+          runWithRequestAuthContext(
+            { session, rawImpersonationToken: rawImpCookie },
+            () =>
+              withTenant(impCheck.state.schoolId, async (tx) => {
+                return next({
+                  ctx: {
+                    ...ctx,
+                    session: impersonatedSession,
+                    db: tx as any,
+                  },
+                });
+              }),
+          ),
       );
     }
   }
 
   if (schoolId) {
-    return await runWithRequestAuthContext(
-      { session, rawImpersonationToken: rawImpCookie ?? null },
+    return await runWithClientRequestContext(
+      { ipAddress: ctx.ip, userAgent: ctx.userAgent },
       () =>
-        withTenant(schoolId, async (tx) => {
-          return next({
-            ctx: {
-              ...ctx,
-              session,
-              db: tx as any,
-            },
-          });
-        }),
+        runWithRequestAuthContext(
+          { session, rawImpersonationToken: rawImpCookie ?? null },
+          () =>
+            withTenant(schoolId, async (tx) => {
+              return next({
+                ctx: {
+                  ...ctx,
+                  session,
+                  db: tx as any,
+                },
+              });
+            }),
+        ),
     );
   }
 
   if (role === "SUPER_ADMIN") {
-    return await runWithRequestAuthContext(
-      { session, rawImpersonationToken: null },
+    return await runWithClientRequestContext(
+      { ipAddress: ctx.ip, userAgent: ctx.userAgent },
       () =>
-        withPlatformContext(async (tx) => {
-          return next({
-            ctx: {
-              ...ctx,
-              session,
-              db: tx as any,
-            },
-          });
-        }),
+        runWithRequestAuthContext(
+          { session, rawImpersonationToken: null },
+          () =>
+            withPlatformContext(async (tx) => {
+              return next({
+                ctx: {
+                  ...ctx,
+                  session,
+                  db: tx as any,
+                },
+              });
+            }),
+        ),
     );
   }
 
-  return await runWithRequestAuthContext({ session, rawImpersonationToken: null }, () =>
-    next({
-      ctx: {
-        ...ctx,
-        session,
-      },
-    }),
+  return await runWithClientRequestContext(
+    { ipAddress: ctx.ip, userAgent: ctx.userAgent },
+    () =>
+      runWithRequestAuthContext({ session, rawImpersonationToken: null }, () =>
+        next({
+          ctx: {
+            ...ctx,
+            session,
+          },
+        }),
+      ),
   );
 });
 

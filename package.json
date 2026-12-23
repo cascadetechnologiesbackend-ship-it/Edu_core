@@ -15,6 +15,7 @@
     "./workers/*": "./src/workers/*.ts"
   },
   "scripts": {
+    "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",

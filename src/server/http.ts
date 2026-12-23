@@ -28,13 +28,24 @@ import {
   initiateTenantTotpSetup,
   initiateTotpSetup,
 } from "@/lib/auth/totp";
+import { Readable } from "node:stream";
 import { signImpersonationToken } from "@/lib/impersonation";
 import {
   getCachedSession,
   requireAuth,
+  requireSchool,
   runWithRequestAuthContext,
   validateImpersonationTokenForUser,
 } from "../lib/serverAuth";
+import { runWithClientRequestContext } from "../lib/requestContext";
+import { assertRouteAccess } from "../lib/routeGuards";
+import {
+  listDataExportJobsWithProgress,
+  getExportDownloadUrl,
+  prepareExportDownloadStream,
+  verifyExportReadyForDownload,
+} from "../lib/dataExportService";
+import { exportPfEcrText } from "../lib/hr/hrService";
 import { getCachedSchool } from "../lib/schoolCache";
 import { isAccountLocked } from "../lib/accountLockout";
 import { withAuthContext, withPlatformContext, withTenant } from "@schoolmitra/database/tenant";
@@ -622,6 +633,206 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
   app.delete("/api/auth/impersonate", async (_req, reply) => {
     reply.clearCookie("sm_impersonation", { path: "/" });
     return reply.code(200).send({ success: true });
+  });
+
+  // ─── Settings Data Export Archive REST Endpoints ────────────────────────────
+  const EXPORT_UUID_RE =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const mapExportErrStatus = (msg: string) => {
+    if (msg.includes("UNAUTHORIZED") || msg.includes("Unauthorized")) return 401;
+    if (msg.includes("FORBIDDEN") || msg.includes("Forbidden") || msg.includes("Access Denied")) return 403;
+    if (msg.includes("expired")) return 410;
+    if (msg.includes("not found")) return 404;
+    return 400;
+  };
+
+  app.get("/api/settings/export-archive", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+            const access = assertRouteAccess(ctx.role, "/settings/data-export", {
+              id: ctx.userId,
+              email: ctx.email,
+              schoolId: ctx.schoolId ?? undefined,
+            });
+            if (!access.allowed) {
+              return reply.code(403).send({ error: "Forbidden" });
+            }
+            const school = await requireSchool(ctx);
+            const jobs = await listDataExportJobsWithProgress(school.id, {
+              userId: ctx.userId,
+              role: ctx.role,
+              email: ctx.email,
+            });
+            reply.header("Cache-Control", "no-store");
+            return reply.code(200).send({ jobs });
+          } catch (err: any) {
+            const msg = err?.message || "Failed to fetch export jobs";
+            const status = msg.includes("UNAUTHORIZED") || msg.includes("Unauthorized")
+              ? 401
+              : msg.includes("FORBIDDEN") || msg.includes("Forbidden")
+                ? 403
+                : 500;
+            return reply.code(status).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  app.head("/api/settings/export-archive/:jobId/download", async (req, reply) => {
+    const { jobId } = req.params as { jobId: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            if (!jobId || !EXPORT_UUID_RE.test(jobId)) {
+              throw new Error("Export job not found.");
+            }
+            const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+            const access = assertRouteAccess(ctx.role, "/settings/data-export", {
+              id: ctx.userId,
+              email: ctx.email,
+              schoolId: ctx.schoolId ?? undefined,
+            });
+            if (!access.allowed) {
+              throw new Error("Forbidden: Access denied to archive download.");
+            }
+            const school = await requireSchool(ctx);
+            const meta = await verifyExportReadyForDownload(school.id, jobId, {
+              userId: ctx.userId,
+              role: ctx.role,
+              email: ctx.email,
+            });
+            reply.header("Content-Type", "application/zip");
+            reply.header("Content-Disposition", `attachment; filename="${meta.fileName}"`);
+            reply.header("Cache-Control", "no-store");
+            reply.header("X-Content-Type-Options", "nosniff");
+            if (typeof meta.fileSizeBytes === "number" && meta.fileSizeBytes >= 0) {
+              reply.header("Content-Length", String(meta.fileSizeBytes));
+            }
+            return reply.code(200).send();
+          } catch (err: any) {
+            const msg = err?.message || "Export download preflight failed";
+            return reply.code(mapExportErrStatus(msg)).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  app.get("/api/settings/export-archive/:jobId/download", async (req, reply) => {
+    const { jobId } = req.params as { jobId: string };
+    const { format } = (req.query || {}) as { format?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            if (!jobId || !EXPORT_UUID_RE.test(jobId)) {
+              throw new Error("Export job not found.");
+            }
+            const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+            const access = assertRouteAccess(ctx.role, "/settings/data-export", {
+              id: ctx.userId,
+              email: ctx.email,
+              schoolId: ctx.schoolId ?? undefined,
+            });
+            if (!access.allowed) {
+              throw new Error("Forbidden: Access denied to archive download.");
+            }
+            const school = await requireSchool(ctx);
+            const actor = {
+              userId: ctx.userId,
+              role: ctx.role,
+              email: ctx.email,
+            };
+
+            if (format === "json") {
+              const meta = await getExportDownloadUrl(school.id, jobId, actor);
+              reply.header("Cache-Control", "no-store");
+              return reply.code(200).send(meta);
+            }
+
+            const { stream, contentLength, fileName } = await prepareExportDownloadStream(
+              school.id,
+              jobId,
+              actor,
+              { auditDownload: true },
+            );
+
+            reply.header("Content-Type", "application/zip");
+            reply.header("Content-Disposition", `attachment; filename="${fileName}"`);
+            reply.header("Cache-Control", "no-store");
+            reply.header("X-Content-Type-Options", "nosniff");
+            if (typeof contentLength === "number" && contentLength >= 0) {
+              reply.header("Content-Length", String(contentLength));
+            }
+            const nodeStream =
+              typeof (stream as any)?.getReader === "function"
+                ? Readable.fromWeb(stream as any)
+                : stream;
+            return reply.code(200).send(nodeStream);
+          } catch (err: any) {
+            const msg = err?.message || "Failed to download export archive";
+            return reply.code(mapExportErrStatus(msg)).send({ error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  // ─── HR Payroll EPFO ECR Export REST Endpoint ───────────────────────────────
+  app.get("/api/payroll/ecr", async (req, reply) => {
+    const { runId } = (req.query || {}) as { runId?: string };
+    if (!runId) {
+      return reply.code(400).send("Missing runId parameter");
+    }
+
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const result = await exportPfEcrText(runId);
+            if (!result.success) {
+              return reply.code(result.status).send(result.message);
+            }
+            reply.header("Content-Type", "text/plain; charset=utf-8");
+            reply.header(
+              "Content-Disposition",
+              `attachment; filename="ECR_EPFO_${result.month}.txt"`,
+            );
+            return reply.code(200).send(result.content);
+          } catch (err: any) {
+            const msg = err?.message || "Internal Server Error";
+            const status = msg.startsWith("UNAUTHORIZED")
+              ? 401
+              : msg.startsWith("FORBIDDEN")
+                ? 403
+                : 500;
+            return reply.code(status).send(msg);
+          }
+        },
+      ),
+    );
   });
 
   // ─── tRPC Adapter (/trpc/*) ─────────────────────────────────────────────────
