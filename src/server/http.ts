@@ -47,6 +47,14 @@ import {
 } from "../lib/dataExportService";
 import { exportPfEcrText } from "../lib/hr/hrService";
 import { getEligibleTeachers } from "../lib/academics/academicsCoreService";
+import { generateAccountingExportForActor } from "../lib/accounting/accountingExportService";
+import {
+  createRazorpayOrderForActor,
+  generateReceiptPdfForActor,
+  handleRazorpayWebhookRaw,
+  verifyRazorpayPaymentForActor,
+  type HttpActor,
+} from "../lib/fees/razorpayHttpService";
 import { getCachedSchool } from "../lib/schoolCache";
 import { isAccountLocked } from "../lib/accountLockout";
 import { withAuthContext, withPlatformContext, withTenant } from "@schoolmitra/database/tenant";
@@ -875,6 +883,205 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
                   ? 403
                   : 500;
             return reply.code(status).send({ success: false, error: msg });
+          }
+        },
+      ),
+    );
+  });
+
+  // ─── Finance & Accounting REST Endpoints ────────────────────────────────────
+  const toHttpActor = async (): Promise<HttpActor | null> => {
+    const live = await getCachedSession();
+    if (!live?.user?.id) return null;
+    return {
+      id: live.user.id,
+      role: live.user.role,
+      schoolId: live.user.schoolId ?? null,
+      email: live.user.email,
+    };
+  };
+
+  app.post("/api/razorpay/order", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const actor = await toHttpActor();
+            const res = await createRazorpayOrderForActor(actor, req.body);
+            if (res.headers) {
+              for (const [k, v] of Object.entries(res.headers)) {
+                reply.header(k, v);
+              }
+            }
+            return reply.code(res.status).send(res.body);
+          } catch (err: any) {
+            return reply
+              .code(500)
+              .send({ error: err?.message || "Order creation failed" });
+          }
+        },
+      ),
+    );
+  });
+
+  app.post("/api/razorpay/verify", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const actor = await toHttpActor();
+            const res = await verifyRazorpayPaymentForActor(actor, req.body);
+            if (res.headers) {
+              for (const [k, v] of Object.entries(res.headers)) {
+                reply.header(k, v);
+              }
+            }
+            return reply.code(res.status).send(res.body);
+          } catch (err: any) {
+            return reply
+              .code(500)
+              .send({ error: err?.message || "Payment verification failed" });
+          }
+        },
+      ),
+    );
+  });
+
+  // Scoped raw-body Razorpay webhook (preserves exact wire bytes before JSON.parse for HMAC-SHA256)
+  await app.register(async (webhookScope) => {
+    webhookScope.addContentTypeParser(
+      "application/json",
+      { parseAs: "buffer" },
+      (_req, body, done) => {
+        done(null, body);
+      },
+    );
+    webhookScope.addContentTypeParser(
+      "text/plain",
+      { parseAs: "buffer" },
+      (_req, body, done) => {
+        done(null, body);
+      },
+    );
+
+    webhookScope.post("/api/webhooks/razorpay", async (req, reply) => {
+      const ip = getClientIp(req);
+      const ua =
+        typeof req.headers["user-agent"] === "string"
+          ? req.headers["user-agent"]
+          : "Razorpay-Webhook";
+      return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, async () => {
+        try {
+          const sigHeader = req.headers["x-razorpay-signature"];
+          const eventHeader = req.headers["x-razorpay-event-id"];
+          const signature = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
+          const eventId = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
+          const rawBody = Buffer.isBuffer(req.body)
+            ? req.body
+            : typeof req.body === "string"
+              ? req.body
+              : JSON.stringify(req.body ?? {});
+          const res = await handleRazorpayWebhookRaw(rawBody, signature, eventId);
+          return reply.code(res.status).send(res.body);
+        } catch (err: any) {
+          return reply
+            .code(500)
+            .send({ error: err?.message || "Webhook processing failed" });
+        }
+      });
+    });
+  });
+
+  app.get("/api/receipt/:id", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { inline } = (req.query || {}) as { inline?: string };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const actor = await toHttpActor();
+            const result = await generateReceiptPdfForActor(
+              actor,
+              id,
+              inline === "1",
+            );
+            if (!result.ok) {
+              return reply.code(result.status).send({ error: result.error });
+            }
+            reply.header("Content-Type", "application/pdf");
+            reply.header("Content-Disposition", result.contentDisposition);
+            reply.header("Cache-Control", "no-store");
+            reply.header("X-Content-Type-Options", "nosniff");
+            return reply.code(200).send(result.stream);
+          } catch (err: any) {
+            return reply
+              .code(500)
+              .send({ error: err?.message || "Failed to generate receipt PDF" });
+          }
+        },
+      ),
+    );
+  });
+
+  app.get("/api/accounting/export", async (req, reply) => {
+    const query = (req.query || {}) as {
+      report?: string;
+      format?: string;
+      startDate?: string;
+      endDate?: string;
+      accountId?: string;
+      bankAccountId?: string;
+    };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const exported = await generateAccountingExportForActor(query);
+            reply.header("Content-Type", exported.contentType);
+            reply.header(
+              "Content-Disposition",
+              `attachment; filename="${exported.filename}"`,
+            );
+            reply.header("Cache-Control", "no-store");
+            reply.header("X-Content-Type-Options", "nosniff");
+            return reply.code(200).send(exported.body);
+          } catch (err: any) {
+            const msg = err?.message || "Export failed";
+            const status =
+              msg.includes("UNAUTHORIZED") || msg.includes("Unauthorized")
+                ? 401
+                : msg.includes("FORBIDDEN") || msg.includes("Forbidden")
+                  ? 403
+                  : 400;
+            return reply.code(status).send({ error: msg });
           }
         },
       ),
