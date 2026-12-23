@@ -1,9 +1,5 @@
 export const dynamic = "force-dynamic";
 
-import { withTenant } from "@/db";
-import { expenseVouchers, expenseHeads, bankAccounts } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
@@ -19,47 +15,29 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { createExpenseVoucher, approveExpenseVoucher } from "./actions";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 
 export default async function ExpensesPage() {
-  const session = await auth();
-  if (!session?.user?.schoolId) redirect("/login");
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
 
-  const access = assertRouteAccess(session.user.role, "/school/accounts/expenses", {
-    id: session.user.id,
-    email: session.user.email ?? undefined,
-    schoolId: session.user.schoolId,
+  const access = assertRouteAccess(authRes.user.role, "/school/accounts/expenses", {
+    id: authRes.user.id,
+    email: authRes.user.email ?? undefined,
+    schoolId: authRes.school.id,
   });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  const schoolId = session.user.schoolId;
-  const canApprove =
-    session.user.role === "SUPER_ADMIN" || session.user.role === "SCHOOL_ADMIN";
-
-  const [vouchers, activeHeads, activeBanks] = await withTenant(schoolId, (tx) =>
-    Promise.all([
-      tx.query.expenseVouchers.findMany({
-        where: eq(expenseVouchers.schoolId, schoolId),
-        with: {
-          expenseHead: true,
-          bankAccount: true,
-          createdBy: true,
-          approvedBy: true,
-        },
-        orderBy: [desc(expenseVouchers.entryDate)],
-        limit: 100,
-      }),
-      tx.query.expenseHeads.findMany({
-        where: eq(expenseHeads.schoolId, schoolId),
-        orderBy: [desc(expenseHeads.name)],
-      }),
-      tx.query.bankAccounts.findMany({
-        where: eq(bankAccounts.schoolId, schoolId),
-        orderBy: [desc(bankAccounts.bankName)],
-      }),
-    ]),
-  );
+  const { userRole, canApprove, vouchers, activeHeads, activeBanks } =
+    await serverTrpcQuery<{
+      userRole: string;
+      canApprove: boolean;
+      vouchers: any[];
+      activeHeads: any[];
+      activeBanks: any[];
+    }>("accounting.getExpensesPage");
 
   const totalExpense = vouchers
     .filter((v) => v.status === "APPROVED" || v.status === "PAID")
@@ -69,7 +47,7 @@ export default async function ExpensesPage() {
 
   return (
     <div className="space-y-6">
-      <FinanceTabs activeSection="accounts" userRole={session.user.role} />
+      <FinanceTabs activeSection="accounts" userRole={userRole} />
 
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-card p-6 rounded-2xl border border-border/40 shadow-sm">
@@ -342,7 +320,7 @@ export default async function ExpensesPage() {
                       </td>
                       <td className="py-3 px-4 text-center">
                         {v.status === "PENDING" ? (
-                          canApprove && v.createdById !== session.user.id ? (
+                          canApprove && v.createdById !== authRes.user.id ? (
                             <form
                               action={async () => {
                                 "use server";
@@ -358,7 +336,7 @@ export default async function ExpensesPage() {
                             </form>
                           ) : (
                             <span className="text-[11px] text-amber-600 dark:text-amber-400 font-mono">
-                              {v.createdById === session.user.id ? "Checker Required" : "Admin Approval"}
+                              {v.createdById === authRes.user.id ? "Checker Required" : "Admin Approval"}
                             </span>
                           )
                         ) : (

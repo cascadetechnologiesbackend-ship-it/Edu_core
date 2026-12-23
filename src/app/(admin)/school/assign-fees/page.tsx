@@ -1,9 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { db, withTenant } from "@/db";
-import { feeStructures, feeHeads, classes, academicYears } from "@/db/schema";
-import { eq, and, desc, asc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
@@ -11,7 +8,7 @@ import { UserCheck, Plus, Calendar, IndianRupee, Layers } from "lucide-react";
 import { assignFeeStructure } from "./actions";
 
 export default async function AssignFeesPage() {
-  const session = await auth();
+  const session = await getBackendServerAuth();
   if (!session?.user?.schoolId) redirect("/login");
 
   const access = assertRouteAccess(session.user.role, "/school/assign-fees", {
@@ -23,34 +20,21 @@ export default async function AssignFeesPage() {
     redirect(access.redirectUrl || "/login");
   }
 
-  const schoolId = session.user.schoolId;
-
-  const [activeYear, allClasses, allHeads, structures] = await withTenant(
-    schoolId,
-    async (tx) => {
-      return await Promise.all([
-        tx.query.academicYears.findFirst({
-          where: and(eq(academicYears.schoolId, schoolId), eq(academicYears.isActive, true)),
-        }),
-        tx.query.classes.findMany({
-          where: eq(classes.schoolId, schoolId),
-          orderBy: [asc(classes.sortOrder)],
-        }),
-        tx.query.feeHeads.findMany({
-          where: eq(feeHeads.schoolId, schoolId),
-          orderBy: [desc(feeHeads.priority)],
-        }),
-        tx.query.feeStructures.findMany({
-          where: eq(feeStructures.schoolId, schoolId),
-          with: {
-            class: true,
-            feeHead: true,
-          },
-          orderBy: [desc(feeStructures.createdAt)],
-        }),
-      ]);
-    }
-  );
+  const { activeYear, allClasses, allHeads, structures } = await serverTrpcQuery<{
+    userRole: string;
+    activeYear: { id: string; label: string } | null;
+    allClasses: Array<{ id: string; displayName: string }>;
+    allHeads: Array<{ id: string; name: string; headType: string }>;
+    structures: Array<{
+      id: string;
+      term: string;
+      amount: string;
+      dueDate: string;
+      lateFeeAmount?: string | null;
+      class: { displayName: string };
+      feeHead: { name: string };
+    }>;
+  }>("fees.getAssignFeesPage");
 
   if (!activeYear) {
     return (

@@ -1,33 +1,22 @@
 export const dynamic = "force-dynamic";
 
-import { db, withTenant } from "@/db";
-import { classes, academicYears } from "@/db/schema";
-import { eq, and, asc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
-import { FileText, Printer, CheckCircle2, History } from "lucide-react";
+import { FileText, Printer, History } from "lucide-react";
 import Link from "next/link";
 import { createDueSlipBatch } from "./actions";
 
 export default async function GenerateDueSlipPage() {
-  const session = await auth();
+  const session = await getBackendServerAuth();
   if (!session?.user?.schoolId) redirect("/login");
 
-  const schoolId = session.user.schoolId;
-
-  const [activeYear, allClasses] = await withTenant(schoolId, async (tx) => {
-    return await Promise.all([
-      tx.query.academicYears.findFirst({
-        where: and(eq(academicYears.schoolId, schoolId), eq(academicYears.isActive, true)),
-      }),
-      tx.query.classes.findMany({
-        where: eq(classes.schoolId, schoolId),
-        orderBy: [asc(classes.sortOrder)],
-      }),
-    ]);
-  });
+  const { activeYear, allClasses } = await serverTrpcQuery<{
+    userRole: string;
+    activeYear: { id: string } | null;
+    allClasses: Array<{ id: string; displayName: string }>;
+  }>("fees.getGenerateDueSlipPage");
 
   if (!activeYear) return <div>No active academic session found.</div>;
 

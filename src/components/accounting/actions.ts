@@ -1,143 +1,61 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, asc, eq } from "drizzle-orm";
-import { withTenant } from "@/db";
-import { bankAccounts, expenseHeads, incomeHeads } from "@/db/schema";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import {
-  createManualVoucher,
-  editDraftVoucher,
-  approveManualVoucher,
-  clearPostDatedVoucher,
-  rejectManualVoucher,
-  cancelPostedVoucher,
-} from "@schoolmitra/backend/lib/voucherPostingService";
-import {
-  autoMatchBankStatementItems,
-  importBankStatementLines,
-  manualMatchBankStatementItem,
-  parseBankStatementBuffer,
-  postBrsAdjustmentVoucher,
-} from "@schoolmitra/backend/lib/bankReconciliationService";
-import { executeYearEndClosing } from "@schoolmitra/backend/lib/yearEndClosingService";
-import {
-  createCustomLedgerAccount,
-  updateLedgerAccount,
-  getOpeningBalanceEquityChartAccountId,
-} from "@schoolmitra/backend/lib/chartOfAccountsEngine";
-import { postManualOpeningBalance } from "@schoolmitra/backend/lib/openingBalanceService";
-import {
-  createAccountingVendor,
-  updateAccountingVendor,
-  createCostCentre,
-  toggleCostCentreStatus,
-  upsertBudgetAllocation,
-  deleteBudgetAllocation,
-} from "@schoolmitra/backend/lib/tallyMastersService";
-import {
-  recordChequeInstrument,
-  depositChequeInstrument,
-  clearChequeInstrument,
-  bounceChequeInstrument,
-  replenishPettyCashFromBank,
-  recordPettyCashVoucher,
-  updatePettyCashSettings,
-} from "@schoolmitra/backend/lib/chequeAndPettyCashService";
-import {
-  updateSchoolAccountingSettings,
-  postFixedAssetDepreciationVoucher,
-  postPurchaseOrderOrAssetVoucher,
-  postRteClaimSettlementVoucher,
-  type FeeAccountingMode,
-} from "@schoolmitra/backend/lib/erpAccountingPostingService";
-import {
-  createManualVoucherSchema,
-  updateDraftVoucherSchema,
   type CreateManualVoucherInput,
   type UpdateDraftVoucherInput,
 } from "@schoolmitra/validators";
-import { safeRevalidateFinancePaths } from "@/lib/onlinePaymentSettlementService";
+import type { FeeAccountingMode } from "@/types/accounting";
+import {
+  serverTrpcMutation,
+  serverTrpcQuery,
+} from "@/lib/serverApiClient";
+
+function revalidateAccountingPaths() {
+  const paths = [
+    "/accountant/vouchers",
+    "/school/accounting/vouchers",
+    "/school/accounting/cheques",
+    "/accountant/cheques",
+    "/school/accounting/vouchers/approvals",
+    "/accountant/vouchers/approvals",
+    "/school/accounting/ledgers",
+    "/accountant/ledgers",
+    "/school/accounting/vendors",
+    "/accountant/vendors",
+    "/school/accounting/cost-centres",
+    "/accountant/cost-centres",
+    "/school/accounting/budgets",
+    "/accountant/budgets",
+    "/school/accounting/petty-cash",
+    "/accountant/petty-cash",
+    "/school/accounting/bank-reconciliation",
+    "/school/accounts/bank-reconciliation",
+    "/accountant/bank-reconciliation",
+    "/school/accounting/day-book",
+    "/accountant/day-book",
+    "/school/accounting",
+    "/accountant/dashboard",
+    "/school/fees-dashboard",
+    "/school/transactions",
+    "/school/due-fees",
+  ];
+  for (const p of paths) {
+    try {
+      revalidatePath(p);
+    } catch {}
+  }
+}
 
 export async function createManualVoucherAction(input: CreateManualVoucherInput) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const parsed = createManualVoucherSchema.parse(input);
-    const res = await createManualVoucher(
-      school.id,
-      {
-        academicYearId: parsed.academicYearId ?? null,
-        voucherType: parsed.voucherType,
-        voucherDate: parsed.voucherDate,
-        narration: parsed.narration,
-        partyType: parsed.partyType ?? null,
-        partyId: parsed.partyId ?? null,
-        amount: parsed.amount,
-        tdsRate: parsed.tdsRate,
-        bankAccountId: parsed.bankAccountId ?? null,
-        costCentreId: parsed.costCentreId ?? null,
-        billReference: parsed.billReference ?? null,
-        isPostDated: parsed.isPostDated,
-        pdcDate: parsed.pdcDate ?? null,
-        instrumentNumber: parsed.instrumentNumber ?? null,
-        instrumentDate: parsed.instrumentDate ?? null,
-        submitForApproval: parsed.submitForApproval,
-        attachments: parsed.attachments,
-        lines: parsed.lines.map((l) => ({
-          accountId: l.accountId,
-          costCentreId: l.costCentreId ?? parsed.costCentreId ?? null,
-          debitAmount: l.debitAmount,
-          creditAmount: l.creditAmount,
-          taxRate: l.taxRate,
-          taxAmount: l.taxAmount,
-          particulars: l.particulars ?? null,
-        })),
-      },
-      {
-        userId: ctx.userId,
-        email: ctx.email || "accountant@schoolmitra.internal",
-        role: ctx.role,
-      },
-    );
-    if (
-      res.voucher.status !== "DRAFT" &&
-      (parsed.instrumentNumber || parsed.isPostDated)
-    ) {
-      await recordChequeInstrument(school.id, {
-        direction: parsed.voucherType === "RECEIPT" ? "INWARD_FEE" : "OUTWARD_EXPENSE",
-        chequeNumber: parsed.instrumentNumber || res.voucher.voucherNumber,
-        chequeDate:
-          parsed.isPostDated && parsed.pdcDate
-            ? parsed.pdcDate
-            : parsed.instrumentDate || parsed.voucherDate,
-        isPostDated: parsed.isPostDated,
-        amount: parsed.amount,
-        partyType: parsed.partyType ?? null,
-        partyId: parsed.partyId ?? null,
-        partyName: parsed.narration.slice(0, 80),
-        bankAccountId: parsed.bankAccountId ?? null,
-        voucherId: res.voucher.id,
-        createdById: ctx.userId,
-      });
-    }
-    revalidatePath("/accountant/vouchers");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/school/accounting/cheques");
-    revalidatePath("/accountant/cheques");
-    revalidatePath("/school/accounting/vouchers/approvals");
-    revalidatePath("/accountant/vouchers/approvals");
-    safeRevalidateFinancePaths();
-    return {
-      success: true as const,
-      voucherNumber: res.voucher.voucherNumber,
-      status: res.voucher.status,
-    };
+    const res = await serverTrpcMutation<{
+      success: true;
+      voucherNumber: string;
+      status: string;
+    }>("accounting.createManualVoucher", input);
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -148,83 +66,13 @@ export async function createManualVoucherAction(input: CreateManualVoucherInput)
 
 export async function editDraftVoucherAction(input: UpdateDraftVoucherInput) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const parsed = updateDraftVoucherSchema.parse(input);
-    const res = await editDraftVoucher(
-      school.id,
-      parsed.voucherId,
-      {
-        academicYearId: parsed.academicYearId ?? null,
-        voucherType: parsed.voucherType,
-        voucherDate: parsed.voucherDate,
-        narration: parsed.narration,
-        partyType: parsed.partyType ?? null,
-        partyId: parsed.partyId ?? null,
-        amount: parsed.amount,
-        tdsRate: parsed.tdsRate,
-        bankAccountId: parsed.bankAccountId ?? null,
-        costCentreId: parsed.costCentreId ?? null,
-        billReference: parsed.billReference ?? null,
-        isPostDated: parsed.isPostDated,
-        pdcDate: parsed.pdcDate ?? null,
-        instrumentNumber: parsed.instrumentNumber ?? null,
-        instrumentDate: parsed.instrumentDate ?? null,
-        submitForApproval: ctx.role === "ACCOUNTANT" ? true : parsed.submitForApproval,
-        attachments: parsed.attachments,
-        lines: parsed.lines.map((l) => ({
-          accountId: l.accountId,
-          costCentreId: l.costCentreId ?? parsed.costCentreId ?? null,
-          debitAmount: l.debitAmount,
-          creditAmount: l.creditAmount,
-          taxRate: l.taxRate,
-          taxAmount: l.taxAmount,
-          particulars: l.particulars ?? null,
-        })),
-      },
-      {
-        userId: ctx.userId,
-        email: ctx.email || "accountant@schoolmitra.internal",
-        role: ctx.role,
-      },
-    );
-    if (
-      res.voucher.status !== "DRAFT" &&
-      (parsed.instrumentNumber || parsed.isPostDated)
-    ) {
-      await recordChequeInstrument(school.id, {
-        direction: parsed.voucherType === "RECEIPT" ? "INWARD_FEE" : "OUTWARD_EXPENSE",
-        chequeNumber: parsed.instrumentNumber || res.voucher.voucherNumber,
-        chequeDate:
-          parsed.isPostDated && parsed.pdcDate
-            ? parsed.pdcDate
-            : parsed.instrumentDate || parsed.voucherDate,
-        isPostDated: parsed.isPostDated,
-        amount: parsed.amount,
-        partyType: parsed.partyType ?? null,
-        partyId: parsed.partyId ?? null,
-        partyName: parsed.narration.slice(0, 80),
-        bankAccountId: parsed.bankAccountId ?? null,
-        voucherId: res.voucher.id,
-        createdById: ctx.userId,
-      });
-    }
-    revalidatePath("/accountant/vouchers");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/school/accounting/cheques");
-    revalidatePath("/accountant/cheques");
-    revalidatePath("/accountant/vouchers/approvals");
-    revalidatePath("/school/accounting/vouchers/approvals");
-    safeRevalidateFinancePaths();
-    return {
-      success: true as const,
-      voucherNumber: res.voucher.voucherNumber,
-      status: res.voucher.status,
-    };
+    const res = await serverTrpcMutation<{
+      success: true;
+      voucherNumber: string;
+      status: string;
+    }>("accounting.editDraftVoucher", input);
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -233,30 +81,20 @@ export async function editDraftVoucherAction(input: UpdateDraftVoucherInput) {
   }
 }
 
-export async function approveVoucherAction(voucherId: string, bankAccountId?: string | null) {
+export async function approveVoucherAction(
+  voucherId: string,
+  bankAccountId?: string | null,
+) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const posted = await approveManualVoucher(
-      school.id,
+    const res = await serverTrpcMutation<{
+      success: true;
+      voucherNumber?: string;
+    }>("accounting.approveVoucher", {
       voucherId,
-      {
-        userId: ctx.userId,
-        email: ctx.email || "admin@schoolmitra.internal",
-        role: ctx.role,
-      },
-      bankAccountId,
-    );
-    revalidatePath("/accountant/vouchers");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers/approvals");
-    revalidatePath("/school/accounting/vouchers/approvals");
-    safeRevalidateFinancePaths();
-    return { success: true as const, voucherNumber: posted?.voucherNumber };
+      ...(bankAccountId !== undefined ? { bankAccountId } : {}),
+    });
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -265,28 +103,20 @@ export async function approveVoucherAction(voucherId: string, bankAccountId?: st
   }
 }
 
-export async function clearPostDatedVoucherAction(voucherId: string, clearingDate?: string) {
+export async function clearPostDatedVoucherAction(
+  voucherId: string,
+  clearingDate?: string,
+) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const posted = await clearPostDatedVoucher(
-      school.id,
+    const res = await serverTrpcMutation<{
+      success: true;
+      voucherNumber?: string;
+    }>("accounting.clearPostDatedVoucher", {
       voucherId,
-      {
-        userId: ctx.userId,
-        email: ctx.email || "admin@schoolmitra.internal",
-        role: ctx.role,
-      },
-      clearingDate,
-    );
-    revalidatePath("/accountant/vouchers");
-    revalidatePath("/school/accounting/vouchers");
-    safeRevalidateFinancePaths();
-    return { success: true as const, voucherNumber: posted?.voucherNumber };
+      ...(clearingDate !== undefined ? { clearingDate } : {}),
+    });
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -297,20 +127,12 @@ export async function clearPostDatedVoucherAction(voucherId: string, clearingDat
 
 export async function rejectVoucherAction(voucherId: string, reason: string) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-    ] as const);
-    const school = await requireSchool(ctx);
-    await rejectManualVoucher(school.id, voucherId, reason, {
-      userId: ctx.userId,
-      email: ctx.email || "admin@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/accountant/vouchers/approvals");
-    revalidatePath("/school/accounting/vouchers/approvals");
-    return { success: true as const };
+    const res = await serverTrpcMutation<{ success: true }>(
+      "accounting.rejectVoucher",
+      { voucherId, reason },
+    );
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -321,23 +143,12 @@ export async function rejectVoucherAction(voucherId: string, reason: string) {
 
 export async function cancelVoucherAction(voucherId: string, reason: string) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await cancelPostedVoucher(school.id, voucherId, reason, {
-      userId: ctx.userId,
-      email: ctx.email || "admin@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/accountant/vouchers");
-    revalidatePath("/school/accounting/vouchers");
-    return {
-      success: true as const,
-      reversalVoucherNumber: res.reversalVoucher.voucherNumber,
-    };
+    const res = await serverTrpcMutation<{
+      success: true;
+      reversalVoucherNumber: string;
+    }>("accounting.cancelVoucher", { voucherId, reason });
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -348,23 +159,27 @@ export async function cancelVoucherAction(voucherId: string, reason: string) {
 
 export async function importBankStatementAction(formData: FormData) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
     const bankAccountId = String(formData.get("bankAccountId") || "");
     const file = formData.get("file") as File | null;
     if (!bankAccountId || !file) {
       throw new Error("Select a bank account and statement file.");
     }
     const buf = Buffer.from(await file.arrayBuffer());
-    const parsed = await parseBankStatementBuffer(buf, file.name);
-    const res = await importBankStatementLines(school.id, bankAccountId, parsed);
+    const res = await serverTrpcMutation<{
+      importedCount: number;
+      skippedCount: number;
+    }>("accounting.importBankStatement", {
+      bankAccountId,
+      fileName: file.name,
+      fileBase64: buf.toString("base64"),
+    });
     revalidatePath("/accountant/bank-reconciliation");
     revalidatePath("/school/accounting/bank-reconciliation");
-    return { success: true as const, ...res };
+    return {
+      success: true as const,
+      importedCount: res.importedCount,
+      skippedCount: res.skippedCount,
+    };
   } catch (err) {
     return {
       success: false as const,
@@ -375,20 +190,13 @@ export async function importBankStatementAction(formData: FormData) {
 
 export async function autoMatchBrsAction(bankAccountId: string) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await autoMatchBankStatementItems(
-      school.id,
-      bankAccountId,
-      ctx.userId,
+    const res = await serverTrpcMutation<{ matchedCount: number }>(
+      "accounting.autoMatchBrs",
+      { bankAccountId },
     );
     revalidatePath("/accountant/bank-reconciliation");
     revalidatePath("/school/accounting/bank-reconciliation");
-    return { success: true as const, ...res };
+    return { success: true as const, matchedCount: res.matchedCount };
   } catch (err) {
     return {
       success: false as const,
@@ -402,18 +210,10 @@ export async function manualMatchBrsAction(
   ledgerTransactionId: string,
 ) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    await manualMatchBankStatementItem(
-      school.id,
+    await serverTrpcMutation("accounting.manualMatchBrs", {
       itemId,
       ledgerTransactionId,
-      ctx.userId,
-    );
+    });
     revalidatePath("/accountant/bank-reconciliation");
     revalidatePath("/school/accounting/bank-reconciliation");
     return { success: true as const };
@@ -431,18 +231,9 @@ export async function executeYearEndClosingAction(input: {
   nextPeriodEnd: string;
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "PRINCIPAL"] as const);
-    const school = await requireSchool(ctx);
-    const res = await executeYearEndClosing(
-      school.id,
-      input.fiscalPeriodId,
-      input.nextPeriodStart,
-      input.nextPeriodEnd,
-      {
-        userId: ctx.userId,
-        email: ctx.email || "principal@schoolmitra.internal",
-        role: ctx.role,
-      },
+    const res = await serverTrpcMutation<Record<string, any>>(
+      "accounting.executeYearEndClosing",
+      input,
     );
     revalidatePath("/accountant/year-end-closing");
     revalidatePath("/school/accounting/year-end-closing");
@@ -469,17 +260,12 @@ export async function createLedgerAccountAction(input: {
   description?: string | null;
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
-    const school = await requireSchool(ctx);
-    const created = await createCustomLedgerAccount(school.id, input, {
-      userId: ctx.userId,
-      email: ctx.email || "accountant@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/school/accounting/ledgers");
-    revalidatePath("/accountant/ledgers");
-    safeRevalidateFinancePaths();
-    return { success: true as const, account: created };
+    const res = await serverTrpcMutation<{ success: true; account: any }>(
+      "accounting.createLedgerAccount",
+      input,
+    );
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -504,17 +290,12 @@ export async function updateLedgerAccountAction(
   },
 ) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
-    const school = await requireSchool(ctx);
-    const updated = await updateLedgerAccount(school.id, accountId, input, {
-      userId: ctx.userId,
-      email: ctx.email || "admin@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/school/accounting/ledgers");
-    revalidatePath("/accountant/ledgers");
-    safeRevalidateFinancePaths();
-    return { success: true as const, account: updated };
+    const res = await serverTrpcMutation<{ success: true; account: any }>(
+      "accounting.updateLedgerAccount",
+      { accountId, ...input },
+    );
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -534,73 +315,12 @@ export async function postOpeningBalancesAction(input: {
   autoBalanceWithOpeningEquity?: boolean;
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
-    const school = await requireSchool(ctx);
-
-    const validEntries = (input.entries || []).filter(
-      (e) => e.accountId && Number.isFinite(e.amount) && e.amount > 0,
+    const res = await serverTrpcMutation<{ success: true; voucherNumber: string }>(
+      "accounting.postOpeningBalances",
+      input,
     );
-    if (validEntries.length === 0) {
-      throw new Error("Enter at least one opening balance greater than ₹0.00.");
-    }
-
-    let totalDrPaise = 0;
-    let totalCrPaise = 0;
-    const lines = validEntries.map((e) => {
-      const paise = Math.round(e.amount * 100);
-      if (e.side === "DEBIT") totalDrPaise += paise;
-      else totalCrPaise += paise;
-      return {
-        accountId: e.accountId,
-        debitAmount: e.side === "DEBIT" ? (paise / 100).toFixed(2) : "0",
-        creditAmount: e.side === "CREDIT" ? (paise / 100).toFixed(2) : "0",
-        particulars: "Go-live Opening Balance",
-      };
-    });
-
-    const diffPaise = totalDrPaise - totalCrPaise;
-    if (diffPaise !== 0) {
-      if (!input.autoBalanceWithOpeningEquity) {
-        throw new Error(
-          `Opening balances do not tally (Debits ₹${(totalDrPaise / 100).toFixed(2)} vs Credits ₹${(totalCrPaise / 100).toFixed(2)}). Enable auto-balance with 3000 Opening Balance Equity or adjust entries.`,
-        );
-      }
-      const eqAccountId = await getOpeningBalanceEquityChartAccountId(school.id);
-      if (!eqAccountId) {
-        throw new Error("3000 Opening Balance Equity account missing.");
-      }
-      const absDiffStr = (Math.abs(diffPaise) / 100).toFixed(2);
-      lines.push({
-        accountId: eqAccountId,
-        debitAmount: diffPaise < 0 ? absDiffStr : "0",
-        creditAmount: diffPaise > 0 ? absDiffStr : "0",
-        particulars: "Balancing Offset -> 3000 Opening Balance Equity",
-      });
-    }
-
-    if (lines.length < 2) {
-      throw new Error("Opening balance journal requires at least 2 balanced ledger lines.");
-    }
-
-    const res = await postManualOpeningBalance(
-      school.id,
-      input.voucherDate,
-      lines,
-      {
-        userId: ctx.userId,
-        email: ctx.email || "admin@schoolmitra.internal",
-        role: ctx.role,
-      },
-      input.narration?.trim() || "Go-live Opening Balance Entry",
-    );
-
-    revalidatePath("/school/accounting/ledgers");
-    revalidatePath("/accountant/ledgers");
-    safeRevalidateFinancePaths();
-    return {
-      success: true as const,
-      voucherNumber: res.voucher.voucherNumber,
-    };
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -627,17 +347,12 @@ export async function createVendorAction(input: {
   openingBalance?: number;
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
-    const school = await requireSchool(ctx);
-    const created = await createAccountingVendor(school.id, input, {
-      userId: ctx.userId,
-      email: ctx.email || "accountant@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/school/accounting/vendors");
-    revalidatePath("/accountant/vendors");
-    safeRevalidateFinancePaths();
-    return { success: true as const, vendor: created };
+    const res = await serverTrpcMutation<{ success: true; vendor: any }>(
+      "accounting.createVendor",
+      input,
+    );
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -666,17 +381,12 @@ export async function updateVendorAction(
   }>,
 ) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
-    const school = await requireSchool(ctx);
-    const updated = await updateAccountingVendor(school.id, vendorId, input, {
-      userId: ctx.userId,
-      email: ctx.email || "accountant@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/school/accounting/vendors");
-    revalidatePath("/accountant/vendors");
-    safeRevalidateFinancePaths();
-    return { success: true as const, vendor: updated };
+    const res = await serverTrpcMutation<{ success: true; vendor: any }>(
+      "accounting.updateVendor",
+      { vendorId, ...input },
+    );
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -691,16 +401,13 @@ export async function createCostCentreAction(input: {
   category: string;
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
-    const school = await requireSchool(ctx);
-    const created = await createCostCentre(school.id, input, {
-      userId: ctx.userId,
-      email: ctx.email || "accountant@schoolmitra.internal",
-      role: ctx.role,
-    });
+    const res = await serverTrpcMutation<{ success: true; costCentre: any }>(
+      "accounting.createCostCentre",
+      input,
+    );
     revalidatePath("/school/accounting/cost-centres");
     revalidatePath("/accountant/cost-centres");
-    return { success: true as const, costCentre: created };
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -709,14 +416,14 @@ export async function createCostCentreAction(input: {
   }
 }
 
-export async function toggleCostCentreAction(costCentreId: string, isActive: boolean) {
+export async function toggleCostCentreAction(
+  costCentreId: string,
+  isActive: boolean,
+) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
-    const school = await requireSchool(ctx);
-    await toggleCostCentreStatus(school.id, costCentreId, isActive, {
-      userId: ctx.userId,
-      email: ctx.email || "admin@schoolmitra.internal",
-      role: ctx.role,
+    await serverTrpcMutation("accounting.toggleCostCentre", {
+      costCentreId,
+      isActive,
     });
     revalidatePath("/school/accounting/cost-centres");
     revalidatePath("/accountant/cost-centres");
@@ -735,16 +442,11 @@ export async function upsertBudgetAction(input: {
   budgetAmount: number;
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
-    const school = await requireSchool(ctx);
-    const res = await upsertBudgetAllocation(school.id, input, {
-      userId: ctx.userId,
-      email: ctx.email || "admin@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/school/accounting/budgets");
-    revalidatePath("/accountant/budgets");
-    safeRevalidateFinancePaths();
+    const res = await serverTrpcMutation<Record<string, any>>(
+      "accounting.upsertBudget",
+      input,
+    );
+    revalidateAccountingPaths();
     return { success: true as const, ...res };
   } catch (err) {
     return {
@@ -754,18 +456,16 @@ export async function upsertBudgetAction(input: {
   }
 }
 
-export async function deleteBudgetAction(academicYearId: string, accountId: string) {
+export async function deleteBudgetAction(
+  academicYearId: string,
+  accountId: string,
+) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
-    const school = await requireSchool(ctx);
-    await deleteBudgetAllocation(school.id, academicYearId, accountId, {
-      userId: ctx.userId,
-      email: ctx.email || "admin@schoolmitra.internal",
-      role: ctx.role,
+    await serverTrpcMutation("accounting.deleteBudget", {
+      academicYearId,
+      accountId,
     });
-    revalidatePath("/school/accounting/budgets");
-    revalidatePath("/accountant/budgets");
-    safeRevalidateFinancePaths();
+    revalidateAccountingPaths();
     return { success: true as const };
   } catch (err) {
     return {
@@ -777,33 +477,28 @@ export async function deleteBudgetAction(academicYearId: string, accountId: stri
 
 export async function getQuickVoucherFormOptionsAction() {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
-    const school = await requireSchool(ctx);
-    const data = await withTenant(school.id, async (tx) => {
-      const incomes = await tx.query.incomeHeads.findMany({
-        where: and(eq(incomeHeads.schoolId, school.id), eq(incomeHeads.isActive, true)),
-        columns: { id: true, name: true },
-        orderBy: [asc(incomeHeads.name)],
-      });
-      const expenses = await tx.query.expenseHeads.findMany({
-        where: and(eq(expenseHeads.schoolId, school.id), eq(expenseHeads.isActive, true)),
-        columns: { id: true, name: true },
-        orderBy: [asc(expenseHeads.name)],
-      });
-      const banks = await tx.query.bankAccounts.findMany({
-        where: and(eq(bankAccounts.schoolId, school.id), eq(bankAccounts.isActive, true)),
-        columns: { id: true, bankName: true, accountName: true, accountNumber: true },
-        orderBy: [asc(bankAccounts.bankName)],
-      });
-      return { incomes, expenses, banks };
-    });
-    return { success: true as const, ...data };
+    return await serverTrpcQuery<{
+      success: true;
+      incomes: Array<{ id: string; name: string }>;
+      expenses: Array<{ id: string; name: string }>;
+      banks: Array<{
+        id: string;
+        bankName: string;
+        accountName: string;
+        accountNumber: string;
+      }>;
+    }>("accounting.getQuickVoucherFormOptions");
   } catch (err) {
     return {
       success: false as const,
       incomes: [] as Array<{ id: string; name: string }>,
       expenses: [] as Array<{ id: string; name: string }>,
-      banks: [] as Array<{ id: string; bankName: string; accountName: string; accountNumber: string }>,
+      banks: [] as Array<{
+        id: string;
+        bankName: string;
+        accountName: string;
+        accountNumber: string;
+      }>,
       error: err instanceof Error ? err.message : "Failed to load voucher heads",
     };
   }
@@ -814,16 +509,9 @@ export async function depositChequeAction(
   bankAccountId: string | null,
 ) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    await depositChequeInstrument(school.id, chequeId, bankAccountId, {
-      userId: ctx.userId,
-      email: ctx.email || "accountant@schoolmitra.internal",
-      role: ctx.role,
+    await serverTrpcMutation("accounting.depositCheque", {
+      chequeId,
+      bankAccountId,
     });
     revalidatePath("/school/accounting/cheques");
     revalidatePath("/accountant/cheques");
@@ -841,27 +529,11 @@ export async function clearChequeAction(
   clearingDate?: string,
 ) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    await clearChequeInstrument(
-      school.id,
+    await serverTrpcMutation("accounting.clearCheque", {
       chequeId,
-      {
-        userId: ctx.userId,
-        email: ctx.email || "accountant@schoolmitra.internal",
-        role: ctx.role,
-      },
-      clearingDate,
-    );
-    revalidatePath("/school/accounting/cheques");
-    revalidatePath("/accountant/cheques");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers");
-    safeRevalidateFinancePaths();
+      ...(clearingDate !== undefined ? { clearingDate } : {}),
+    });
+    revalidateAccountingPaths();
     return { success: true as const };
   } catch (err) {
     return {
@@ -879,34 +551,11 @@ export async function bounceChequeAction(input: {
   penaltyDueDate?: string | undefined;
 }) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await bounceChequeInstrument(
-      school.id,
-      input.chequeId,
-      {
-        reason: input.reason,
-        bankCharges: input.bankCharges,
-        penaltyFeeAmount: input.penaltyFeeAmount,
-        penaltyDueDate: input.penaltyDueDate,
-      },
-      {
-        userId: ctx.userId,
-        email: ctx.email || "accountant@schoolmitra.internal",
-        role: ctx.role,
-      },
+    const res = await serverTrpcMutation<Record<string, any>>(
+      "accounting.bounceCheque",
+      input,
     );
-    revalidatePath("/school/accounting/cheques");
-    revalidatePath("/accountant/cheques");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers");
-    revalidatePath("/school/transactions");
-    revalidatePath("/school/due-fees");
-    safeRevalidateFinancePaths();
+    revalidateAccountingPaths();
     return { success: true as const, ...res };
   } catch (err) {
     return {
@@ -923,23 +572,16 @@ export async function replenishPettyCashAction(input: {
   narration?: string | undefined;
 }) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await replenishPettyCashFromBank(school.id, input, {
-      userId: ctx.userId,
-      email: ctx.email || "accountant@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/school/accounting/petty-cash");
-    revalidatePath("/accountant/petty-cash");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers");
-    safeRevalidateFinancePaths();
-    return { success: true as const, ...res };
+    const res = await serverTrpcMutation<{
+      voucherNumber: string;
+      newBalance: number;
+    }>("accounting.replenishPettyCash", input);
+    revalidateAccountingPaths();
+    return {
+      success: true as const,
+      voucherNumber: res.voucherNumber,
+      newBalance: res.newBalance,
+    };
   } catch (err) {
     return {
       success: false as const,
@@ -958,23 +600,16 @@ export async function recordPettyCashExpenseAction(input: {
   narration: string;
 }) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await recordPettyCashVoucher(school.id, input, {
-      userId: ctx.userId,
-      email: ctx.email || "accountant@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/school/accounting/petty-cash");
-    revalidatePath("/accountant/petty-cash");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers");
-    safeRevalidateFinancePaths();
-    return { success: true as const, ...res };
+    const res = await serverTrpcMutation<{
+      voucherNumber: string;
+      newBalance: number;
+    }>("accounting.recordPettyCashExpense", input);
+    revalidateAccountingPaths();
+    return {
+      success: true as const,
+      voucherNumber: res.voucherNumber,
+      newBalance: res.newBalance,
+    };
   } catch (err) {
     return {
       success: false as const,
@@ -988,13 +623,10 @@ export async function updatePettyCashSettingsAction(input: {
   custodianName: string;
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
-    const school = await requireSchool(ctx);
-    const res = await updatePettyCashSettings(school.id, input, {
-      userId: ctx.userId,
-      email: ctx.email || "admin@schoolmitra.internal",
-      role: ctx.role,
-    });
+    const res = await serverTrpcMutation<Record<string, any>>(
+      "accounting.updatePettyCashSettings",
+      input,
+    );
     revalidatePath("/school/accounting/petty-cash");
     revalidatePath("/accountant/petty-cash");
     return { success: true as const, ...res };
@@ -1013,33 +645,12 @@ export async function postBrsAdjustmentAction(input: {
   costCentreId?: string | undefined;
 }) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await postBrsAdjustmentVoucher(
-      school.id,
-      input.itemId,
-      {
-        contraAccountId: input.contraAccountId,
-        narration: input.narration,
-        costCentreId: input.costCentreId,
-      },
-      {
-        userId: ctx.userId,
-        email: ctx.email || "accountant@schoolmitra.internal",
-        role: ctx.role,
-      },
+    const res = await serverTrpcMutation<{ voucherNumber: string }>(
+      "accounting.postBrsAdjustment",
+      input,
     );
-    revalidatePath("/school/accounting/bank-reconciliation");
-    revalidatePath("/school/accounts/bank-reconciliation");
-    revalidatePath("/accountant/bank-reconciliation");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers");
-    safeRevalidateFinancePaths();
-    return { success: true as const, ...res };
+    revalidateAccountingPaths();
+    return { success: true as const, voucherNumber: res.voucherNumber };
   } catch (err) {
     return {
       success: false as const,
@@ -1053,20 +664,12 @@ export async function updateAccountingSettingsAction(input: {
   autoPostErpVouchers: boolean;
 }) {
   try {
-    const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN"] as const);
-    const school = await requireSchool(ctx);
-    const updated = await updateSchoolAccountingSettings(school.id, input, {
-      userId: ctx.userId,
-      email: ctx.email || "admin@schoolmitra.internal",
-      role: ctx.role,
-    });
-    revalidatePath("/school/accounting/ledgers");
-    revalidatePath("/accountant/ledgers");
-    revalidatePath("/school/accounting");
-    revalidatePath("/accountant/dashboard");
-    revalidatePath("/school/fee-matrix");
-    safeRevalidateFinancePaths();
-    return { success: true as const, settings: updated };
+    const res = await serverTrpcMutation<{ success: true; settings: any }>(
+      "accounting.updateAccountingSettings",
+      input,
+    );
+    revalidateAccountingPaths();
+    return res;
   } catch (err) {
     return {
       success: false as const,
@@ -1082,29 +685,11 @@ export async function runFixedAssetDepreciationAction(input: {
   narration?: string | undefined;
 }) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await postFixedAssetDepreciationVoucher(
-      school.id,
-      {
-        runKey: input.runKey.trim(),
-        depreciationAmount: input.depreciationAmount,
-        ...(input.periodDate ? { periodDate: input.periodDate } : {}),
-        ...(input.narration ? { narration: input.narration } : {}),
-      },
-      ctx.userId,
+    const res = await serverTrpcMutation<Record<string, any>>(
+      "accounting.runFixedAssetDepreciation",
+      input,
     );
-    revalidatePath("/school/accounting/ledgers");
-    revalidatePath("/accountant/ledgers");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers");
-    revalidatePath("/school/accounting/day-book");
-    revalidatePath("/accountant/day-book");
-    safeRevalidateFinancePaths();
+    revalidateAccountingPaths();
     return { success: true as const, ...res };
   } catch (err) {
     return {
@@ -1128,45 +713,17 @@ export async function recordAssetOrPurchaseVoucherAction(input: {
   narration: string;
 }) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await postPurchaseOrderOrAssetVoucher(
-      school.id,
-      {
-        referenceId: input.referenceId.trim(),
-        mode: input.mode,
-        baseAmount: input.baseAmount,
-        ...(input.gstInputAmount !== undefined
-          ? { gstInputAmount: input.gstInputAmount }
-          : {}),
-        ...(input.tdsAmount !== undefined ? { tdsAmount: input.tdsAmount } : {}),
-        ...(input.fixedAssetCode ? { fixedAssetCode: input.fixedAssetCode } : {}),
-        vendorId: input.vendorId || null,
-        vendorName: input.vendorName || null,
-        billReference: input.billReference || null,
-        costCentreId: input.costCentreId || null,
-        narration: input.narration.trim(),
-      },
-      ctx.userId,
+    const res = await serverTrpcMutation<Record<string, any>>(
+      "accounting.recordAssetOrPurchaseVoucher",
+      input,
     );
-    revalidatePath("/school/accounting/ledgers");
-    revalidatePath("/accountant/ledgers");
-    revalidatePath("/school/accounting/vendors");
-    revalidatePath("/accountant/vendors");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers");
-    revalidatePath("/school/accounting/day-book");
-    revalidatePath("/accountant/day-book");
-    safeRevalidateFinancePaths();
+    revalidateAccountingPaths();
     return { success: true as const, ...res };
   } catch (err) {
     return {
       success: false as const,
-      error: err instanceof Error ? err.message : "Failed to post purchase/asset voucher",
+      error:
+        err instanceof Error ? err.message : "Failed to post purchase/asset voucher",
     };
   }
 }
@@ -1178,28 +735,12 @@ export async function settleRteClaimAction(input: {
   referenceNumber?: string | null | undefined;
 }) {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const res = await postRteClaimSettlementVoucher(
-      school.id,
-      {
-        claimId: input.claimId,
-        receivedAmount: input.receivedAmount,
-        bankAccountId: input.bankAccountId || null,
-        referenceNumber: input.referenceNumber || null,
-      },
-      ctx.userId,
+    const res = await serverTrpcMutation<Record<string, any>>(
+      "accounting.settleRteClaim",
+      input,
     );
     revalidatePath("/school/concession-approvals");
-    revalidatePath("/school/accounting/ledgers");
-    revalidatePath("/accountant/ledgers");
-    revalidatePath("/school/accounting/vouchers");
-    revalidatePath("/accountant/vouchers");
-    safeRevalidateFinancePaths();
+    revalidateAccountingPaths();
     return { success: true as const, ...res };
   } catch (err) {
     return {

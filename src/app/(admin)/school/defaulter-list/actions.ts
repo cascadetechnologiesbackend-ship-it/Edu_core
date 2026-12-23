@@ -1,25 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { processSchoolFeeReminders } from "@schoolmitra/backend/workers/feeReminderWorker";
+import { serverTrpcMutation } from "@/lib/serverApiClient";
 
 export async function triggerFeeRemindersAction() {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-      "ACCOUNTANT",
-    ] as const);
-    const school = await requireSchool(ctx);
-    const sent = await processSchoolFeeReminders(school.id);
+    const res = await serverTrpcMutation<{
+      success: true;
+      sent: number;
+      skipped: number;
+    }>("fees.triggerFeeReminders");
     revalidatePath("/school/defaulter-list");
-    return { success: true as const, sent, skipped: 0 };
-  } catch (err) {
+    return res;
+  } catch (error: any) {
     return {
       success: false as const,
-      error: err instanceof Error ? err.message : "Failed to send fee reminders",
+      error: error?.message || "Failed to trigger fee reminders.",
     };
   }
 }

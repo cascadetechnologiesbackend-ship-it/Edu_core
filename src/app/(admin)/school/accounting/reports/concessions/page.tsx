@@ -2,17 +2,13 @@ export const dynamic = "force-dynamic";
 
 import React from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowLeft, Percent } from "lucide-react";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { withTenant } from "@/db";
-import { academicYears } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
-import { generateConcessionSummaryReport } from "@schoolmitra/backend/lib/financialReportsEngine";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { ConcessionSummaryClient } from "./ConcessionSummaryClient";
 import { withDataPhaseTiming } from "@/lib/serverTiming";
-import { assertQueryBudget } from "@schoolmitra/database";
-import { getCachedFinanceData, setCachedFinanceData } from "@/lib/financeCache";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import type { ConcessionSummaryReport } from "@/types/accounting";
 
 interface ConcessionSummaryPageProps {
   searchParams?: {
@@ -23,61 +19,39 @@ interface ConcessionSummaryPageProps {
 export default async function ConcessionSummaryReportPage({
   searchParams,
 }: ConcessionSummaryPageProps) {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "ACCOUNTANT",
-    "PRINCIPAL",
-  ] as const);
-  const school = await requireSchool(ctx);
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
+  if (
+    !["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT", "PRINCIPAL"].includes(
+      authRes.user.role,
+    )
+  ) {
+    redirect("/login");
+  }
 
-  const data = await withDataPhaseTiming("/school/accounting/reports/concessions", async () => {
-    return assertQueryBudget(
-      async () => {
-        const ayParam = searchParams?.academicYearId || "all";
-        const filterKey = { academicYearId: ayParam };
+  const data = await withDataPhaseTiming(
+    "/school/accounting/reports/concessions",
+    async () => {
+      return await serverTrpcQuery<{
+        userRole: string;
+        schoolName: string;
+        yearOptions: Array<{
+          id: string;
+          label: string;
+          isActive: boolean;
+          isLocked: boolean;
+        }>;
+        report: ConcessionSummaryReport;
+      }>("accounting.getConcessionSummaryPage", {
+        academicYearId: searchParams?.academicYearId || null,
+      });
+    },
+  );
 
-        // 1. Fetch academic years list (S3 reference/master)
-        const allYears = await withTenant(school.id, (tx) =>
-          tx.query.academicYears.findMany({
-            where: eq(academicYears.schoolId, school.id),
-            orderBy: [desc(academicYears.startDate)],
-          }),
-        );
-
-        // 2. Check S2 cache for concession summary matrix (PF-R41 / PF-R45)
-        let report = await getCachedFinanceData<any>(school.id, "concessions_summary", filterKey);
-
-        if (!report) {
-          report = await generateConcessionSummaryReport(
-            school.id,
-            searchParams?.academicYearId || null
-          );
-
-          await setCachedFinanceData(school.id, "concessions_summary", report, {
-            tags: [`school:${school.id}`, `fin:concessions:${school.id}`],
-            params: filterKey,
-          });
-        }
-
-        return { allYears, report };
-      },
-      { maxQueries: 10, label: "/school/accounting/reports/concessions" }
-    );
-  });
-
-  const yearOptions = data.allYears.map((y) => ({
-    id: y.id,
-    label: y.label,
-    isActive: y.isActive,
-    isLocked: y.isLocked,
-  }));
-
-  const isAdmin = ctx.role === "SUPER_ADMIN" || ctx.role === "SCHOOL_ADMIN";
+  const isAdmin = data.userRole === "SUPER_ADMIN" || data.userRole === "SCHOOL_ADMIN";
 
   return (
     <div className="space-y-6 p-6">
-      {/* Header Banner */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
@@ -93,7 +67,7 @@ export default async function ConcessionSummaryReportPage({
             Concession & Waiver Summary Report
           </h1>
           <p className="text-sm text-muted-foreground">
-            Revenue foregone analysis aggregated by Policy × Term × Class for {school.name}
+            Revenue foregone analysis aggregated by Policy × Term × Class for {data.schoolName}
           </p>
         </div>
 
@@ -110,14 +84,12 @@ export default async function ConcessionSummaryReportPage({
         </div>
       </div>
 
-      {/* Navigation Tabs */}
       <FinanceTabs activeSection="accounts" />
 
-      {/* Interactive Report View */}
       <ConcessionSummaryClient
         initialReport={data.report}
-        academicYears={yearOptions}
-        userRole={ctx.role}
+        academicYears={data.yearOptions}
+        userRole={data.userRole}
       />
     </div>
   );

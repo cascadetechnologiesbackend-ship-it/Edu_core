@@ -1,10 +1,11 @@
 import React from "react";
+import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { generateIncomeExpenditureReport } from "@schoolmitra/backend/lib/financialReportsEngine";
+import type { IncomeExpenditureReport } from "@/types/accounting";
 import { IncomeExpenditureClient } from "./IncomeExpenditureClient";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 
 interface IncomeExpenditurePageProps {
   searchParams: {
@@ -16,12 +17,19 @@ interface IncomeExpenditurePageProps {
 export default async function IncomeExpenditurePage({
   searchParams,
 }: IncomeExpenditurePageProps) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
-  const school = await requireSchool(ctx);
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
+  if (!["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(authRes.user.role)) {
+    redirect("/login");
+  }
 
-  const report = await generateIncomeExpenditureReport(school.id, {
-    startDate: searchParams.startDate || null,
-    endDate: searchParams.endDate || null,
+  const { report, schoolName, userRole } = await serverTrpcQuery<{
+    userRole: string;
+    schoolName: string;
+    report: IncomeExpenditureReport;
+  }>("accounting.getIncomeExpenditure", {
+    ...(searchParams.startDate ? { startDate: searchParams.startDate } : {}),
+    ...(searchParams.endDate ? { endDate: searchParams.endDate } : {}),
   });
 
   return (
@@ -41,14 +49,14 @@ export default async function IncomeExpenditurePage({
             Income & Expenditure Statement
           </h1>
           <p className="text-sm text-muted-foreground">
-            Statement of financial performance comparing operational revenues and costs for {school.name}
+            Statement of financial performance comparing operational revenues and costs for {schoolName}
           </p>
         </div>
       </div>
 
       <FinanceTabs activeSection="accounts" />
 
-      <IncomeExpenditureClient initialReport={report} userRole={ctx.role} />
+      <IncomeExpenditureClient initialReport={report} userRole={userRole} />
     </div>
   );
 }

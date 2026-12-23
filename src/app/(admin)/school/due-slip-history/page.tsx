@@ -1,19 +1,16 @@
 export const dynamic = "force-dynamic";
 
-import { withTenant } from "@/db";
-import { feeDueSlips } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { QuickActionBar } from "@/components/finance/QuickActionBar";
-import { History, FileText, CheckCircle2 } from "lucide-react";
+import { History, FileText } from "lucide-react";
 import Link from "next/link";
 import PrintSlipButton from "./PrintSlipButton";
 
 export default async function DueSlipHistoryPage() {
-  const session = await auth();
+  const session = await getBackendServerAuth();
   if (!session?.user?.schoolId) redirect("/login");
 
   const access = assertRouteAccess(session.user.role, "/school/due-slip-history", {
@@ -23,17 +20,18 @@ export default async function DueSlipHistoryPage() {
   });
   if (!access.allowed) redirect(access.redirectUrl || "/login");
 
-  const slips = await withTenant(session.user.schoolId, (tx) =>
-    tx.query.feeDueSlips.findMany({
-      where: eq(feeDueSlips.schoolId, session.user.schoolId!),
-      with: {
-        class: true,
-        academicYear: true,
-        generatedBy: true,
-      },
-      orderBy: [desc(feeDueSlips.createdAt)],
-    }),
-  );
+  const { slips } = await serverTrpcQuery<{
+    userRole: string;
+    slips: Array<{
+      id: string;
+      batchNumber: string;
+      slipCount: number;
+      createdAt: string;
+      status: string;
+      class?: { displayName?: string } | null;
+      academicYear?: { label?: string } | null;
+    }>;
+  }>("fees.getDueSlipHistoryPage");
 
   return (
     <div className="space-y-6">

@@ -15,8 +15,9 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
-vi.mock("@schoolmitra/backend/lib/yearEndClosingService", () => ({
-  executeYearEndClosing: vi.fn(),
+vi.mock("@/lib/serverApiClient", () => ({
+  serverTrpcMutation: vi.fn().mockRejectedValue(new Error("Forbidden")),
+  serverTrpcQuery: vi.fn().mockRejectedValue(new Error("Forbidden")),
 }));
 
 import {
@@ -53,11 +54,9 @@ describe("WP10b Accountant Portal RBAC & Fail-Closed Guards", () => {
   });
 
   it("fails closed on approveVoucherAction and executeYearEndClosingAction for ACCOUNTANT", async () => {
-    mockRequireAuth.mockRejectedValueOnce(new Error("Forbidden"));
     const res1 = await approveVoucherAction("11111111-1111-1111-1111-111111111111");
     expect(res1.success).toBe(false);
 
-    mockRequireAuth.mockRejectedValueOnce(new Error("Forbidden"));
     const res2 = await executeYearEndClosingAction({
       fiscalPeriodId: "11111111-1111-1111-1111-111111111111",
       nextPeriodStart: "2027-04-01",
