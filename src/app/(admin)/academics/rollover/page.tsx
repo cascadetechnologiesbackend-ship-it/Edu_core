@@ -1,46 +1,36 @@
 import { redirect } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
-import { withTenant } from "@/db";
-import { academicYears, rolloverRuns } from "@/db/schema";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
-import { runRolloverReadyCheck } from "@schoolmitra/backend/lib/rolloverEngine";
 import RolloverClient from "./RolloverClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function RolloverPage() {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
-  const access = assertRouteAccess(ctx.role, "/academics/rollover", {
-    id: ctx.userId,
-    email: ctx.email,
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+
+  const access = assertRouteAccess(auth.user.role, "/academics/rollover", {
+    id: auth.user.id,
+    email: auth.user.email,
+    schoolId: auth.user.schoolId ?? undefined,
   });
   if (!access.allowed) redirect(access.redirectUrl || "/login");
 
-  const school = await requireSchool(ctx);
-  const data = await withTenant(school.id, async (tx) => {
-    const years = await tx.query.academicYears.findMany({
-      where: eq(academicYears.schoolId, school.id),
-    });
-    const runs = await tx.query.rolloverRuns.findMany({
-      where: eq(rolloverRuns.schoolId, school.id),
-      orderBy: [desc(rolloverRuns.createdAt)],
-    });
-
-    const activeYear = years.find((y) => y.isActive) || years[0] || null;
-    return { years, runs, activeYearId: activeYear?.id || null };
-  });
-
-  const readyCheck = data.activeYearId
-    ? await runRolloverReadyCheck(school.id, data.activeYearId)
-    : null;
+  const data = await serverTrpcQuery<{
+    userRole: string;
+    activeYearId: string | null;
+    runs: any[];
+    initialReadyCheck: any;
+  }>("academics.rollover.getPageData");
 
   return (
     <RolloverClient
-      userRole={ctx.role}
+      userRole={data.userRole}
       activeYearId={data.activeYearId}
       runs={data.runs}
-      initialReadyCheck={readyCheck}
+      initialReadyCheck={data.initialReadyCheck}
     />
   );
 }

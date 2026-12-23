@@ -238,14 +238,148 @@ vi.mock("@/lib/serverAuth", () => ({
 
 // ─── 4. Mock Database with Tenant Scoping ────────────────────────────────────
 vi.mock("@/db", () => {
+  const mockDb = {
+    query: {
+      schools: {
+        findFirst: vi.fn(async () => {
+          const sid = activeSessionRef.current?.schoolId;
+          return mockTwoSchoolDb.schools.find((s) => s.id === sid) || null;
+        }),
+      },
+      academicYears: {
+        findFirst: vi.fn(async () => {
+          const sid = activeSessionRef.current?.schoolId;
+          return mockTwoSchoolDb.academicYears.find((ay) => ay.schoolId === sid && ay.isActive) || null;
+        }),
+        findMany: vi.fn(async () => {
+          const sid = activeSessionRef.current?.schoolId;
+          return mockTwoSchoolDb.academicYears.filter((ay) => ay.schoolId === sid && ay.isActive);
+        }),
+      },
+      classes: {
+        findMany: vi.fn(async () => {
+          const sid = activeSessionRef.current?.schoolId;
+          return mockTwoSchoolDb.classes.filter((c) => c.schoolId === sid && c.isActive);
+        }),
+      },
+      sections: {
+        findFirst: vi.fn(async ({ where }: any) => {
+          const currentSchoolId = activeSessionRef.current?.schoolId;
+          const params = extractParamsFromCondition(where);
+          if (params.length > 0) {
+            const targetSection = mockTwoSchoolDb.sections.find((s) => params.includes(s.id));
+            if (targetSection && targetSection.schoolId === currentSchoolId && targetSection.isActive) {
+              return {
+                ...targetSection,
+                class: mockTwoSchoolDb.classes.find((c) => c.id === targetSection.classId) || null,
+              };
+            }
+            return null;
+          }
+          const fallback = mockTwoSchoolDb.sections.find((s) => s.schoolId === currentSchoolId && s.isActive);
+          return fallback ? { ...fallback, class: mockTwoSchoolDb.classes.find((c) => c.id === fallback.classId) || null } : null;
+        }),
+        findMany: vi.fn(async () => {
+          const sid = activeSessionRef.current?.schoolId;
+          return mockTwoSchoolDb.sections.filter((s) => s.schoolId === sid && s.isActive);
+        }),
+      },
+      schoolProvisions: {
+        findFirst: vi.fn(async () => null),
+      },
+      bellSchedule: {
+        findMany: vi.fn(async () => {
+          const sid = activeSessionRef.current?.schoolId;
+          return mockTwoSchoolDb.bellSchedule.filter((b) => b.schoolId === sid && b.isActive);
+        }),
+      },
+      classSubjects: {
+        findMany: vi.fn(async () => {
+          const sid = activeSessionRef.current?.schoolId;
+          return mockTwoSchoolDb.classSubjects.filter((cs) => cs.schoolId === sid);
+        }),
+      },
+      sectionSubjectTeachers: {
+        findMany: vi.fn(async () => {
+          const sid = activeSessionRef.current?.schoolId;
+          return mockTwoSchoolDb.sectionSubjectTeachers.filter((sst) => sst.schoolId === sid && sst.isActive);
+        }),
+      },
+      timetablePeriods: {
+        findFirst: vi.fn(async () => null),
+        findMany: vi.fn(async () => {
+          const sid = activeSessionRef.current?.schoolId;
+          return mockTwoSchoolDb.timetablePeriods.filter((t) => t.schoolId === sid && t.isActive);
+        }),
+      },
+    },
+    update: vi.fn((tbl: any) => ({
+      set: vi.fn((updateVals: any) => ({
+        where: vi.fn(async (cond: any) => {
+          const tblName = resolveTableName(tbl);
+          if (tblName.includes("schools")) {
+            const sid = activeSessionRef.current?.schoolId;
+            recordedDbCalls.schoolUpdates.push({ sid, updateVals });
+            const s = mockTwoSchoolDb.schools.find((item) => item.id === sid);
+            if (s) Object.assign(s, updateVals);
+          }
+          return { rowCount: 1 };
+        }),
+      })),
+    })),
+    insert: vi.fn((tbl: any) => ({
+      values: vi.fn((val: any) => {
+        const inserted = { id: `gen-${Date.now()}`, ...val };
+        const tblName = resolveTableName(tbl);
+        if (tblName.includes("timetable_periods")) {
+          mockTwoSchoolDb.timetablePeriods.push(inserted);
+          recordedDbCalls.timetablePeriodInserts.push(inserted);
+        }
+        return {
+          returning: async () => [inserted],
+          then: (resolve: any) => Promise.resolve([inserted]).then(resolve),
+        };
+      }),
+    })),
+    delete: vi.fn(() => ({
+      where: vi.fn(async () => ({ rowCount: 0 })),
+    })),
+    select: vi.fn(() => {
+      let targetTable = "";
+      const chain: any = {
+        from: vi.fn((tbl: any) => {
+          targetTable = resolveTableName(tbl);
+          return chain;
+        }),
+        innerJoin: vi.fn(() => chain),
+        where: vi.fn(() => chain),
+        then: (resolve: any) => {
+          const schoolId = activeSessionRef.current?.schoolId;
+          let count = 0;
+          if (targetTable.includes("academic_years")) count = 1;
+          else if (targetTable.includes("classes")) count = mockTwoSchoolDb.classes.filter((c) => c.schoolId === schoolId).length;
+          else if (targetTable.includes("sections")) count = mockTwoSchoolDb.sections.filter((s) => s.schoolId === schoolId).length;
+          else if (targetTable.includes("bell_schedule")) count = mockTwoSchoolDb.bellSchedule.filter((b) => b.schoolId === schoolId).length;
+          else if (targetTable.includes("timetable_periods")) count = 1;
+          else if (targetTable.includes("section_subject_teachers")) count = 1;
+          else if (targetTable.includes("students")) count = mockTwoSchoolDb.students.filter((st) => st.schoolId === schoolId).length;
+          return Promise.resolve([{ count }]).then(resolve);
+        },
+      };
+      return chain;
+    }),
+  };
+
   const createTx = (tenantSchoolId: string) => ({
     query: {
+      ...mockDb.query,
       classes: {
         findMany: vi.fn(async () => {
           return mockTwoSchoolDb.classes.filter((c) => c.schoolId === tenantSchoolId && c.isActive);
         }),
       },
       sections: {
+        ...mockDb.query.sections,
         findMany: vi.fn(async () => {
           return mockTwoSchoolDb.sections.filter((s) => s.schoolId === tenantSchoolId && s.isActive);
         }),
@@ -279,160 +413,46 @@ vi.mock("@/db", () => {
         findFirst: vi.fn(async () => null),
       },
     },
+    update: mockDb.update,
+    delete: mockDb.delete,
+    select: mockDb.select,
     insert: (table: any) => ({
       values: (val: any) => {
-        const inserted = { id: `gen-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ...val };
-        if (val.employeeCode) {
-          mockTwoSchoolDb.staff.push(inserted);
-          recordedDbCalls.staffCreations.push(inserted);
-        } else if (val.name && val.mappedRole) {
-          mockTwoSchoolDb.designations.push(inserted);
-        } else if (val.name && !val.mappedRole) {
-          mockTwoSchoolDb.departments.push(inserted);
-        } else if (val.passwordHash) {
-          mockTwoSchoolDb.users.push(inserted);
-        } else if (val.primaryType === "STAFF") {
-          mockTwoSchoolDb.persons.push(inserted);
-        } else if (val.tableName === "staff") {
-          mockTwoSchoolDb.auditLogs.push(inserted);
+        const items = Array.isArray(val) ? val : [val];
+        const insertedList = items.map((item: any) => ({
+          id: `gen-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          ...item,
+        }));
+        const tblName = resolveTableName(table);
+        for (const inserted of insertedList) {
+          if (tblName.includes("timetable_periods")) {
+            mockTwoSchoolDb.timetablePeriods.push(inserted);
+            recordedDbCalls.timetablePeriodInserts.push(inserted);
+          } else if (val.employeeCode) {
+            mockTwoSchoolDb.staff.push(inserted);
+            recordedDbCalls.staffCreations.push(inserted);
+          } else if (val.name && val.mappedRole) {
+            mockTwoSchoolDb.designations.push(inserted);
+          } else if (val.name && !val.mappedRole) {
+            mockTwoSchoolDb.departments.push(inserted);
+          } else if (val.passwordHash) {
+            mockTwoSchoolDb.users.push(inserted);
+          } else if (val.primaryType === "STAFF") {
+            mockTwoSchoolDb.persons.push(inserted);
+          } else if (val.tableName === "staff") {
+            mockTwoSchoolDb.auditLogs.push(inserted);
+          }
         }
         return {
-          returning: async () => [inserted],
-          then: (resolve: any) => Promise.resolve([inserted]).then(resolve),
+          returning: async () => insertedList,
+          then: (resolve: any) => Promise.resolve(insertedList).then(resolve),
         };
       },
     }),
   });
 
   return {
-    db: {
-      query: {
-        schools: {
-          findFirst: vi.fn(async () => {
-            const sid = activeSessionRef.current?.schoolId;
-            return mockTwoSchoolDb.schools.find((s) => s.id === sid) || null;
-          }),
-        },
-        academicYears: {
-          findFirst: vi.fn(async () => {
-            const sid = activeSessionRef.current?.schoolId;
-            return mockTwoSchoolDb.academicYears.find((ay) => ay.schoolId === sid && ay.isActive) || null;
-          }),
-          findMany: vi.fn(async () => {
-            const sid = activeSessionRef.current?.schoolId;
-            return mockTwoSchoolDb.academicYears.filter((ay) => ay.schoolId === sid && ay.isActive);
-          }),
-        },
-        classes: {
-          findMany: vi.fn(async () => {
-            const sid = activeSessionRef.current?.schoolId;
-            return mockTwoSchoolDb.classes.filter((c) => c.schoolId === sid && c.isActive);
-          }),
-        },
-        sections: {
-          findFirst: vi.fn(async ({ where }: any) => {
-            const currentSchoolId = activeSessionRef.current?.schoolId;
-            const params = extractParamsFromCondition(where);
-            if (params.length > 0) {
-              const targetSection = mockTwoSchoolDb.sections.find((s) => params.includes(s.id));
-              if (targetSection && targetSection.schoolId === currentSchoolId && targetSection.isActive) {
-                return {
-                  ...targetSection,
-                  class: mockTwoSchoolDb.classes.find((c) => c.id === targetSection.classId) || null,
-                };
-              }
-              return null;
-            }
-            const fallback = mockTwoSchoolDb.sections.find((s) => s.schoolId === currentSchoolId && s.isActive);
-            return fallback ? { ...fallback, class: mockTwoSchoolDb.classes.find((c) => c.id === fallback.classId) || null } : null;
-          }),
-          findMany: vi.fn(async () => {
-            const sid = activeSessionRef.current?.schoolId;
-            return mockTwoSchoolDb.sections.filter((s) => s.schoolId === sid && s.isActive);
-          }),
-        },
-        schoolProvisions: {
-          findFirst: vi.fn(async () => null),
-        },
-        bellSchedule: {
-          findMany: vi.fn(async () => {
-            const sid = activeSessionRef.current?.schoolId;
-            return mockTwoSchoolDb.bellSchedule.filter((b) => b.schoolId === sid && b.isActive);
-          }),
-        },
-        classSubjects: {
-          findMany: vi.fn(async () => {
-            const sid = activeSessionRef.current?.schoolId;
-            return mockTwoSchoolDb.classSubjects.filter((cs) => cs.schoolId === sid);
-          }),
-        },
-        sectionSubjectTeachers: {
-          findMany: vi.fn(async () => {
-            const sid = activeSessionRef.current?.schoolId;
-            return mockTwoSchoolDb.sectionSubjectTeachers.filter((sst) => sst.schoolId === sid && sst.isActive);
-          }),
-        },
-        timetablePeriods: {
-          findFirst: vi.fn(async () => null),
-          findMany: vi.fn(async () => {
-            const sid = activeSessionRef.current?.schoolId;
-            return mockTwoSchoolDb.timetablePeriods.filter((t) => t.schoolId === sid && t.isActive);
-          }),
-        },
-      },
-      update: vi.fn((tbl: any) => ({
-        set: vi.fn((updateVals: any) => ({
-          where: vi.fn(async (cond: any) => {
-            const tblName = resolveTableName(tbl);
-            if (tblName.includes("schools")) {
-              const sid = activeSessionRef.current?.schoolId;
-              recordedDbCalls.schoolUpdates.push({ sid, updateVals });
-              const s = mockTwoSchoolDb.schools.find((item) => item.id === sid);
-              if (s) Object.assign(s, updateVals);
-            }
-            return { rowCount: 1 };
-          }),
-        })),
-      })),
-      insert: vi.fn((tbl: any) => ({
-        values: vi.fn((val: any) => {
-          const inserted = { id: `gen-${Date.now()}`, ...val };
-          const tblName = resolveTableName(tbl);
-          if (tblName.includes("timetable_periods")) {
-            mockTwoSchoolDb.timetablePeriods.push(inserted);
-            recordedDbCalls.timetablePeriodInserts.push(inserted);
-          }
-          return {
-            returning: async () => [inserted],
-            then: (resolve: any) => Promise.resolve([inserted]).then(resolve),
-          };
-        }),
-      })),
-      select: vi.fn(() => {
-        let targetTable = "";
-        const chain: any = {
-          from: vi.fn((tbl: any) => {
-            targetTable = resolveTableName(tbl);
-            return chain;
-          }),
-          innerJoin: vi.fn(() => chain),
-          where: vi.fn(() => chain),
-          then: (resolve: any) => {
-            const schoolId = activeSessionRef.current?.schoolId;
-            let count = 0;
-            if (targetTable.includes("academic_years")) count = 1;
-            else if (targetTable.includes("classes")) count = mockTwoSchoolDb.classes.filter((c) => c.schoolId === schoolId).length;
-            else if (targetTable.includes("sections")) count = mockTwoSchoolDb.sections.filter((s) => s.schoolId === schoolId).length;
-            else if (targetTable.includes("bell_schedule")) count = mockTwoSchoolDb.bellSchedule.filter((b) => b.schoolId === schoolId).length;
-            else if (targetTable.includes("timetable_periods")) count = 1;
-            else if (targetTable.includes("section_subject_teachers")) count = 1;
-            else if (targetTable.includes("students")) count = mockTwoSchoolDb.students.filter((st) => st.schoolId === schoolId).length;
-            return Promise.resolve([{ count }]).then(resolve);
-          },
-        };
-        return chain;
-      }),
-    },
+    db: mockDb,
     withTenant: vi.fn(async (schoolId: string, cb: any) => {
       if (!schoolId) {
         throw new Error("Invalid tenant ID: schoolId is required.");
@@ -450,17 +470,33 @@ import {
   commitStudentImportAction,
   commitStaffImportAction,
 } from "@/app/(admin)/school/import-center/actions";
+import { requireAuth } from "@/lib/serverAuth";
 import {
-  generateSectionTimetablePreview,
-  commitSectionTimetable,
-  saveTimetablePeriod,
-} from "@/app/(admin)/academics/actions/timetable.actions";
+  generateSectionTimetablePreview as generateSectionTimetablePreviewSvc,
+  commitSectionTimetable as commitSectionTimetableSvc,
+  saveTimetablePeriod as saveTimetablePeriodSvc,
+} from "@schoolmitra/backend/lib/timetable/timetableOperationsService";
 import {
   getSchoolConfigurationHealthAction,
   setupSchool,
 } from "@schoolmitra/backend/lib/settings/schoolSettingsService";
-import { invalidateActiveYearCache } from "@/app/(admin)/academics/actions/auth-helper";
+import { invalidateActiveYearCache } from "@schoolmitra/backend/lib/academics/academicsAuthHelper";
 import { StudentLifecycleEngine } from "@schoolmitra/backend/lib/studentLifecycleEngine";
+
+async function generateSectionTimetablePreview(sectionId: string) {
+  const actor = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  return generateSectionTimetablePreviewSvc(actor as any, sectionId);
+}
+
+async function commitSectionTimetable(sectionId: string, slots: any[]) {
+  const actor = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  return commitSectionTimetableSvc(actor as any, sectionId, slots);
+}
+
+async function saveTimetablePeriod(data: any) {
+  const actor = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  return saveTimetablePeriodSvc(actor as any, data);
+}
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 const sampleValidStudentRow = [

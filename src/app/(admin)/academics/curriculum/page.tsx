@@ -1,56 +1,23 @@
 import { redirect } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
-import { withTenant } from "@/db";
-import {
-  classSubjects,
-  classes,
-  curriculumMappings,
-  subjects,
-} from "@/db/schema";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import CurriculumClient from "./CurriculumClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function CurriculumPage() {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
-  const access = assertRouteAccess(ctx.role, "/academics/curriculum", {
-    id: ctx.userId,
-    email: ctx.email,
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+
+  const access = assertRouteAccess(auth.user.role, "/academics/curriculum", {
+    id: auth.user.id,
+    email: auth.user.email,
+    schoolId: auth.user.schoolId ?? undefined,
   });
   if (!access.allowed) redirect(access.redirectUrl || "/login");
 
-  const school = await requireSchool(ctx);
-  const data = await withTenant(school.id, async (tx) => {
-    const mappings = await tx.query.curriculumMappings.findMany({
-      where: eq(curriculumMappings.schoolId, school.id),
-      orderBy: [asc(curriculumMappings.gradeLevel), asc(curriculumMappings.externalCode)],
-    });
-    const subjectRows = await tx.query.subjects.findMany({
-      where: and(eq(subjects.schoolId, school.id), eq(subjects.isActive, true)),
-      orderBy: [asc(subjects.name)],
-      columns: { id: true, name: true, code: true },
-    });
-    const classRows = await tx.query.classes.findMany({
-      where: and(eq(classes.schoolId, school.id), eq(classes.isActive, true)),
-      orderBy: [asc(classes.sortOrder)],
-      columns: { id: true, displayName: true, gradeLevel: true },
-    });
-    const csRows = await tx.query.classSubjects.findMany({
-      where: eq(classSubjects.schoolId, school.id),
-      columns: {
-        id: true,
-        classId: true,
-        subjectId: true,
-        languageRole: true,
-        medium: true,
-        electiveBlockGroup: true,
-      },
-    });
-
-    return { mappings, subjectRows, classRows, csRows };
-  });
-
+  const data = await serverTrpcQuery<any>("academics.curriculum.getPageData");
   return <CurriculumClient initialData={data} />;
 }

@@ -1,12 +1,9 @@
 import { Metadata } from "next";
-import { requireAuth } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
 import { redirect } from "next/navigation";
-import { db, withTenant } from "@/db";
-import { subjects, schools } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import { assertRouteAccess } from "@/lib/routeGuards";
 import SubjectsTab from "../SubjectsTab";
 
 export const metadata: Metadata = {
@@ -15,41 +12,30 @@ export const metadata: Metadata = {
 };
 
 export default async function SubjectsCatalogPage() {
-  const ctx = await requireAuth();
-  const access = assertRouteAccess(ctx.role, "/academics", {
-    id: ctx.userId,
-    email: ctx.email,
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+
+  const access = assertRouteAccess(auth.user.role, "/academics", {
+    id: auth.user.id,
+    email: auth.user.email,
+    schoolId: auth.user.schoolId ?? undefined,
   });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  let schoolId = ctx.schoolId || "";
-  if (!schoolId && ctx.role === "SUPER_ADMIN") {
-    const activeSchool = await db.query.schools.findFirst({
-      where: eq(schools.isActive, true),
-      columns: { id: true },
-    });
-    schoolId = activeSchool?.id || "";
-  }
+  const isAdmin = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(
+    auth.user.role,
+  );
 
-  const isAdmin = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(ctx.role);
-
-  const subjectsList = schoolId
-    ? await withTenant(schoolId, async (tx) => {
-        return tx.query.subjects.findMany({
-          where: and(
-            eq(subjects.schoolId, schoolId),
-            eq(subjects.isActive, true)
-          ),
-          orderBy: [subjects.name],
-        });
-      })
-    : [];
+  const subjectsList = await serverTrpcQuery<any[]>(
+    "academics.getSubjectsCatalogPageData",
+  );
 
   return (
     <div className="space-y-6 max-w-[1280px] mx-auto px-4 md:px-6">
-      {/* Breadcrumb Header */}
       <div className="border-b border-gray-100 dark:border-border/40 pb-4">
         <nav className="flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500 mb-1">
           <Link href="/dashboard" className="hover:text-primary transition">
@@ -70,7 +56,8 @@ export default async function SubjectsCatalogPage() {
               Subjects Catalog
             </h1>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              Define master subjects, course codes, and assessment types across grades.
+              Define master subjects, course codes, and assessment types across
+              grades.
             </p>
           </div>
         </div>

@@ -200,6 +200,17 @@ vi.mock("@/lib/serverAuth", () => ({
 vi.mock("@/db", () => {
   const createTx = (tenantSchoolId: string) => ({
     query: {
+      schools: {
+        findFirst: vi.fn(async () => ({ id: tenantSchoolId, name: "Challenger Alpha", board: "CBSE" })),
+      },
+      academicYears: {
+        findFirst: vi.fn(async () =>
+          mockStore.academicYears.find((ay) => ay.schoolId === tenantSchoolId && ay.isActive) || null
+        ),
+        findMany: vi.fn(async () =>
+          mockStore.academicYears.filter((ay) => ay.schoolId === tenantSchoolId && ay.isActive)
+        ),
+      },
       classes: {
         findMany: vi.fn(async () =>
           mockStore.classes.filter((c) => c.schoolId === tenantSchoolId && c.isActive)
@@ -323,6 +334,9 @@ vi.mock("@/db", () => {
         }),
       }),
     }),
+    delete: vi.fn(() => ({
+      where: vi.fn(async () => ({ rowCount: 0 })),
+    })),
   });
 
   return {
@@ -464,11 +478,27 @@ import {
   commitStudentImportAction,
   commitStaffImportAction,
 } from "../app/(admin)/school/import-center/actions";
+import { requireAuth } from "@/lib/serverAuth";
 import {
-  generateSectionTimetablePreview,
-  commitSectionTimetable,
-  saveTimetablePeriod,
-} from "../app/(admin)/academics/actions/timetable.actions";
+  generateSectionTimetablePreview as generateSectionTimetablePreviewSvc,
+  commitSectionTimetable as commitSectionTimetableSvc,
+  saveTimetablePeriod as saveTimetablePeriodSvc,
+} from "@schoolmitra/backend/lib/timetable/timetableOperationsService";
+
+async function generateSectionTimetablePreview(sectionId: string) {
+  const res: any = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  return generateSectionTimetablePreviewSvc(res?.user ?? res, sectionId);
+}
+
+async function commitSectionTimetable(sectionId: string, slots: any[]) {
+  const res: any = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  return commitSectionTimetableSvc(res?.user ?? res, sectionId, slots);
+}
+
+async function saveTimetablePeriod(data: any) {
+  const res: any = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+  return saveTimetablePeriodSvc(res?.user ?? res, data);
+}
 
 // ─── ADVERSARIAL CHALLENGER SUITE ─────────────────────────────────────────────
 describe("Sprint 21 Milestone 5 (F19 & F20): Adversarial Challenger 2 Harness", () => {

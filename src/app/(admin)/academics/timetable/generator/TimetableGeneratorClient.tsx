@@ -8,7 +8,7 @@ import {
   getRunDetailsAction,
   publishTimetableRunAction,
 } from "./actions";
-import { getSubjectColorToken } from "@/components/academics/QuickTimetable";
+import { getSubjectColorToken } from "@/lib/academicsClientHelpers";
 
 interface AcademicYearOption {
   id: string;

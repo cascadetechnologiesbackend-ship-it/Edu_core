@@ -19,7 +19,7 @@ import {
   DayOfWeek,
 } from "@/app/(student)/student/timetable/timetableActions";
 import { EmptyStateCTA } from "@/components/ui/EmptyStateCTA";
-import { getSubjectColorToken } from "@/components/academics/QuickTimetable";
+import { getSubjectColorToken } from "@/lib/academicsClientHelpers";
 
 const DAYS: DayOfWeek[] = [
   "MONDAY",

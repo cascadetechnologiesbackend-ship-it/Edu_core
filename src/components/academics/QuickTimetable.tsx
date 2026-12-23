@@ -26,7 +26,7 @@ import { toast } from "sonner";
 import { AppModal } from "@/components/ui/AppModal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { NextBestAction } from "@/components/ui/NextBestAction";
-import { formatTime12h } from "@/lib/examBoardBlueprints";
+import { formatTime12h } from "@/lib/academicsClientHelpers";
 import {
   saveTimetablePeriod,
   deleteTimetablePeriod,
@@ -56,89 +56,11 @@ export const DAYS_OF_WEEK = [
 
 export type DayOfWeek = (typeof DAYS_OF_WEEK)[number];
 
-export const SUBJECT_COLOR_PALETTE = [
-  {
-    key: "blue",
-    card: "bg-[#007AFF]/[0.08] border-[#007AFF]/25 hover:border-[#007AFF]/50 dark:bg-[#0A84FF]/[0.14] dark:border-[#0A84FF]/30 dark:hover:border-[#0A84FF]/60",
-    accent: "bg-[#007AFF] dark:bg-[#0A84FF]",
-    title: "text-[#0056B3] dark:text-[#64B5FF]",
-    badge: "bg-[#007AFF]/12 text-[#0056B3] dark:bg-[#0A84FF]/20 dark:text-[#64B5FF]",
-  },
-  {
-    key: "indigo",
-    card: "bg-[#5856D6]/[0.08] border-[#5856D6]/25 hover:border-[#5856D6]/50 dark:bg-[#5E5CE6]/[0.15] dark:border-[#5E5CE6]/30 dark:hover:border-[#5E5CE6]/60",
-    accent: "bg-[#5856D6] dark:bg-[#5E5CE6]",
-    title: "text-[#3634A3] dark:text-[#A5A3FF]",
-    badge: "bg-[#5856D6]/12 text-[#3634A3] dark:bg-[#5E5CE6]/20 dark:text-[#A5A3FF]",
-  },
-  {
-    key: "teal",
-    card: "bg-[#00A3C4]/[0.08] border-[#00A3C4]/25 hover:border-[#00A3C4]/50 dark:bg-[#5AC8FA]/[0.14] dark:border-[#5AC8FA]/30 dark:hover:border-[#5AC8FA]/60",
-    accent: "bg-[#00A3C4] dark:bg-[#5AC8FA]",
-    title: "text-[#006B80] dark:text-[#70D7FF]",
-    badge: "bg-[#00A3C4]/12 text-[#006B80] dark:bg-[#5AC8FA]/20 dark:text-[#70D7FF]",
-  },
-  {
-    key: "emerald",
-    card: "bg-[#248A3D]/[0.08] border-[#248A3D]/25 hover:border-[#248A3D]/50 dark:bg-[#30D158]/[0.14] dark:border-[#30D158]/30 dark:hover:border-[#30D158]/60",
-    accent: "bg-[#34C759] dark:bg-[#30D158]",
-    title: "text-[#1B6A2E] dark:text-[#5EE07E]",
-    badge: "bg-[#34C759]/15 text-[#1B6A2E] dark:bg-[#30D158]/20 dark:text-[#5EE07E]",
-  },
-  {
-    key: "amber",
-    card: "bg-[#B45309]/[0.08] border-[#B45309]/25 hover:border-[#B45309]/50 dark:bg-[#FFD60A]/[0.13] dark:border-[#FFD60A]/30 dark:hover:border-[#FFD60A]/60",
-    accent: "bg-[#D97706] dark:bg-[#FFD60A]",
-    title: "text-[#785A00] dark:text-[#FFE047]",
-    badge: "bg-[#FFCC00]/20 text-[#785A00] dark:bg-[#FFD60A]/20 dark:text-[#FFE047]",
-  },
-  {
-    key: "orange",
-    card: "bg-[#FF9500]/[0.09] border-[#FF9500]/25 hover:border-[#FF9500]/50 dark:bg-[#FF9F0A]/[0.14] dark:border-[#FF9F0A]/30 dark:hover:border-[#FF9F0A]/60",
-    accent: "bg-[#FF9500] dark:bg-[#FF9F0A]",
-    title: "text-[#9E4400] dark:text-[#FFB340]",
-    badge: "bg-[#FF9500]/15 text-[#9E4400] dark:bg-[#FF9F0A]/20 dark:text-[#FFB340]",
-  },
-  {
-    key: "purple",
-    card: "bg-[#AF52DE]/[0.08] border-[#AF52DE]/25 hover:border-[#AF52DE]/50 dark:bg-[#BF5AF2]/[0.14] dark:border-[#BF5AF2]/30 dark:hover:border-[#BF5AF2]/60",
-    accent: "bg-[#AF52DE] dark:bg-[#BF5AF2]",
-    title: "text-[#7828A3] dark:text-[#D88BFF]",
-    badge: "bg-[#AF52DE]/12 text-[#7828A3] dark:bg-[#BF5AF2]/20 dark:text-[#D88BFF]",
-  },
-  {
-    key: "pink",
-    card: "bg-[#FF2D55]/[0.08] border-[#FF2D55]/25 hover:border-[#FF2D55]/50 dark:bg-[#FF375F]/[0.14] dark:border-[#FF375F]/30 dark:hover:border-[#FF375F]/60",
-    accent: "bg-[#FF2D55] dark:bg-[#FF375F]",
-    title: "text-[#B80D32] dark:text-[#FF708D]",
-    badge: "bg-[#FF2D55]/12 text-[#B80D32] dark:bg-[#FF375F]/20 dark:text-[#FF708D]",
-  },
-  {
-    key: "mint",
-    card: "bg-[#00875A]/[0.08] border-[#00875A]/25 hover:border-[#00875A]/50 dark:bg-[#63E6BE]/[0.13] dark:border-[#63E6BE]/30 dark:hover:border-[#63E6BE]/60",
-    accent: "bg-[#00875A] dark:bg-[#63E6BE]",
-    title: "text-[#006644] dark:text-[#7EF0CE]",
-    badge: "bg-[#00875A]/12 text-[#006644] dark:bg-[#63E6BE]/20 dark:text-[#7EF0CE]",
-  },
-  {
-    key: "cyan",
-    card: "bg-[#32ADE6]/[0.09] border-[#32ADE6]/25 hover:border-[#32ADE6]/50 dark:bg-[#64D2FF]/[0.13] dark:border-[#64D2FF]/30 dark:hover:border-[#64D2FF]/60",
-    accent: "bg-[#0071A4] dark:bg-[#64D2FF]",
-    title: "text-[#00557D] dark:text-[#8CE0FF]",
-    badge: "bg-[#32ADE6]/15 text-[#00557D] dark:bg-[#64D2FF]/20 dark:text-[#8CE0FF]",
-  },
-] as const;
-
-export function getSubjectColorToken(subjectKey?: string | null) {
-  const raw = (subjectKey || "").trim();
-  if (!raw) return SUBJECT_COLOR_PALETTE[0];
-  let hash = 2166136261;
-  for (let i = 0; i < raw.length; i++) {
-    hash ^= raw.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return SUBJECT_COLOR_PALETTE[Math.abs(hash) % SUBJECT_COLOR_PALETTE.length]!;
-}
+import {
+  SUBJECT_COLOR_PALETTE,
+  getSubjectColorToken,
+} from "@/lib/academicsClientHelpers";
+export { SUBJECT_COLOR_PALETTE, getSubjectColorToken };
 
 export function isNonSchedulablePeriod(periodType?: string | null): boolean {
   const t = (periodType || "").toUpperCase();

@@ -21,8 +21,8 @@ import { batchUpdateClassSubjectMappings, assignSectionTeacher } from "./actions
 import { BulkActionBar } from "@/components/ui/BulkActionBar";
 import { NextBestAction } from "@/components/ui/NextBestAction";
 import { EmptyStateCTA } from "@/components/ui/EmptyStateCTA";
-import { mapGradeLevelToClassGroup, ClassGroup } from "@/lib/examBoardBlueprints";
-import { getCanonicalSortOrder } from "@/lib/academicOrdering";
+import { mapGradeLevelToClassGroup, type ClassGroup } from "@/lib/academicsClientHelpers";
+import { getCanonicalSortOrder } from "@/components/academics/AcademicBlockTabs";
 import { toast } from "sonner";
 
 export type SectionOverride = {

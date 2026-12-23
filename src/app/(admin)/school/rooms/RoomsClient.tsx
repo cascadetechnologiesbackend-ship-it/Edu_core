@@ -26,7 +26,7 @@ import {
   softDeleteRoomAction,
   backfillRoomsAction,
 } from "./actions";
-import type { RoomWithUsage, RoomReferencingEntity } from "@/lib/roomsService";
+import type { RoomWithUsage, RoomReferencingEntity } from "./types";
 
 export type RoomTypeValue = "CLASSROOM" | "LAB" | "HALL" | "LIBRARY" | "OTHER";
 export type LabCategoryValue =
