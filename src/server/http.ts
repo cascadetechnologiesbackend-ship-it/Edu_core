@@ -46,6 +46,7 @@ import {
   verifyExportReadyForDownload,
 } from "../lib/dataExportService";
 import { exportPfEcrText } from "../lib/hr/hrService";
+import { getEligibleTeachers } from "../lib/academics/academicsCoreService";
 import { getCachedSchool } from "../lib/schoolCache";
 import { isAccountLocked } from "../lib/accountLockout";
 import { withAuthContext, withPlatformContext, withTenant } from "@schoolmitra/database/tenant";
@@ -829,6 +830,51 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
                 ? 403
                 : 500;
             return reply.code(status).send(msg);
+          }
+        },
+      ),
+    );
+  });
+
+  // ─── Academics Eligible Teachers REST Endpoint ──────────────────────────────
+  app.get("/api/academics/eligible-teachers", async (req, reply) => {
+    const { class_block, subject_id } = (req.query || {}) as {
+      class_block?: string;
+      subject_id?: string;
+    };
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    const ip = getClientIp(req);
+    const ua =
+      typeof req.headers["user-agent"] === "string"
+        ? req.headers["user-agent"]
+        : "SchoolMitra Client";
+    return await runWithClientRequestContext({ ipAddress: ip, userAgent: ua }, () =>
+      runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        async () => {
+          try {
+            const ctx = await requireAuth([
+              "SUPER_ADMIN",
+              "SCHOOL_ADMIN",
+              "PRINCIPAL",
+              "HR_MANAGER",
+              "TEACHER",
+            ] as const);
+            const school = await requireSchool(ctx);
+            const data = await getEligibleTeachers(school.id, {
+              classBlock: class_block || "all",
+              subjectId: subject_id || null,
+            });
+            return reply.code(200).send(data);
+          } catch (err: any) {
+            const msg = err?.message || "Failed to fetch eligible teachers";
+            const status =
+              msg.includes("UNAUTHORIZED") || msg.includes("Unauthorized")
+                ? 401
+                : msg.includes("FORBIDDEN") || msg.includes("Forbidden")
+                  ? 403
+                  : 500;
+            return reply.code(status).send({ success: false, error: msg });
           }
         },
       ),
