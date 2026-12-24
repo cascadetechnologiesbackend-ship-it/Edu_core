@@ -17,6 +17,36 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { logger } from "./logger";
+import { encryptObjectPqc, decryptObjectPqc } from "./pqc/pqcObjectCipher";
+
+function getConfiguredPqcKemPublic() {
+  if (
+    process.env.PQC_OBJECT_ENCRYPTION_ENABLED === "true" &&
+    process.env.PQC_X25519_PUBLIC_KEY_B64 &&
+    process.env.PQC_MLKEM768_PUBLIC_KEY_B64
+  ) {
+    return {
+      keyId: process.env.PQC_KEM_KEY_ID || "kem-prod-1",
+      x25519PublicKeyB64: process.env.PQC_X25519_PUBLIC_KEY_B64,
+      mlKem768PublicKeyB64: process.env.PQC_MLKEM768_PUBLIC_KEY_B64,
+    };
+  }
+  return null;
+}
+
+function getConfiguredPqcKemPrivate() {
+  if (
+    process.env.PQC_X25519_PRIVATE_KEY_PEM &&
+    process.env.PQC_MLKEM768_SECRET_KEY_B64
+  ) {
+    return {
+      keyId: process.env.PQC_KEM_KEY_ID || "kem-prod-1",
+      x25519PrivateKeyPem: process.env.PQC_X25519_PRIVATE_KEY_PEM,
+      mlKem768SecretKeyB64: process.env.PQC_MLKEM768_SECRET_KEY_B64,
+    };
+  }
+  return null;
+}
 
 // ─── Production Environment Fail-Fast Verification ────────────────────────────
 const isAwsCloud = Boolean(
@@ -219,7 +249,16 @@ export async function downloadBufferFromS3(key: string, schoolId?: string): Prom
       throw new Error("Storage service is not configured in production.");
     }
     const localPath = resolveLocalStoragePath(key);
-    return await fs.readFile(localPath);
+    const bytes = await fs.readFile(localPath);
+    try {
+      const metaRaw = await fs.readFile(`${localPath}.pqc.json`, "utf8");
+      const meta = JSON.parse(metaRaw) as Record<string, string>;
+      const kemPriv = getConfiguredPqcKemPrivate();
+      if (kemPriv && meta["pqc-version"] === "v1") {
+        return decryptObjectPqc(bytes, meta, kemPriv, key);
+      }
+    } catch {}
+    return bytes;
   }
 
   const command = new GetObjectCommand({
@@ -237,7 +276,13 @@ export async function downloadBufferFromS3(key: string, schoolId?: string): Prom
   for await (const chunk of response.Body as AsyncIterable<Uint8Array>) {
     chunks.push(Buffer.from(chunk));
   }
-  return Buffer.concat(chunks);
+  const raw = Buffer.concat(chunks);
+  const meta = response.Metadata as Record<string, string | undefined> | undefined;
+  const kemPriv = getConfiguredPqcKemPrivate();
+  if (kemPriv && meta?.["pqc-version"] === "v1") {
+    return decryptObjectPqc(raw, meta, kemPriv, key);
+  }
+  return raw;
 }
 
 /**
@@ -277,13 +322,20 @@ export async function uploadBufferToS3(
     throw new Error("File size exceeds 10MB limit.");
   }
 
+  const kemPublic = getConfiguredPqcKemPublic();
+  const payload = kemPublic ? encryptObjectPqc(buffer, kemPublic, key) : null;
+  const bodyToWrite = payload ? payload.ciphertext : buffer;
+
   if (!hasS3Credentials()) {
     if (process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_STORAGE_FALLBACK !== "true") {
       return { success: false, s3Key: key, error: "Storage service is not configured in production" };
     }
     const localPath = resolveLocalStoragePath(key);
     await fs.mkdir(path.dirname(localPath), { recursive: true });
-    await fs.writeFile(localPath, buffer);
+    await fs.writeFile(localPath, bodyToWrite);
+    if (payload) {
+      await fs.writeFile(`${localPath}.pqc.json`, JSON.stringify(payload.metadata), "utf8");
+    }
     return { success: true, s3Key: key };
   }
 
@@ -291,8 +343,9 @@ export async function uploadBufferToS3(
     const command = new PutObjectCommand({
       Bucket: getBucketName(),
       Key: key,
-      Body: buffer,
+      Body: bodyToWrite,
       ContentType: contentType,
+      ...(payload ? { Metadata: payload.metadata } : {}),
     });
     await getS3Client().send(command);
     return { success: true, s3Key: key };

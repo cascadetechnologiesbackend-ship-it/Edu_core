@@ -19,6 +19,8 @@ import {
 } from "../auditIntegrity";
 import { generateRandomTempPassword } from "../../tempPassword";
 import { computeTcVerificationHash, verifyTcVerificationHash } from "../../studentExitService";
+import { sanitizeWebPushPayload } from "../../webPushDispatcher";
+import { buildSignedAuditExport } from "../../auditLogger";
 
 describe("PQC Suite (FIPS 203 ML-KEM-768 + FIPS 204 ML-DSA-65)", () => {
   it("wraps and unwraps a 256-bit DEK with Hybrid X25519 + ML-KEM-768 and rejects AAD tampering", () => {
@@ -104,5 +106,28 @@ describe("PQC Suite (FIPS 203 ML-KEM-768 + FIPS 204 ML-DSA-65)", () => {
     expect(verifyTcVerificationHash("s1", "TC-1", "stu-1", fullHash)).toBe(true);
     expect(verifyTcVerificationHash("s1", "TC-1", "stu-1", fullHash.slice(0, 32))).toBe(true);
     expect(verifyTcVerificationHash("s1", "TC-1", "stu-1", "0".repeat(64))).toBe(false);
+  });
+
+  it("redacts emails, phones, Aadhaar, and PAN from Web Push payloads", () => {
+    const safe = sanitizeWebPushPayload({
+      title: "Alert for parent@example.com",
+      body: "Call 9876543210, Aadhaar 1234 5678 9012, PAN ABCDE1234F",
+      data: { note: "sms +919876543210" },
+    });
+    expect(safe.title).toContain("[redacted-email]");
+    expect(safe.body).toContain("[redacted-phone]");
+    expect(safe.body).toContain("[redacted-id]");
+    expect(safe.body).toContain("[redacted-pan]");
+    expect(String(safe.data?.note)).toContain("[redacted-phone]");
+  });
+
+  it("produces valid SHA-512 hash-chained audit exports via auditLogger", () => {
+    const exported = buildSignedAuditExport([
+      { payload: { event: "CONSENT_GRANTED" }, timestamp: "2026-12-25T00:00:00.000Z" },
+      { payload: { event: "EXPORT_REQUESTED" }, timestamp: "2026-12-25T00:02:00.000Z" },
+    ]);
+    expect(exported.chain).toHaveLength(2);
+    expect(verifyAuditHashChain(exported.chain)).toBe(true);
+    expect(exported.checkpoint).toBeNull(); // unconfigured env leaves checkpoint null
   });
 });

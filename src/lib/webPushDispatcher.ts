@@ -22,6 +22,39 @@ export interface DispatchPushResult {
 }
 
 /**
+ * Scrubs sensitive PII patterns from Web Push notification text before transmission
+ * over browser-mandated classical P-256 RFC 8291/8292 channels (prevents HNDL leakage).
+ */
+export function sanitizeWebPushText(input: string): string {
+  if (!input) return "";
+  return input
+    // Email addresses
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]")
+    // Indian mobile numbers (+91 optional) — run before 12-digit Aadhaar regex
+    .replace(/(?:\+91[\s-]?|\b)[6-9]\d{9}\b/g, "[redacted-phone]")
+    // Aadhaar 12-digit patterns (with optional spaces/dashes)
+    .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[redacted-id]")
+    // PAN card pattern
+    .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/gi, "[redacted-pan]");
+}
+
+export function sanitizeWebPushPayload(payload: WebPushPayload): WebPushPayload {
+  const safeData: Record<string, unknown> = {};
+  if (payload.data && typeof payload.data === "object") {
+    for (const [k, v] of Object.entries(payload.data)) {
+      safeData[k] = typeof v === "string" ? sanitizeWebPushText(v) : v;
+    }
+  }
+  return {
+    title: sanitizeWebPushText(payload.title),
+    body: sanitizeWebPushText(payload.body),
+    icon: payload.icon,
+    tag: payload.tag,
+    data: safeData,
+  };
+}
+
+/**
  * Checks whether VAPID push notification credentials are fully configured.
  */
 export function isWebPushConfigured(): boolean {
@@ -146,6 +179,7 @@ export async function dispatchWebPush(
         continue;
       }
 
+      const safePayload = sanitizeWebPushPayload(payload);
       // Live delivery attempt via RFC 8030/8291/8292 standard webpush
       try {
         await webpush.sendNotification(
@@ -157,11 +191,11 @@ export async function dispatchWebPush(
             },
           },
           JSON.stringify({
-            title: payload.title,
-            body: payload.body,
-            icon: payload.icon || "/icons/icon-192x192.png",
-            tag: payload.tag || "schoolmitra-notification",
-            data: payload.data || {},
+            title: safePayload.title,
+            body: safePayload.body,
+            icon: safePayload.icon || "/icons/icon-192x192.png",
+            tag: safePayload.tag || "schoolmitra-notification",
+            data: safePayload.data || {},
           }),
           {
             TTL: 86400,

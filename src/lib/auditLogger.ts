@@ -3,6 +3,21 @@ import { auditLogs, platformAuditLogs, feeAuditLogs, users } from "@schoolmitra/
 import { eq, sql } from "drizzle-orm";
 import type { TRPCContext } from "@/server/trpc";
 import { withAuthContext, withTenant } from "./tenant";
+import { buildAuditHashChain, signAuditCheckpoint } from "./pqc/auditIntegrity";
+import { getActivePqcSigningKeypair } from "./pqc/pqcSuite";
+
+/**
+ * Produces a SHA-512 hash-chained audit export bundle with an optional Hybrid
+ * Ed25519 + ML-DSA-65 checkpoint signature when PQC signing keys are configured.
+ */
+export function buildSignedAuditExport(
+  items: Array<{ payload: unknown; timestamp?: string }>,
+) {
+  const chain = buildAuditHashChain(items);
+  const { keypair } = getActivePqcSigningKeypair();
+  const checkpoint = keypair ? signAuditCheckpoint(chain, keypair) : null;
+  return { chain, checkpoint };
+}
 
 // Resolve `db` lazily so test suites mocking `@/db` without a `db` export
 // do not throw on module import when `auditLogger` functions are unused.
