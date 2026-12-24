@@ -11,6 +11,7 @@
  */
 
 import { db, type Db } from "@schoolmitra/database";
+import { postFeeInvoiceAccrualVoucher } from "./erpAccountingPostingService";
 import { generateEmployeeCode, normalizeEmployeeCode } from "./sequenceGenerator";
 import {
   classes,
@@ -1520,22 +1521,41 @@ export async function executeFeeImportBatch(
         const invoiceNumber = `IMP-${Date.now().toString().slice(-6)}-${randSuffix}`;
         const dueDate = norm.dueDate ? new Date(norm.dueDate) : new Date(Date.now() + 30 * 86400000);
 
-        await tx.insert(feeInvoices).values({
-          schoolId,
-          studentId: student.id,
-          academicYearId,
-          invoiceNumber,
-          term: "ANNUAL",
-          grossAmount: gross.toFixed(2),
-          discountAmount: "0",
-          lateFeeAmount: "0",
-          taxAmount: "0",
-          netAmount: gross.toFixed(2),
-          paidAmount: "0",
-          balanceAmount: gross.toFixed(2),
-          dueDate,
-          status: "PENDING",
-        });
+        const [insertedInv] = await tx
+          .insert(feeInvoices)
+          .values({
+            schoolId,
+            studentId: student.id,
+            academicYearId,
+            invoiceNumber,
+            term: "ANNUAL",
+            grossAmount: gross.toFixed(2),
+            discountAmount: "0",
+            lateFeeAmount: "0",
+            taxAmount: "0",
+            netAmount: gross.toFixed(2),
+            paidAmount: "0",
+            balanceAmount: gross.toFixed(2),
+            dueDate,
+            status: "PENDING",
+          })
+          .returning({ id: feeInvoices.id });
+        if (insertedInv?.id && gross > 0) {
+          await postFeeInvoiceAccrualVoucher(
+            schoolId,
+            {
+              invoiceId: insertedInv.id,
+              studentId: student.id,
+              invoiceNumber,
+              netAmount: gross.toFixed(2),
+              taxAmount: "0.00",
+              isRefundable: false,
+              academicYearId,
+            },
+            null,
+            tx,
+          );
+        }
       });
 
       createdCount++;
