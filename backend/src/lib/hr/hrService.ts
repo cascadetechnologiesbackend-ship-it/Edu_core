@@ -39,7 +39,11 @@ import {
   type ProcessedPayrollRecord,
 } from "@/lib/payrollEngine";
 import bcrypt from "bcryptjs";
-import { sendSMSWithStatus } from "@/lib/sms";
+import {
+  HR_DEPARTMENT_PRESET_MAP,
+  isLoginEnabledStaffRole,
+} from "@schoolmitra/validators";
+import { dispatchRoleOnboardingCredentials } from "@/lib/notifications/roleOnboardingDispatch";
 import { computeSalaryBreakdown } from "@/lib/salaryCalculator";
 import {
   ROLE_CONFIGS,
@@ -528,6 +532,156 @@ export async function getDepartments() {
   } catch (error: any) {
     return { success: false, message: error.message, departments: [] };
   }
+}
+
+// ─── Department & Role Preset Seeding (Idempotent, Tenant-Scoped, Non-Escalating) ──
+const PRIVILEGED_ROLES_BLOCKED_IN_HR = new Set([
+  "SUPER_ADMIN",
+  "SCHOOL_ADMIN",
+  "PRINCIPAL",
+  "HR_MANAGER",
+]);
+
+export async function seedDepartmentRolePresets(packKeys: string[]): Promise<{
+  success: boolean;
+  message?: string;
+  createdDepartments: number;
+  createdDesignations: number;
+  skippedDepartments: number;
+  skippedDesignations: number;
+}> {
+  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "HR_MANAGER"]);
+  const school = await requireSchool(ctx);
+
+  const uniqueKeys = Array.from(
+    new Set(packKeys.map((k) => k.trim().toUpperCase()).filter(Boolean)),
+  );
+  if (uniqueKeys.length === 0) {
+    return {
+      success: false,
+      message: "Select at least one department pack to add.",
+      createdDepartments: 0,
+      createdDesignations: 0,
+      skippedDepartments: 0,
+      skippedDesignations: 0,
+    };
+  }
+
+  const packsToApply = uniqueKeys
+    .map((key) => HR_DEPARTMENT_PRESET_MAP[key])
+    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+  if (packsToApply.length === 0) {
+    return {
+      success: false,
+      message: "No valid department packs matched your selection.",
+      createdDepartments: 0,
+      createdDesignations: 0,
+      skippedDepartments: 0,
+      skippedDesignations: 0,
+    };
+  }
+
+  let createdDepartments = 0;
+  let createdDesignations = 0;
+  let skippedDepartments = 0;
+  let skippedDesignations = 0;
+
+  await withTenant(school.id, async (tx) => {
+    const existingDepts = await tx
+      .select({ id: departments.id, name: departments.name })
+      .from(departments)
+      .where(eq(departments.schoolId, school.id));
+
+    const deptByLowerName = new Map<string, string>();
+    for (const d of existingDepts) {
+      deptByLowerName.set(d.name.trim().toLowerCase(), d.id);
+    }
+
+    const existingDesigs = await tx
+      .select({
+        id: designations.id,
+        name: designations.name,
+        departmentId: designations.departmentId,
+      })
+      .from(designations)
+      .where(eq(designations.schoolId, school.id));
+
+    const desigKeySet = new Set(
+      existingDesigs.map(
+        (d) => `${d.departmentId}::${d.name.trim().toLowerCase()}`,
+      ),
+    );
+
+    for (const pack of packsToApply) {
+      const deptLower = pack.name.trim().toLowerCase();
+      let deptId = deptByLowerName.get(deptLower);
+
+      if (!deptId) {
+        const [insertedDept] = await tx
+          .insert(departments)
+          .values({
+            schoolId: school.id,
+            name: pack.name,
+            isActive: true,
+          })
+          .returning({ id: departments.id });
+        if (insertedDept?.id) {
+          deptId = insertedDept.id;
+          deptByLowerName.set(deptLower, deptId);
+          createdDepartments++;
+        }
+      } else {
+        skippedDepartments++;
+      }
+
+      if (!deptId) continue;
+
+      for (const desig of pack.designations) {
+        // Hard block: HR department presets can never mint privileged governance roles
+        if (PRIVILEGED_ROLES_BLOCKED_IN_HR.has(desig.mappedRole.toUpperCase())) {
+          throw new Error(
+            `Security violation: privileged role '${desig.mappedRole}' cannot be seeded via HR presets.`,
+          );
+        }
+
+        const key = `${deptId}::${desig.name.trim().toLowerCase()}`;
+        if (desigKeySet.has(key)) {
+          skippedDesignations++;
+          continue;
+        }
+
+        await tx.insert(designations).values({
+          schoolId: school.id,
+          departmentId: deptId,
+          name: desig.name,
+          isTeaching: desig.isTeaching,
+          mappedRole: desig.mappedRole,
+          isActive: true,
+        });
+        desigKeySet.add(key);
+        createdDesignations++;
+      }
+    }
+  });
+
+  await logHrAudit(ctx, "WRITE", "departments", school.id, {
+    action: "SEED_DEPARTMENT_ROLE_PRESETS",
+    packKeys: uniqueKeys,
+    createdDepartments,
+    createdDesignations,
+    skippedDepartments,
+    skippedDesignations,
+  });
+
+  return {
+    success: true,
+    createdDepartments,
+    createdDesignations,
+    skippedDepartments,
+    skippedDesignations,
+    message: `Added ${createdDepartments} department(s) and ${createdDesignations} role(s).`,
+  };
 }
 
 export async function createDepartment(
@@ -1616,39 +1770,51 @@ export async function createStaff(input: z.input<typeof CreateStaffSchema>) {
       assignedRole: authoritativeRole,
     });
 
-    const formattedMobile = `+91${cleanMobile}`;
     const defaultDashboard =
       (authoritativeRole && ROLE_CONFIGS[authoritativeRole]?.defaultDashboard) ||
       "/dashboard";
-    const pwaUrl = process.env.NEXT_PUBLIC_PWA_URL || "http://localhost:3000";
-    const fullDashboardUrl = `${pwaUrl}${defaultDashboard}`;
     const roleDisplayName =
       (authoritativeRole && ROLE_CONFIGS[authoritativeRole]?.displayName) ||
       authoritativeRole ||
       "Staff";
 
-    const smsBody =
-      `Welcome to ${school.name}!\n` +
-      `Role: ${roleDisplayName}\n` +
-      `Login: ${emailNormalized}\n` +
-      `Temp password: ${defaultPassword}\n` +
-      `Dashboard: ${fullDashboardUrl}\n` +
-      `Please change your password on first login.`;
-
-    const smsRes = await sendSMSWithStatus(formattedMobile, smsBody);
+    const loginEnabled = isLoginEnabledStaffRole(authoritativeRole);
+    const dispatchResult =
+      loginEnabled && authoritativeRole && defaultPassword
+        ? await dispatchRoleOnboardingCredentials({
+            schoolName: school.name,
+            recipientName: `${parsed.firstName.trim()} ${parsed.lastName.trim()}`.trim(),
+            role: authoritativeRole,
+            roleTitle: roleDisplayName,
+            loginId: emailNormalized,
+            tempPassword: defaultPassword,
+            mobile: cleanMobile,
+          })
+        : {
+            sms: "skipped" as const,
+            whatsapp: "skipped" as const,
+            installUrl: "",
+            maskedMobile: null,
+          };
 
     await invalidateTeachingStaffCache(school.id);
 
-    if (!smsRes.delivered) {
+    const anyDelivered =
+      dispatchResult.sms === "sent" || dispatchResult.whatsapp === "sent";
+
+    if (loginEnabled && !anyDelivered) {
       return {
         success: true,
         staffId: newStaff.id,
         assignedRole: authoritativeRole,
-        warning: "SMS not delivered — share credentials manually",
+        delivery: dispatchResult,
+        warning:
+          "SMS/WhatsApp not delivered — share login & app install link manually",
         credentials: {
           email: emailNormalized,
           tempPassword: defaultPassword,
           dashboardUrl: defaultDashboard,
+          installUrl: dispatchResult.installUrl,
           roleDisplayName,
         },
       };
@@ -1658,6 +1824,18 @@ export async function createStaff(input: z.input<typeof CreateStaffSchema>) {
       success: true,
       staffId: newStaff.id,
       assignedRole: authoritativeRole,
+      delivery: dispatchResult,
+      ...(loginEnabled
+        ? {
+            credentials: {
+              email: emailNormalized,
+              tempPassword: defaultPassword,
+              dashboardUrl: defaultDashboard,
+              installUrl: dispatchResult.installUrl,
+              roleDisplayName,
+            },
+          }
+        : {}),
     };
   } catch (error: any) {
     if (error instanceof z.ZodError) {

@@ -19,6 +19,7 @@ import {
   GraduationCap,
   ArrowLeft,
   Edit2,
+  Pencil,
   Trash2,
   FileText,
   Award,
@@ -179,6 +180,8 @@ export default function ClassHubClient({
   rosterStudents = [],
   classExams = [],
   isAdmin,
+  canManageClassStructure,
+  canAssignTeachers,
   isTeacher,
   userId,
 }: {
@@ -218,9 +221,13 @@ export default function ClassHubClient({
   rosterStudents?: RosterStudent[];
   classExams?: ClassExamSchedule[];
   isAdmin: boolean;
+  canManageClassStructure?: boolean;
+  canAssignTeachers?: boolean;
   isTeacher: boolean;
   userId: string;
 }) {
+  const canEditStructure = canManageClassStructure ?? isAdmin;
+  const canAssign = canAssignTeachers ?? isAdmin;
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -364,6 +371,11 @@ export default function ClassHubClient({
           return;
         }
         toast.success(`Updated Section ${editingSection.name}`);
+        if (res?.timetableNotice) {
+          toast.info(
+            "Previous teacher still has published timetable periods for this section. Review Timetable if needed.",
+          );
+        }
         setShowEditSectionModal(false);
         setEditingSection(null);
         setAssignmentConflict(null);
@@ -432,6 +444,24 @@ export default function ClassHubClient({
   // Roster section filter and search states
   const [selectedRosterSection, setSelectedRosterSection] = useState<string>("ALL");
   const [rosterSearchQuery, setRosterSearchQuery] = useState("");
+
+  // Assignments tab filter states
+  const [assignmentSectionFilter, setAssignmentSectionFilter] = useState<string>("ALL");
+  const [assignmentStatusFilter, setAssignmentStatusFilter] = useState<"ALL" | "PUBLISHED" | "DRAFT">("ALL");
+
+  const filteredAssignments = useMemo(() => {
+    return initialAssignments.filter((a: any) => {
+      const matchesSection =
+        assignmentSectionFilter === "ALL" ||
+        a.sectionId === assignmentSectionFilter ||
+        (!a.sectionId && assignmentSectionFilter === "ALL_SECTIONS");
+      const isDraft = a.status === "DRAFT";
+      const matchesStatus =
+        assignmentStatusFilter === "ALL" ||
+        (assignmentStatusFilter === "DRAFT" ? isDraft : !isDraft);
+      return matchesSection && matchesStatus;
+    });
+  }, [initialAssignments, assignmentSectionFilter, assignmentStatusFilter]);
 
   // Substitution Modal State
   const [showSubModal, setShowSubModal] = useState(false);
@@ -742,7 +772,7 @@ export default function ClassHubClient({
         ]}
         actions={
           <div className="flex items-center gap-2">
-            {isAdmin && (
+            {canEditStructure && (
               <button
                 type="button"
                 onClick={() => {
@@ -756,7 +786,7 @@ export default function ClassHubClient({
               </button>
             )}
 
-            {isAdmin && (
+            {canEditStructure && (
               <button
                 type="button"
                 onClick={() => {
@@ -1198,7 +1228,7 @@ export default function ClassHubClient({
                 Manage subject offerings, lead teachers, and link to syllabus workspaces.
               </p>
             </div>
-            {isAdmin && (
+            {canEditStructure && (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1230,8 +1260,44 @@ export default function ClassHubClient({
               onCta={() => setShowSubjectModal(true)}
             />
           ) : (
-            <div className="bg-card border border-gray-200 dark:border-border/40 rounded-2xl shadow-xs overflow-hidden divide-y divide-gray-100 dark:divide-border/40">
-              {cls.classSubjects.map((cs) => {
+            (() => {
+              const isSeniorClass =
+                ["CLASS_11", "CLASS_12", "GRADE_11", "GRADE_12", "PUC_1", "PUC_2"].includes(
+                  (cls.gradeLevel || "").toUpperCase(),
+                ) || /\b(?:11|12)\b/.test(cls.displayName || "");
+
+              const classifyStream = (cs: ClassSubject): string => {
+                const code = (cs.subject.code || "").toUpperCase();
+                const name = (cs.subject.name || "").toLowerCase();
+                if (
+                  cs.subject.subjectType === "LANGUAGE" ||
+                  /^(ENG|HIN|KAN|SAN|FRN|URD|TAM|TEL|MAL|FLANG|SLANG|TLANG)/.test(code) ||
+                  /english|hindi|kannada|sanskrit|french|urdu|tamil|telugu|language/.test(name)
+                ) {
+                  return "Languages & Common Core";
+                }
+                if (
+                  /^(PHY|CHEM|MATH|BIO|CS|COMP|STAT|ELEC|BIOT|BOT|ZOO)/.test(code) ||
+                  /physics|chemistry|mathematics|math|biology|computer|statistics|electronics/.test(name)
+                ) {
+                  return "Science Stream";
+                }
+                if (
+                  /^(ACC|BST|ECON|COM|FIN|BANK|ENT|BUS)/.test(code) ||
+                  /accountancy|accounts|business studies|economics|commerce|finance|banking/.test(name)
+                ) {
+                  return "Commerce Stream";
+                }
+                if (
+                  /^(HIST|POL|GEO|SOC|PSY|EDU|PHIL|LOGIC|HOM)/.test(code) ||
+                  /history|political|geography|sociology|psychology|philosophy|logic|arts/.test(name)
+                ) {
+                  return "Arts & Humanities Stream";
+                }
+                return "Other / Electives";
+              };
+
+              const renderSubjectRow = (cs: ClassSubject) => {
                 const prog = overview.subjectProgress.find(
                   (sp) => sp.classSubjectId === cs.id,
                 );
@@ -1239,26 +1305,26 @@ export default function ClassHubClient({
                 return (
                   <div
                     key={cs.id}
-                    className="p-4 flex items-center justify-between hover:bg-gray-50/60 dark:hover:bg-muted/30 transition"
+                    className="p-4 flex items-center justify-between hover:bg-muted/30 transition"
                   >
                     <div className="flex-1 min-w-0 pr-4">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="font-bold text-sm text-gray-900 dark:text-white truncate">
+                        <span className="font-bold text-sm text-foreground truncate">
                           {cs.subject.name}
                         </span>
-                        <span className="text-[10px] px-2 py-0.5 rounded font-mono bg-gray-100 bg-muted/60 text-gray-500">
+                        <span className="text-[10px] px-2 py-0.5 rounded font-mono bg-muted/60 text-muted-foreground">
                           {cs.subject.code}
                         </span>
                         {cs.isElective && (
-                          <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400">
+                          <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400">
                             Elective
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-gray-400">
+                      <div className="text-xs text-muted-foreground">
                         Lead Teacher:{" "}
                         {cs.teacher ? (
-                          <span className="text-gray-700 dark:text-gray-300 font-medium">
+                          <span className="text-foreground font-medium">
                             {cs.teacher.displayName || (cs.teacher.name ? `${cs.teacher.name} (${cs.teacher.email})` : cs.teacher.email)}
                           </span>
                         ) : (
@@ -1274,10 +1340,10 @@ export default function ClassHubClient({
 
                     <div className="flex items-center gap-3">
                       <div className="w-32 hidden sm:block text-right">
-                        <span className="text-xs font-bold text-gray-800 dark:text-gray-200 block mb-1">
+                        <span className="text-xs font-bold text-foreground block mb-1">
                           {pct}%
                         </span>
-                        <div className="w-full bg-gray-100 bg-muted/60 h-1.5 rounded-full overflow-hidden">
+                        <div className="w-full bg-muted/60 h-1.5 rounded-full overflow-hidden">
                           <div
                             className="bg-primary h-full rounded-full"
                             style={{ width: `${pct}%` }}
@@ -1285,14 +1351,27 @@ export default function ClassHubClient({
                         </div>
                       </div>
 
-                      {isAdmin && (
+                      {canAssign && (
                         <button
                           type="button"
                           onClick={() => handleOpenChangeLead(cs)}
-                          className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-gray-100 bg-muted/60 hover:bg-gray-200 dark:hover:bg-muted/60 text-gray-700 dark:text-gray-300 transition shrink-0 min-h-[36px] flex items-center gap-1"
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 min-h-[36px] flex items-center gap-1.5 border ${
+                            cs.teacher
+                              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25 hover:bg-emerald-500/15"
+                              : "bg-primary/10 text-primary border-primary/25 hover:bg-primary/20"
+                          }`}
                         >
-                          <Edit2 className="w-3 h-3" />
-                          <span>Change Lead</span>
+                          {cs.teacher ? (
+                            <>
+                              <span>{cs.teacher.displayName || cs.teacher.name || cs.teacher.email}</span>
+                              <Pencil className="w-3 h-3 opacity-60 shrink-0" />
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="w-3 h-3" />
+                              <span>Assign Teacher</span>
+                            </>
+                          )}
                         </button>
                       )}
 
@@ -1305,8 +1384,59 @@ export default function ClassHubClient({
                     </div>
                   </div>
                 );
-              })}
-            </div>
+              };
+
+              if (!isSeniorClass) {
+                return (
+                  <div className="bg-card border border-border/50 rounded-2xl shadow-xs overflow-hidden divide-y divide-border/40">
+                    {cls.classSubjects.map(renderSubjectRow)}
+                  </div>
+                );
+              }
+
+              const streamOrder = [
+                "Languages & Common Core",
+                "Science Stream",
+                "Commerce Stream",
+                "Arts & Humanities Stream",
+                "Other / Electives",
+              ];
+              const grouped = new Map<string, ClassSubject[]>();
+              for (const cs of cls.classSubjects) {
+                const key = classifyStream(cs);
+                const list = grouped.get(key) || [];
+                list.push(cs);
+                grouped.set(key, list);
+              }
+
+              return (
+                <div className="space-y-4">
+                  {streamOrder
+                    .filter((stream) => (grouped.get(stream) || []).length > 0)
+                    .map((stream) => {
+                      const items = grouped.get(stream) || [];
+                      return (
+                        <div
+                          key={stream}
+                          className="bg-card border border-border/50 rounded-2xl shadow-xs overflow-hidden"
+                        >
+                          <div className="px-4 py-2.5 bg-muted/40 border-b border-border/40 flex items-center justify-between">
+                            <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                              {stream}
+                            </span>
+                            <span className="text-[11px] font-semibold text-muted-foreground">
+                              {items.length} subject{items.length === 1 ? "" : "s"}
+                            </span>
+                          </div>
+                          <div className="divide-y divide-border/40">
+                            {items.map(renderSubjectRow)}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              );
+            })()
           )}
         </div>
       )}
@@ -1516,44 +1646,126 @@ export default function ClassHubClient({
       {/* ─── TAB 7: ASSIGNMENTS ───────────────────────────────────────────── */}
       {activeTab === "assignments" && (
         <div className="space-y-4 animate-fade-in">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-gray-900 dark:text-white">
-              Active Class Homework & Tasks
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-sm font-bold text-foreground">
+              Active Class Homework &amp; Tasks ({filteredAssignments.length})
             </h3>
+            {initialAssignments.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setAssignmentSectionFilter("ALL")}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                      assignmentSectionFilter === "ALL"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    All
+                  </button>
+                  {cls.sections.map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => setAssignmentSectionFilter(sec.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                        assignmentSectionFilter === sec.id
+                          ? "bg-card text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Sec {sec.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
+                  {(["ALL", "PUBLISHED", "DRAFT"] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setAssignmentStatusFilter(st)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                        assignmentStatusFilter === st
+                          ? "bg-card text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {st === "ALL" ? "All Status" : st === "PUBLISHED" ? "Published" : "Draft"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          {initialAssignments.length === 0 ? (
+          {filteredAssignments.length === 0 ? (
             <EmptyStateCTA
               icon={FileText}
-              title="No assignments posted yet"
-              hint="Teachers can assign homework and assessments directly from the subject workspaces."
-              ctaLabel="Open Subjects"
-              onCta={() => setActiveTab("subjects")}
+              title={
+                initialAssignments.length === 0
+                  ? "No assignments posted yet"
+                  : "No matching assignments"
+              }
+              hint={
+                initialAssignments.length === 0
+                  ? "Teachers can assign homework and assessments directly from the Teacher PWA or subject workspaces."
+                  : "Try clearing your section or status filters to see all class homework."
+              }
+              ctaLabel={initialAssignments.length === 0 ? "Open Subjects" : "Clear Filters"}
+              onCta={() => {
+                if (initialAssignments.length === 0) {
+                  setActiveTab("subjects");
+                } else {
+                  setAssignmentSectionFilter("ALL");
+                  setAssignmentStatusFilter("ALL");
+                }
+              }}
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {initialAssignments.map((a: any) => (
+              {filteredAssignments.map((a: any) => (
                 <div
                   key={a.id}
-                  className="bg-card border border-gray-200 dark:border-border/40 rounded-2xl p-4 shadow-xs"
+                  className="bg-card border border-border/50 rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-2"
                 >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-bold text-primary">
-                      {a.classSubject?.subject?.name || "Subject"}
-                    </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded font-mono bg-gray-100 bg-muted/60 text-gray-500">
-                      Due {a.dueDate ? format(new Date(a.dueDate), "MMM d") : "No due date"}
-                    </span>
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="text-xs font-bold text-[#007AFF] dark:text-[#0A84FF] truncate">
+                        {a.classSubject?.subject?.name || "Subject"}
+                      </span>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0 border ${
+                          a.status === "DRAFT"
+                            ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25"
+                            : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
+                        }`}
+                      >
+                        {a.status === "DRAFT" ? "Draft" : "Published"}
+                      </span>
+                    </div>
+                    <h4 className="font-bold text-sm text-foreground mb-1 line-clamp-1">
+                      {a.title}
+                    </h4>
+                    <p className="text-xs text-muted-foreground line-clamp-2 mb-2">
+                      {a.description || "No description provided."}
+                    </p>
+                    {a.teacherName && (
+                      <p className="text-[11px] text-muted-foreground">
+                        By <span className="text-foreground font-medium">{a.teacherName}</span>
+                      </p>
+                    )}
                   </div>
-                  <h4 className="font-bold text-sm text-gray-900 dark:text-white mb-2 line-clamp-1">
-                    {a.title}
-                  </h4>
-                  <p className="text-xs text-gray-500 line-clamp-2 mb-3">
-                    {a.description || "No description provided."}
-                  </p>
-                  <div className="pt-2 border-t border-gray-100 dark:border-border/40 flex items-center justify-between text-xs text-gray-400">
-                    <span>Sec {a.section?.name || "All"}</span>
-                    <span>Max: {a.maxMarks || 100} pts</span>
+                  <div className="pt-2.5 border-t border-border/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-muted text-foreground font-medium">
+                        {a.section?.name ? `Sec ${a.section.name}` : "All Sections"}
+                      </span>
+                      <span>
+                        Due {a.dueDate ? format(new Date(a.dueDate), "MMM d") : "No due date"}
+                      </span>
+                    </span>
+                    <span className="font-mono">Max: {a.maxMarks || 100}</span>
                   </div>
                 </div>
               ))}
@@ -1661,7 +1873,7 @@ export default function ClassHubClient({
                 Configure classroom sections, capacity limits, and class teachers.
               </p>
             </div>
-            {isAdmin && (
+            {canEditStructure && (
               <button
                 type="button"
                 onClick={() => setShowSectionModal(true)}
@@ -1712,7 +1924,7 @@ export default function ClassHubClient({
                         <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-blue-50 dark:bg-blue-950/40 text-primary">
                           Cap: {sec.capacity}
                         </span>
-                        {isAdmin && (
+                        {canEditStructure && (
                           <button
                             type="button"
                             onClick={() => handleOpenEditSection(sec)}
@@ -1725,30 +1937,46 @@ export default function ClassHubClient({
                       </div>
                     </div>
 
-                    <div className="space-y-1.5 text-xs text-gray-500 mt-3">
-                      <div className="flex items-center justify-between">
-                        <span>
-                          <strong>Class Teacher:</strong>{" "}
-                          {sec.classTeacher ? (
-                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold inline-flex items-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 inline shrink-0" />
-                              {sec.classTeacher.displayName || sec.classTeacher.name || sec.classTeacher.email}
-                            </span>
-                          ) : (
-                            <span className="text-amber-600 dark:text-amber-400 font-semibold inline-flex items-center gap-1">
-                              <AlertCircle className="w-3.5 h-3.5 text-amber-500 inline shrink-0" />
-                              No Class Teacher
-                            </span>
-                          )}
-                        </span>
-                        {isAdmin && (
+                    <div className="space-y-1.5 text-xs text-muted-foreground mt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="shrink-0">Class Teacher:</strong>
+                        {canAssign ? (
                           <button
                             type="button"
                             onClick={() => handleOpenEditSection(sec)}
-                            className="text-[11px] font-bold text-primary hover:underline ml-2 shrink-0"
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition border shrink-0 max-w-[200px] ${
+                              sec.classTeacher
+                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25 hover:bg-emerald-500/15"
+                                : "bg-primary/10 text-primary border-primary/25 hover:bg-primary/20"
+                            }`}
+                            title={sec.classTeacher ? "Change or unassign Class Teacher" : "Assign Class Teacher"}
                           >
-                            {sec.classTeacher ? "Change" : "Assign"}
+                            {sec.classTeacher ? (
+                              <>
+                                <span className="truncate">
+                                  {sec.classTeacher.displayName || sec.classTeacher.name || sec.classTeacher.email}
+                                </span>
+                                <Pencil className="w-3 h-3 opacity-60 shrink-0" />
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3 h-3 shrink-0" />
+                                <span>Assign Teacher</span>
+                              </>
+                            )}
                           </button>
+                        ) : sec.classTeacher ? (
+                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold inline-flex items-center gap-1 truncate">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 inline shrink-0" />
+                            <span className="truncate">
+                              {sec.classTeacher.displayName || sec.classTeacher.name || sec.classTeacher.email}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-amber-600 dark:text-amber-400 font-semibold inline-flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5 text-amber-500 inline shrink-0" />
+                            No Class Teacher
+                          </span>
                         )}
                       </div>
                       <div>
@@ -1980,11 +2208,12 @@ export default function ClassHubClient({
               <input
                 type="text"
                 required
+                disabled={!canEditStructure}
                 value={editingSection.name}
                 onChange={(e) =>
                   setEditingSection({ ...editingSection, name: e.target.value })
                 }
-                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px] disabled:opacity-60"
               />
             </div>
 
@@ -1994,6 +2223,7 @@ export default function ClassHubClient({
               </label>
               <input
                 type="number"
+                disabled={!canEditStructure}
                 value={editingSection.capacity}
                 onChange={(e) =>
                   setEditingSection({
@@ -2001,7 +2231,7 @@ export default function ClassHubClient({
                     capacity: parseInt(e.target.value) || 40,
                   })
                 }
-                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px] disabled:opacity-60"
               />
             </div>
 
@@ -2055,6 +2285,7 @@ export default function ClassHubClient({
               </label>
               <select
                 id="edit-section-room-select"
+                disabled={!canEditStructure}
                 value={editingSection.roomId}
                 onChange={(e) => {
                   const nextId = e.target.value;
@@ -2065,7 +2296,7 @@ export default function ClassHubClient({
                     roomNumber: matched ? matched.code : "",
                   });
                 }}
-                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
+                className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-card px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px] disabled:opacity-60"
               >
                 <option value="">Unassigned / आवंटित नहीं</option>
                 {!editingSection.roomId && editingSection.roomNumber && (

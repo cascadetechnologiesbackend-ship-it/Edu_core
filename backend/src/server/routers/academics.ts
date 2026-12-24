@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { createTRPCRouter, protectedProcedure } from "../trpc";
+import { createTRPCRouter, protectedProcedure, withRole } from "../trpc";
 import { db } from "@schoolmitra/database";
-import { schools } from "@schoolmitra/database/schema";
-import { eq } from "drizzle-orm";
+import { schools, sections } from "@schoolmitra/database/schema";
+import { and, eq } from "drizzle-orm";
 import {
   rolloverConfigSchema,
   saveClassSubjectLanguageSchema,
@@ -127,6 +127,10 @@ function toActor(ctx: any, schoolId: string) {
   };
 }
 
+const teacherAllocationProcedure = protectedProcedure.use(
+  withRole(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "HR_MANAGER"]),
+);
+
 export const academicsRouter = createTRPCRouter({
   // ─── Page Data Assemblers ───────────────────────────────────────────────────
   getHubPageData: protectedProcedure.query(async ({ ctx }) => {
@@ -183,7 +187,7 @@ export const academicsRouter = createTRPCRouter({
       return await saveClassroom(toActor(ctx, schoolId), input);
     }),
 
-  saveSection: protectedProcedure
+  saveSection: teacherAllocationProcedure
     .input(
       z.object({
         id: z.string().uuid().optional(),
@@ -198,6 +202,42 @@ export const academicsRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const schoolId = await resolveSchoolId(ctx);
+      if (ctx.session?.user?.role === "HR_MANAGER") {
+        if (!input.id) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "HR Managers can only assign or change class teachers on existing sections.",
+          });
+        }
+        const existingSection = await db.query.sections.findFirst({
+          where: and(eq(sections.id, input.id), eq(sections.schoolId, schoolId)),
+        });
+        if (!existingSection) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Section not found." });
+        }
+        const nameChanged = input.name.trim() !== existingSection.name.trim();
+        const capChanged =
+          input.capacity !== undefined && input.capacity !== existingSection.capacity;
+        const roomIdChanged =
+          input.roomId !== undefined && (input.roomId ?? null) !== (existingSection.roomId ?? null);
+        const roomNumChanged =
+          input.roomNumber !== undefined &&
+          (input.roomNumber ?? null) !== (existingSection.roomNumber ?? null);
+        if (nameChanged || capChanged || roomIdChanged || roomNumChanged) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message:
+              "HR Managers cannot modify structural section fields (name, capacity, or room).",
+          });
+        }
+        return await upsertClassTeacherAssignmentCore(toActor(ctx, schoolId), {
+          sectionId: input.id,
+          teacherId: input.classTeacherId ?? null,
+          role: "PRIMARY",
+          forceTransfer: input.forceTransfer,
+          source: "hr_class_hub",
+        });
+      }
       return await saveSection(toActor(ctx, schoolId), input);
     }),
 
@@ -235,7 +275,7 @@ export const academicsRouter = createTRPCRouter({
       return await getClassSubjects(schoolId, input.classId);
     }),
 
-  saveClassSubject: protectedProcedure
+  saveClassSubject: teacherAllocationProcedure
     .input(
       z.object({
         id: z.string().uuid().optional(),
@@ -249,6 +289,24 @@ export const academicsRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const schoolId = await resolveSchoolId(ctx);
+      if (ctx.session?.user?.role === "HR_MANAGER") {
+        if (!input.id) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "HR Managers can only assign or change teachers on existing class subjects.",
+          });
+        }
+        return await setClassSubjectLead({
+          classSubjectId: input.id,
+          teacherId: input.assignedTeacherId ?? null,
+          ...(input.overrideReason !== undefined
+            ? { overrideReason: input.overrideReason }
+            : {}),
+          recordAudit: true,
+          schoolId,
+          actor: toActor(ctx, schoolId),
+        });
+      }
       return await saveClassSubject(toActor(ctx, schoolId), input);
     }),
 
@@ -463,7 +521,7 @@ export const academicsRouter = createTRPCRouter({
         return await getSectionSubjectTeachers(schoolId, input.classSubjectId);
       }),
 
-    assignSectionTeacher: protectedProcedure
+    assignSectionTeacher: teacherAllocationProcedure
       .input(
         z.object({
           classSubjectId: z.string().uuid(),
@@ -496,16 +554,20 @@ export const academicsRouter = createTRPCRouter({
       .query(async ({ ctx, input }) => {
         const schoolId = await resolveSchoolId(ctx);
         if (
-          !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "TEACHER"].includes(
-            ctx.session.user.role,
-          )
+          ![
+            "SUPER_ADMIN",
+            "SCHOOL_ADMIN",
+            "PRINCIPAL",
+            "HR_MANAGER",
+            "TEACHER",
+          ].includes(ctx.session.user.role)
         ) {
           throw new TRPCError({ code: "FORBIDDEN", message: "Access denied" });
         }
         return await getClassTeacherAssignments(schoolId, input?.sectionId);
       }),
 
-    checkConflict: protectedProcedure
+    checkConflict: teacherAllocationProcedure
       .input(
         z.object({
           teacherId: z.string().uuid(),
@@ -523,7 +585,7 @@ export const academicsRouter = createTRPCRouter({
         );
       }),
 
-    upsert: protectedProcedure
+    upsert: teacherAllocationProcedure
       .input(
         z.object({
           sectionId: z.string().uuid(),
@@ -536,13 +598,6 @@ export const academicsRouter = createTRPCRouter({
         }),
       )
       .mutation(async ({ ctx, input }) => {
-        if (
-          !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(
-            ctx.session.user.role,
-          )
-        ) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Access denied" });
-        }
         const schoolId = await resolveSchoolId(ctx);
         return await upsertClassTeacherAssignmentCore(
           toActor(ctx, schoolId),
@@ -550,7 +605,7 @@ export const academicsRouter = createTRPCRouter({
         );
       }),
 
-    setLead: protectedProcedure
+    setLead: teacherAllocationProcedure
       .input(
         z.object({
           classSubjectId: z.string().uuid(),
@@ -562,13 +617,6 @@ export const academicsRouter = createTRPCRouter({
         }),
       )
       .mutation(async ({ ctx, input }) => {
-        if (
-          !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(
-            ctx.session.user.role,
-          )
-        ) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Access denied" });
-        }
         const schoolId = await resolveSchoolId(ctx);
         return await setClassSubjectLead({
           classSubjectId: input.classSubjectId,

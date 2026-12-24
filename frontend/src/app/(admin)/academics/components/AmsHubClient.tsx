@@ -178,6 +178,7 @@ export default function AmsHubClient({
     primary: 0,
     middle_school: 0,
     high_school: 0,
+    senior_secondary: 0,
   };
 
   classList.forEach((c) => {

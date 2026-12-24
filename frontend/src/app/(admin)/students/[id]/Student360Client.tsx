@@ -32,6 +32,10 @@ const PromoteStudentModal = dynamic(
   () => import("./class-history/PromoteStudentModal").then((m) => m.PromoteStudentModal),
   { ssr: false }
 );
+const EditStudentProfileModal = dynamic(
+  () => import("./EditStudentProfileModal").then((m) => m.EditStudentProfileModal),
+  { ssr: false }
+);
 import { generateInvoicesForStudent } from "./fees/actions";
 import { verifyStudentDocument, rejectStudentDocument } from "../actions";
 import { IdentityHeader } from "@/components/ui/IdentityHeader";
@@ -653,6 +657,7 @@ export function Student360Client({
 
           {/* Action Row obeying Apple One-Tint Law */}
           <div className="flex items-center gap-2 flex-wrap">
+            {canMutate && <EditStudentProfileModal student={data} />}
             <PromoteStudentModal
               studentId={data.id}
               schoolId={schoolId}
@@ -1207,7 +1212,9 @@ export function Student360Client({
             <div className="flex items-center gap-4 self-start sm:self-auto">
               <div className="text-right">
                 <span className="text-2xl font-extrabold text-primary tabular-nums">
-                  {data.attendanceSummary.percentage}%
+                  {data.attendanceSummary.total > 0 && data.attendanceSummary.percentage !== null
+                    ? `${data.attendanceSummary.percentage}%`
+                    : "—"}
                 </span>
                 <span className="text-[11px] text-gray-400 block font-semibold">
                   Overall Present

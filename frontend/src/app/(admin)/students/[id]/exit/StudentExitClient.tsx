@@ -171,28 +171,28 @@ export default function StudentExitClient({
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
             href={`/students/${workspace.student.id}`}
-            className="text-sm font-medium text-blue-700 hover:underline"
+            className="text-sm font-medium text-[#007AFF] dark:text-[#0A84FF] hover:underline"
           >
             &larr; Back to Student 360
           </Link>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
             Student Exit &amp; Transfer Certificate — {workspace.student.name}
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted-foreground mt-0.5">
             Admission No: {workspace.student.admissionNumber}
             {workspace.student.penNumber ? ` | PEN: ${workspace.student.penNumber}` : ""}
             {workspace.scholarRegisterSerial ? ` | Scholar Reg #${workspace.scholarRegisterSerial}` : ""}
           </p>
         </div>
         <span
-          className={`rounded-full px-3 py-1 text-xs font-semibold ${
+          className={`rounded-full px-3 py-1 text-xs font-semibold border ${
             workspace.student.isActive
-              ? "bg-emerald-100 text-emerald-800"
-              : "bg-slate-200 text-slate-700"
+              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+              : "bg-muted text-muted-foreground border-border/60"
           }`}
         >
           {workspace.student.isActive ? "ACTIVE" : `EXITED (${workspace.student.leavingDate || ""})`}
@@ -201,48 +201,48 @@ export default function StudentExitClient({
 
       {message && (
         <div
-          className={`rounded-lg border p-3 text-sm ${
+          className={`rounded-xl border p-3.5 text-sm font-medium ${
             message.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-red-200 bg-red-50 text-red-700"
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
           }`}
         >
           {message.text}
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="text-base font-semibold text-slate-900">Department NOC &amp; Statutory Policy</h2>
+      <div className="rounded-2xl border border-border/50 bg-card p-5 shadow-xs">
+        <h2 className="text-base font-semibold text-foreground">Department NOC &amp; Statutory Policy</h2>
         <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs text-slate-500">Library Pending Books</p>
-            <p className="font-semibold text-slate-900">{workspace.noc.libraryPendingBooks}</p>
+          <div className="rounded-xl bg-muted/40 border border-border/40 p-3">
+            <p className="text-xs text-muted-foreground">Library Pending Books</p>
+            <p className="font-semibold text-foreground mt-0.5">{workspace.noc.libraryPendingBooks}</p>
           </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs text-slate-500">Active Bus Passes</p>
-            <p className="font-semibold text-slate-900">{workspace.noc.transportActivePasses}</p>
+          <div className="rounded-xl bg-muted/40 border border-border/40 p-3">
+            <p className="text-xs text-muted-foreground">Active Bus Passes</p>
+            <p className="font-semibold text-foreground mt-0.5">{workspace.noc.transportActivePasses}</p>
           </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs text-slate-500">Active Hostel</p>
-            <p className="font-semibold text-slate-900">{workspace.noc.hostelActiveAllocations}</p>
+          <div className="rounded-xl bg-muted/40 border border-border/40 p-3">
+            <p className="text-xs text-muted-foreground">Active Hostel</p>
+            <p className="font-semibold text-foreground mt-0.5">{workspace.noc.hostelActiveAllocations}</p>
           </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs text-slate-500">TC Dues Policy</p>
-            <p className="font-semibold text-slate-900">{workspace.tcDuesPolicy}</p>
+          <div className="rounded-xl bg-muted/40 border border-border/40 p-3">
+            <p className="text-xs text-muted-foreground">TC Dues Policy</p>
+            <p className="font-semibold text-foreground text-xs break-all mt-0.5">{workspace.tcDuesPolicy}</p>
           </div>
         </div>
       </div>
 
       {!openRequest && workspace.student.isActive && (
-        <form onSubmit={handleInitiate} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="text-base font-semibold text-slate-900">Step 1: Initiate Exit Request (Maker)</h2>
+        <form onSubmit={handleInitiate} className="space-y-4 rounded-2xl border border-border/50 bg-card p-5 shadow-xs">
+          <h2 className="text-base font-semibold text-foreground">Step 1: Initiate Exit Request (Maker)</h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-slate-700">Exit Type</label>
+              <label className="block text-sm font-medium text-foreground">Exit Type</label>
               <select
                 value={exitType}
                 onChange={(e) => setExitType(e.target.value as any)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border/60 bg-background text-foreground px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30"
               >
                 <option value="TRANSFER">Transfer (TC)</option>
                 <option value="GRADUATION">Graduation / Pass-out</option>
@@ -252,48 +252,63 @@ export default function StudentExitClient({
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700">Effective Leaving Date</label>
+              <label className="block text-sm font-medium text-foreground">Effective Leaving Date</label>
               <input
                 type="date"
                 value={effectiveLeavingDate}
                 onChange={(e) => setEffectiveLeavingDate(e.target.value)}
                 required
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border/60 bg-background text-foreground px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700">Reason for Leaving</label>
+            <label className="block text-sm font-medium text-foreground">Reason for Leaving</label>
             <input
               type="text"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               required
               placeholder="Parent transfer / relocation"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1.5 w-full rounded-xl border border-border/60 bg-background text-foreground placeholder:text-muted-foreground px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30"
             />
           </div>
 
-          <div className="flex flex-wrap gap-6 text-sm">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={libraryNoc} onChange={(e) => setLibraryNoc(e.target.checked)} />
-              Library NOC Confirmed
+          <div className="flex flex-wrap gap-6 text-sm text-foreground pt-1">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={libraryNoc}
+                onChange={(e) => setLibraryNoc(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#007AFF]"
+              />
+              <span>Library NOC Confirmed</span>
             </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={transportNoc} onChange={(e) => setTransportNoc(e.target.checked)} />
-              Transport NOC Confirmed
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={transportNoc}
+                onChange={(e) => setTransportNoc(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#007AFF]"
+              />
+              <span>Transport NOC Confirmed</span>
             </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={hostelNoc} onChange={(e) => setHostelNoc(e.target.checked)} />
-              Hostel NOC Confirmed
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hostelNoc}
+                onChange={(e) => setHostelNoc(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#007AFF]"
+              />
+              <span>Hostel NOC Confirmed</span>
             </label>
           </div>
 
           <button
             type="submit"
             disabled={busy}
-            className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+            className="rounded-xl bg-[#007AFF] dark:bg-[#0A84FF] px-5 py-2.5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50 transition shadow-xs"
           >
             {busy ? "Submitting..." : "Initiate Exit Request"}
           </button>
@@ -301,19 +316,19 @@ export default function StudentExitClient({
       )}
 
       {openRequest && (
-        <div className="space-y-4 rounded-xl border border-blue-200 bg-blue-50/40 p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-900">
+        <div className="space-y-4 rounded-2xl border border-[#007AFF]/30 bg-[#007AFF]/5 dark:bg-[#0A84FF]/10 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-foreground">
               Active Exit Request ({openRequest.status})
             </h2>
-            <span className="text-xs font-medium text-slate-600">
+            <span className="text-xs font-medium text-muted-foreground">
               Leaving Date: {openRequest.effectiveLeavingDate}
             </span>
           </div>
-          <p className="text-sm text-slate-700">
+          <p className="text-sm text-foreground/90">
             Type: <strong>{openRequest.exitType}</strong> | Reason: {openRequest.reason}
           </p>
-          <p className="text-sm text-slate-700">
+          <p className="text-sm text-foreground/90">
             Outstanding Fees: ₹{(Number(openRequest.outstandingFeesPaise) / 100).toFixed(2)}
             {openRequest.feeCapApplied ? " (Capped under RTE Act Sec 5)" : ""}
           </p>
@@ -321,7 +336,7 @@ export default function StudentExitClient({
           {openRequest.status === "DRAFT" && (
             <div className="pt-2">
               {openRequest.preparedById === currentUserId ? (
-                <p className="text-sm font-medium text-amber-800">
+                <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
                   Maker-checker rule: A different staff member or Principal must verify this exit request.
                 </p>
               ) : (
@@ -329,7 +344,7 @@ export default function StudentExitClient({
                   type="button"
                   disabled={busy}
                   onClick={() => handleCheck(openRequest.id)}
-                  className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+                  className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition"
                 >
                   Verify Clearance &amp; Apply Dues Policy (Checker)
                 </button>
@@ -338,23 +353,23 @@ export default function StudentExitClient({
           )}
 
           {openRequest.status === "FEES_CHECKED" && (
-            <div className="space-y-3 border-t border-blue-200 pt-3">
-              <h3 className="text-sm font-semibold text-slate-900">
+            <div className="space-y-3 border-t border-border/40 pt-3">
+              <h3 className="text-sm font-semibold text-foreground">
                 Step 3: Issue 23-Field Transfer Certificate (Principal Only)
               </h3>
               {!isPrincipal ? (
-                <p className="text-sm text-amber-800">
+                <p className="text-sm text-amber-600 dark:text-amber-400">
                   Awaiting Principal sign-off to issue Transfer Certificate.
                 </p>
               ) : (
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-medium text-slate-700">Conduct Grade</label>
+                      <label className="block text-xs font-medium text-foreground">Conduct Grade</label>
                       <select
                         value={conductGrade}
                         onChange={(e) => setConductGrade(e.target.value as any)}
-                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        className="mt-1 w-full rounded-xl border border-border/60 bg-background text-foreground px-3 py-2 text-sm"
                       >
                         <option value="A">A (Excellent)</option>
                         <option value="B">B (Good)</option>
@@ -363,11 +378,11 @@ export default function StudentExitClient({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-700">Promotion Status</label>
+                      <label className="block text-xs font-medium text-foreground">Promotion Status</label>
                       <select
                         value={promotionStatus}
                         onChange={(e) => setPromotionStatus(e.target.value as any)}
-                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        className="mt-1 w-full rounded-xl border border-border/60 bg-background text-foreground px-3 py-2 text-sm"
                       >
                         <option value="PROMOTED">Promoted</option>
                         <option value="DETAINED">Detained</option>
@@ -380,13 +395,13 @@ export default function StudentExitClient({
                     value={remarks}
                     onChange={(e) => setRemarks(e.target.value)}
                     placeholder="Optional TC remarks"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-border/60 bg-background text-foreground placeholder:text-muted-foreground px-3 py-2 text-sm"
                   />
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => handleIssueTc(openRequest.id)}
-                    className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                    className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
                   >
                     {busy ? "Issuing..." : "Issue Official Transfer Certificate"}
                   </button>
@@ -398,30 +413,30 @@ export default function StudentExitClient({
       )}
 
       {workspace.certificates.length > 0 && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="text-base font-semibold text-slate-900 mb-3">
+        <div className="rounded-2xl border border-border/50 bg-card p-5 shadow-xs">
+          <h2 className="text-base font-semibold text-foreground mb-3">
             Issued Transfer Certificates
           </h2>
           <div className="space-y-3">
             {workspace.certificates.map((tc) => (
               <div
                 key={tc.id}
-                className="flex flex-col gap-2 rounded-lg border border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-2 rounded-xl border border-border/40 bg-muted/25 p-3.5 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div>
-                  <p className="text-sm font-bold text-slate-900">
+                  <p className="text-sm font-bold text-foreground">
                     {tc.tcNumber}
                     {tc.isDuplicate ? " (DUPLICATE)" : ""}
                     {tc.isRevoked ? " [REVOKED]" : ""}
                   </p>
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-muted-foreground">
                     Issued: {tc.issueDate} | Class: {tc.classAtLeaving} | Hash: {tc.verificationHash.slice(0, 12)}…
                   </p>
                   {workspace.schoolSlug && (
                     <Link
                       href={`/verify-tc/${workspace.schoolSlug}?h=${tc.verificationHash}`}
                       target="_blank"
-                      className="text-xs font-medium text-blue-700 hover:underline"
+                      className="text-xs font-medium text-[#007AFF] dark:text-[#0A84FF] hover:underline"
                     >
                       Open Public Verification Link
                     </Link>
@@ -433,7 +448,7 @@ export default function StudentExitClient({
                       type="button"
                       disabled={busy}
                       onClick={() => handleDuplicate(tc.id)}
-                      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="rounded-lg border border-border/60 bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition"
                     >
                       Issue Duplicate
                     </button>
@@ -441,7 +456,7 @@ export default function StudentExitClient({
                       type="button"
                       disabled={busy}
                       onClick={() => handleRevoke(tc.id)}
-                      className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                      className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition"
                     >
                       Revoke
                     </button>
