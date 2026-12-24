@@ -374,7 +374,7 @@ function parseDateFilter(val: unknown): Date | null {
 }
 
 async function fetchSchoolInfo(tx: any, schoolId: string): Promise<SchoolInfo> {
-  const { schools } = await import("@/db/schema");
+  const { schools } = await import("@schoolmitra/database/schema");
   const s = await tx.query.schools.findFirst({
     where: eq(schools.id, schoolId),
     columns: {
@@ -419,7 +419,7 @@ async function fetchEntityRows(
 
   switch (entityType) {
     case "STUDENTS": {
-      const { students, classes, sections, studentFamilyMembers } = await import("@/db/schema");
+      const { students, classes, sections, studentFamilyMembers } = await import("@schoolmitra/database/schema");
       const conditions: any[] = [eq(students.schoolId, schoolId), isNull(students.deletedAt)];
       if (filters.classId) conditions.push(eq(students.currentClassId, String(filters.classId)));
       if (filters.sectionId) conditions.push(eq(students.currentSectionId, String(filters.sectionId)));
@@ -491,7 +491,7 @@ async function fetchEntityRows(
 
     case "STAFF":
     case "TEACHERS": {
-      const { staff, departments, designations } = await import("@/db/schema");
+      const { staff, departments, designations } = await import("@schoolmitra/database/schema");
       const conditions: any[] = [eq(staff.schoolId, schoolId), isNull(staff.deletedAt)];
       if (fromDate) conditions.push(gte(staff.joiningDate, fromDate));
       if (toDate) conditions.push(lte(staff.joiningDate, toDate));
@@ -558,7 +558,7 @@ async function fetchEntityRows(
     }
 
     case "CLASSES": {
-      const { classes, sections } = await import("@/db/schema");
+      const { classes, sections } = await import("@schoolmitra/database/schema");
       const [classRows, sectionRows] = await Promise.all([
         tx.query.classes.findMany({
           where: and(eq(classes.schoolId, schoolId), isNull(classes.deletedAt)),
@@ -588,7 +588,7 @@ async function fetchEntityRows(
     }
 
     case "SUBJECTS": {
-      const { subjects } = await import("@/db/schema");
+      const { subjects } = await import("@schoolmitra/database/schema");
       const rows = await tx.query.subjects.findMany({
         where: and(eq(subjects.schoolId, schoolId), isNull(subjects.deletedAt)),
         limit: 5000,
@@ -606,7 +606,7 @@ async function fetchEntityRows(
     }
 
     case "FEE_HEADS": {
-      const { feeHeads } = await import("@/db/schema");
+      const { feeHeads } = await import("@schoolmitra/database/schema");
       const rows = await tx.query.feeHeads.findMany({
         where: and(eq(feeHeads.schoolId, schoolId), isNull(feeHeads.deletedAt)),
         orderBy: (fh: any, { asc }: any) => [asc(fh.priority)],
@@ -625,7 +625,7 @@ async function fetchEntityRows(
     }
 
     case "FEE_STRUCTURES": {
-      const { feeStructures, classes, feeHeads, academicYears } = await import("@/db/schema");
+      const { feeStructures, classes, feeHeads, academicYears } = await import("@schoolmitra/database/schema");
       const conditions: any[] = [eq(feeStructures.schoolId, schoolId), isNull(feeStructures.deletedAt)];
       if (filters.academicYearId) {
         conditions.push(eq(feeStructures.academicYearId, String(filters.academicYearId)));
@@ -658,7 +658,7 @@ async function fetchEntityRows(
     }
 
     case "FEE_INVOICES": {
-      const { feeInvoices, students } = await import("@/db/schema");
+      const { feeInvoices, students } = await import("@schoolmitra/database/schema");
       const conditions: any[] = [eq(feeInvoices.schoolId, schoolId), isNull(feeInvoices.deletedAt)];
       if (filters.academicYearId) {
         conditions.push(eq(feeInvoices.academicYearId, String(filters.academicYearId)));
@@ -703,7 +703,7 @@ async function fetchEntityRows(
     }
 
     case "FEE_PAYMENTS": {
-      const { feePayments, feeInvoices, students } = await import("@/db/schema");
+      const { feePayments, feeInvoices, students } = await import("@schoolmitra/database/schema");
       const conditions: any[] = [
         eq(feePayments.schoolId, schoolId),
         eq(feePayments.isCancelled, false),
@@ -751,7 +751,7 @@ async function fetchEntityRows(
     }
 
     case "FEE_REFUNDS": {
-      const { feeRefunds, feePayments, students } = await import("@/db/schema");
+      const { feeRefunds, feePayments, students } = await import("@schoolmitra/database/schema");
       const conditions: any[] = [eq(feeRefunds.schoolId, schoolId)];
       if (fromDate) conditions.push(gte(feeRefunds.createdAt, fromDate));
       if (toDate) conditions.push(lte(feeRefunds.createdAt, toDate));
@@ -802,7 +802,7 @@ async function fetchEntityRows(
         incomeHeads,
         expenseVouchers,
         expenseHeads,
-      } = await import("@/db/schema");
+      } = await import("@schoolmitra/database/schema");
 
       const payConds: any[] = [eq(feePayments.schoolId, schoolId), eq(feePayments.isCancelled, false)];
       if (fromDate) payConds.push(gte(feePayments.paymentDate, fromDate));
@@ -890,7 +890,7 @@ async function fetchEntityRows(
     }
 
     case "ATTENDANCE_OVERRIDE": {
-      const { studentAttendance, students, sections, classes } = await import("@/db/schema");
+      const { studentAttendance, students, sections, classes } = await import("@schoolmitra/database/schema");
       const conditions: any[] = [eq(studentAttendance.schoolId, schoolId)];
       if (fromDate) conditions.push(gte(studentAttendance.attendanceDate, fromDate));
       if (toDate) conditions.push(lte(studentAttendance.attendanceDate, toDate));
@@ -941,7 +941,7 @@ async function fetchEntityRows(
     }
 
     case "EXAM_MARKS": {
-      const { markEntries, exams, students, subjects } = await import("@/db/schema");
+      const { markEntries, exams, students, subjects } = await import("@schoolmitra/database/schema");
       const [markRows, examRows, studentRows, subjectRows] = await Promise.all([
         tx.query.markEntries.findMany({
           where: eq(markEntries.schoolId, schoolId),
@@ -990,7 +990,7 @@ async function fetchEntityRows(
     }
 
     case "AUDIT_LOGS": {
-      const { auditLogs } = await import("@/db/schema");
+      const { auditLogs } = await import("@schoolmitra/database/schema");
       const conditions: any[] = [eq(auditLogs.schoolId, schoolId)];
       if (fromDate) conditions.push(gte(auditLogs.createdAt, fromDate));
       if (toDate) conditions.push(lte(auditLogs.createdAt, toDate));
@@ -1013,7 +1013,7 @@ async function fetchEntityRows(
     }
 
     case "HOLIDAYS": {
-      const { academicCalendarEvents } = await import("@/db/schema");
+      const { academicCalendarEvents } = await import("@schoolmitra/database/schema");
       const rows = await tx.query.academicCalendarEvents.findMany({
         where: and(
           eq(academicCalendarEvents.schoolId, schoolId),
@@ -1030,7 +1030,7 @@ async function fetchEntityRows(
     }
 
     case "SALARY_TEMPLATES": {
-      const { salaryTemplates } = await import("@/db/schema");
+      const { salaryTemplates } = await import("@schoolmitra/database/schema");
       const rows = await tx.query.salaryTemplates.findMany({
         where: eq(salaryTemplates.schoolId, schoolId),
         limit: 500,
@@ -1387,7 +1387,7 @@ async function handleImport(payload: ImportExportJobPayload): Promise<{
       persons,
       auditLogs,
       domainEvents,
-    } = await import("@/db/schema");
+    } = await import("@schoolmitra/database/schema");
 
     // Resolve active academic year once for entities requiring it
     const activeAy =

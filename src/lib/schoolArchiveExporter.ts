@@ -1,6 +1,6 @@
 import { sql, eq, and, inArray } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
-import * as schema from "@/db/schema";
+import * as schema from "@schoolmitra/database/schema";
 import { sanitizeForSpreadsheet } from "./exportService";
 import { decryptData } from "./encryption";
 

@@ -1,9 +1,9 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   academicCalendarEvents,
   examSchedules,
   exams,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, inArray, like, or } from "drizzle-orm";
 import { withTenant } from "./tenant";
 

@@ -29,7 +29,7 @@ import {
   syllabusUnits,
   timetablePeriods,
   timetableSubstitutions,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { insertTenantAuditLogSafely } from "@/lib/auditLogger";
 import { decryptData } from "@/lib/encryption";
 import { evaluateHallTicketEligibilityBatch } from "@/lib/hallTicketEligibility";

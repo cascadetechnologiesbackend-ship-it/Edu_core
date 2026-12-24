@@ -1,8 +1,8 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { schools } from "@schoolmitra/database/schema";
 import { createTRPCRouter, principalProcedure } from "../trpc";
 import { loadIdIssuanceWorkspace } from "@/lib/students/idIssuanceWorkspace";
 import {

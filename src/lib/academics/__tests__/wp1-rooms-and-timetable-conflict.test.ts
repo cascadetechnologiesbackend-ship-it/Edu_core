@@ -118,7 +118,7 @@ function extractStrings(cond: any): string[] {
   return results;
 }
 
-vi.mock("@/db", async (importOriginal) => {
+vi.mock("@schoolmitra/database", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const createExecutor = (tenantSchoolId: string) => ({
     query: {

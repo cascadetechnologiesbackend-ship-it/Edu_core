@@ -1,13 +1,13 @@
 import crypto from "crypto";
 import ExcelJS from "exceljs";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   accountLedgerTransactions,
   bankAccounts,
   bankReconciliationItems,
   chartOfAccounts,
   auditLogs,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { toPaise, fromPaise } from "./feeAssignmentEngine";
 import {

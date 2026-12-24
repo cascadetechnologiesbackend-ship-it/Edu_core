@@ -37,7 +37,7 @@ const mockSectionsFindMany = vi.fn();
 const mockStudentsFindMany = vi.fn();
 const mockFeeInvoicesFindMany = vi.fn();
 
-vi.mock("@/db", () => {
+vi.mock("@schoolmitra/database", () => {
   const mockDb = {
     query: {
       classes: {

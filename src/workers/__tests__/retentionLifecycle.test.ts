@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { executeRetentionPolicy } from "../retention";
-import { db } from "@/db";
-import { students, dataRetentionPolicies } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { students, dataRetentionPolicies } from "@schoolmitra/database/schema";
 
 describe("Data Retention Lifecycle Worker (PF-R92 / Stage S2-F)", () => {
   const schoolId = "a1111111-1111-4111-8111-111111111111";

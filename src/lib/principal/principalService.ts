@@ -6,7 +6,7 @@ import {
   leaveRequests,
   rolloverRuns,
   studentLeaveRequests,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import {
   approveExamScheduleNow,
   rejectExamSchedule,

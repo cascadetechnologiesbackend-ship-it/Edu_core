@@ -9,7 +9,7 @@ import {
   schools,
   studentFamilyMembers,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { decryptData } from "@/lib/encryption";
 import { requireAuth } from "@/lib/serverAuth";
 import { TopperCertificate } from "@/lib/pdf/templates/TopperCertificate";

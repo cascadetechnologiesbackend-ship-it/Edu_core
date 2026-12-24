@@ -7,16 +7,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const backendRoot = path.resolve(__dirname, "..");
 
-const workspaceTsPackages = new Set([
-  "@schoolmitra/validators",
-  "@schoolmitra/dpdp",
-  "@schoolmitra/domain-events",
-  "@schoolmitra/entity-engine",
-]);
-
 /**
- * Bundles local backend TypeScript/TSX modules + raw-TS internal workspace
- * packages while keeping npm packages and compiled `@schoolmitra/database` external.
+ * Bundles local backend TypeScript/TSX modules while keeping npm packages
+ * and compiled `@schoolmitra/*` packages external (resolved via node_modules).
  */
 const externalizeNpmPlugin = {
   name: "externalize-npm-packages",
@@ -34,15 +27,6 @@ const externalizeNpmPlugin = {
     pluginBuild.onResolve({ filter: /^@/ }, (args) => {
       if (args.path.startsWith("@/")) {
         return undefined; // Let esbuild resolve tsconfig @/* path aliases
-      }
-      if (args.path === "@schoolmitra/database" || args.path.startsWith("@schoolmitra/database/")) {
-        return { path: args.path, external: true };
-      }
-      if (args.path.startsWith("@schoolmitra/")) {
-        const pkgName = args.path.split("/").slice(0, 2).join("/");
-        if (workspaceTsPackages.has(pkgName)) {
-          return undefined; // Bundle raw-TS workspace packages
-        }
       }
       return { path: args.path, external: true };
     });

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Pool } from "pg";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   exams,
   examSchedules,
@@ -9,7 +9,7 @@ import {
   students,
   markEntries,
   academicCalendarEvents,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { withTenant } from "../tenant";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";

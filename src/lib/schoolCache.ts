@@ -1,6 +1,6 @@
 import { redis, isRedisAvailable, recordRedisFailure } from "./rateLimiter";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { schools } from "@schoolmitra/database/schema";
 import { eq } from "drizzle-orm";
 import {
   ensureCacheInvalidationSubscriber,

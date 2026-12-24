@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
-import { db } from "@/db";
-import { users, userRoles, roles, superAdminUsers, schools } from "@/db/schema";
-import { staff, designations } from "@/db/schema/hr";
+import { db } from "@schoolmitra/database";
+import { users, userRoles, roles, superAdminUsers, schools } from "@schoolmitra/database/schema";
+import { staff, designations } from "@schoolmitra/database/schema";
 import { eq, sql } from "drizzle-orm";
 import { withAuthContext, withTenant } from "@/lib/tenant";
 import { isDemoEmail } from "@/lib/demoGuardrails";

@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   notices,
   smsLogs,
@@ -10,7 +10,7 @@ import {
   resultSettings,
   examSchedules,
   examClassScopes,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { withTenant } from "./tenant";
 import { dispatchWebPush } from "./webPushDispatcher";

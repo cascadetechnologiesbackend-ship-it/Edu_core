@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   certificates,
@@ -32,7 +32,7 @@ import {
   studentSubjectEnrollments,
   students,
   subjects,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { getClientRequestContext } from "@/lib/requestContext";
 import { decryptData } from "@/lib/encryption";

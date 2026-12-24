@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { studentAttendance, domainEvents } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { studentAttendance, domainEvents } from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 
 export interface AttendanceRecordEntry {

@@ -1,5 +1,5 @@
-import { db, withTenant } from "@/db";
-import { schools, feeInvoices, notices, smsLogs } from "@/db/schema";
+import { db, withTenant } from "@schoolmitra/database";
+import { schools, feeInvoices, notices, smsLogs } from "@schoolmitra/database/schema";
 import { and, eq, inArray, isNull, gt, sql } from "drizzle-orm";
 import { toPaise, fromPaise } from "../lib/feeAssignmentEngine";
 import { getLateFeePolicy } from "../lib/feeHardeningService";

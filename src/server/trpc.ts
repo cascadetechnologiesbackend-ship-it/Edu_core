@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { initTRPC, TRPCError } from "@trpc/server";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import superjson from "superjson";
 import { ZodError } from "zod";
 import type { Role } from "@schoolmitra/validators";

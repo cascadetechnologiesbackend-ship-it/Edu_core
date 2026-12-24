@@ -7,8 +7,8 @@
  * - Anti-Tamper & IDOR Prevention: Cross-section student injections trigger abort and 403.
  */
 
-import { db } from "@/db";
-import { students, sections } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { students, sections } from "@schoolmitra/database/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import {
   resolveTeacherScope,

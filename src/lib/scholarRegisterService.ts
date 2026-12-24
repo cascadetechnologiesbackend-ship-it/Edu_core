@@ -4,7 +4,7 @@ import {
   studentFamilyMembers,
   studentClassHistory,
   classes,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq, asc } from "drizzle-orm";
 import { encryptData, decryptData } from "@/lib/encryption";
 import { getNextSequenceValue } from "@/lib/sequenceGenerator";

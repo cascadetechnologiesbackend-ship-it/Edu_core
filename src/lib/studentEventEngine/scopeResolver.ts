@@ -11,7 +11,7 @@
  * 4. Account Disabled status: detected when linked user row has isActive = false.
  */
 
-import { db, withAuthContext } from "@/db";
+import { db, withAuthContext } from "@schoolmitra/database";
 import {
   students,
   classes,
@@ -20,7 +20,7 @@ import {
   studentSubjectEnrollments,
   classSubjects,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql, inArray } from "drizzle-orm";
 import { decryptData } from "../encryption";
 

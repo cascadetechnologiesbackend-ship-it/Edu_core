@@ -9,7 +9,7 @@ import {
   classes,
   sections,
   schools,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { withTenant, type TenantTransaction } from "./tenant";
 import { decryptData } from "./encryption";

@@ -6,7 +6,7 @@ import {
   ExamAuthorizationError,
   type ExamPermission,
 } from "../examPermissions";
-import { canRoleAccessRoute, ROLE_MODULE_ACCESS_MATRIX } from "../../../../frontend/src/lib/routeGuards";
+import { canRoleAccessRoute, ROLE_MODULE_ACCESS_MATRIX } from "../routeGuards";
 
 describe("Exam Permissions Registry", () => {
   it("SUPER_ADMIN has all 11 permissions", () => {

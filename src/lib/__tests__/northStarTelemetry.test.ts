@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { db } from "@/db";
-import { usageEvents } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { usageEvents } from "@schoolmitra/database/schema";
 import { eq } from "drizzle-orm";
 import {
   assertZeroPII,

@@ -2,7 +2,7 @@ import crypto from "crypto";
 import React from "react";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { renderToStream } from "@react-pdf/renderer";
-import { db, withPlatformContext, withTenant } from "@/db";
+import { db, withPlatformContext, withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   classes,
@@ -17,7 +17,7 @@ import {
   studentFamilyMembers,
   students,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { checkRateLimit } from "@/lib/rateLimiter";
 import { getPresignedDownloadUrl } from "@/lib/storage";
 import { ReceiptPDF, type ReceiptPDFItem } from "@/lib/pdf/templates/ReceiptPDF";

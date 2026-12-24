@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   accountLedgerTransactions,
@@ -12,7 +12,7 @@ import {
   incomeHeads,
   incomeVouchers,
   vouchers,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { decryptData } from "@/lib/encryption";

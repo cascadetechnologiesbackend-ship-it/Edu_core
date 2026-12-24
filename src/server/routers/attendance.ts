@@ -1,8 +1,8 @@
 import { createTRPCRouter, protectedProcedure } from "../trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { schools } from "@schoolmitra/database/schema";
 import { eq } from "drizzle-orm";
 import {
   getAssignedSectionsForActor,

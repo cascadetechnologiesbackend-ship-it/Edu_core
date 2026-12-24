@@ -9,7 +9,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   accountLedgerTransactions,
@@ -32,7 +32,7 @@ import {
   students,
   userRoles,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { logFeeAuditEvent } from "@/lib/auditLogger";
 import { getClientRequestContext } from "@/lib/requestContext";

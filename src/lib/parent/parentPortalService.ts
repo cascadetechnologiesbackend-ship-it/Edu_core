@@ -1,6 +1,6 @@
 import { createHash, randomInt, timingSafeEqual } from "crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   academicYears,
   auditLogs,
@@ -32,7 +32,7 @@ import {
   studentFamilyMembers,
   students,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { getStudentAdvanceBalance } from "@/lib/advanceFeesEngine";
 import { insertTenantAuditLogSafely } from "@/lib/auditLogger";
 import { decryptData } from "@/lib/encryption";

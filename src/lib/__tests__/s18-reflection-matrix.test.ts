@@ -109,7 +109,7 @@ const findTeacherInChunks = (chunks: any[]): string | null => {
   return null;
 };
 
-vi.mock("@/db", () => {
+vi.mock("@schoolmitra/database", () => {
   const mockDb = {
     execute: vi.fn().mockResolvedValue([{ school_id: mockState.schoolId }]),
     query: {
@@ -235,7 +235,7 @@ vi.mock("@/db", () => {
 // ─── 4. Imports for the 6 Consuming Surfaces ──────────────────────────────────
 import { hrAssignClassTeacher, hrAssignSubjectTeacher, getStaffAllocationOverview } from "../hr/hrService";
 import { resolveTeacherScope, assertTeacherCanGradeAssignment } from "@/lib/teacherEventEngine/scopeResolver";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 
 describe("S18 L4: Six-Surface Reflection Matrix & Displacement Suite", () => {
   beforeEach(() => {

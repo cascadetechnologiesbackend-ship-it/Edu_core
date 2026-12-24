@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import crypto from "crypto";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   exams,
   examTypes,
@@ -14,7 +14,7 @@ import {
   rooms,
   students,
   studentMedicalRecords,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 import {

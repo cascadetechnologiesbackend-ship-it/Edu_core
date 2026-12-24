@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { db } from "@/db";
-import { schools, users, userRoles, roles, superAdminUsers } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { schools, users, userRoles, roles, superAdminUsers } from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 import type { Role } from "@schoolmitra/validators";
 import { withTenant, withPlatformContext } from "./tenant";

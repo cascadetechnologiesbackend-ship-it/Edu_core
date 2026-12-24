@@ -1,4 +1,4 @@
-import { db, withAuthContext, withTenant } from "@/db";
+import { db, withAuthContext, withTenant } from "@schoolmitra/database";
 import {
   users,
   userRoles,
@@ -11,7 +11,7 @@ import {
   schools,
   schoolStewardships,
   domainEvents,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql, desc, count } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { decryptData, encryptData, computeSearchHash } from "@/lib/encryption";

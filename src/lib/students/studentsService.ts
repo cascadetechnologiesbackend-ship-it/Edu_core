@@ -34,7 +34,7 @@ import {
   studentFamilyMembers,
   students,
   studentSdmsFacilities,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { withTenant } from "../tenant";
 import {
   computeLegacySearchHash,

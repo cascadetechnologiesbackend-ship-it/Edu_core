@@ -9,7 +9,7 @@ import {
   isNeonDatabaseUrl,
   isTransactionPooledUrl,
   normalizeConnectionString,
-} from "../../../../database/src/neonEnv";
+} from "@schoolmitra/database/neonEnv";
 
 describe("Neon Connection & Pool Config (neon + neon-postgres skills)", () => {
   const originalEnv = { ...process.env };

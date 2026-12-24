@@ -15,8 +15,8 @@
  * - Tenant-isolated: scoped strictly by `school_id` with `withTenant` access checks.
  */
 
-import { db } from "@/db";
-import { usageEvents, schools } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { usageEvents, schools } from "@schoolmitra/database/schema";
 import { and, eq, desc, inArray } from "drizzle-orm";
 import { withTenant } from "./tenant";
 

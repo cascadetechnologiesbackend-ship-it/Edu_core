@@ -83,7 +83,7 @@ vi.mock("@/lib/serverAuth", () => ({
 }));
 
 // ─── 4. Mock Database ──────────────────────────────────────────────────────────
-vi.mock("@/db", () => {
+vi.mock("@schoolmitra/database", () => {
   const mockDb = {
     query: {
       academicYears: {

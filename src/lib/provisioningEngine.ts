@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   schools,
   academicYears,
@@ -15,7 +15,7 @@ import {
   schoolProvisions,
   globalTemplateProfiles,
   bellSchedule,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql, isNull } from "drizzle-orm";
 import { buildDefaultBellScheduleRows } from "@/lib/examBoardBlueprints";
 import { getCanonicalBlueprint, getAllCanonicalBlueprints, CanonicalBlueprint } from "./canonicalBlueprints";

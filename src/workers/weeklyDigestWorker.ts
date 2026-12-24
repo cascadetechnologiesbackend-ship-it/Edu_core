@@ -11,7 +11,7 @@
 
 import { Queue, Worker, type Job } from "bullmq";
 import { getBullMQValkeyConnection } from "../lib/redisConnection";
-import { db, withTenant } from "@/db";
+import { db, withTenant } from "@schoolmitra/database";
 import {
   students,
   studentAttendance,
@@ -19,7 +19,7 @@ import {
   assignmentSubmissions,
   feeInvoices,
   events,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, gte, lte, sql } from "drizzle-orm";
 import type { WeeklyDigestSnapshot } from "../lib/parentEventEngine/types";
 

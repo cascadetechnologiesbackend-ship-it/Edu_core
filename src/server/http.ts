@@ -5,9 +5,9 @@ import fastifyHelmet from "@fastify/helmet";
 import fastifyRateLimit from "@fastify/rate-limit";
 import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
 import { sql, eq } from "drizzle-orm";
-import { db } from "@/db";
-import { schools, users, userRoles, roles, superAdminUsers } from "@/db/schema";
-import { staff, designations } from "@/db/schema/hr";
+import { db } from "@schoolmitra/database";
+import { schools, users, userRoles, roles, superAdminUsers } from "@schoolmitra/database/schema";
+import { staff, designations } from "@schoolmitra/database/schema";
 import { appRouter } from "./root";
 import { createTRPCContext } from "./trpc";
 import {

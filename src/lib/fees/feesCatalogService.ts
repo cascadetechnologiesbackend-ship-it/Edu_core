@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   classes,
@@ -13,7 +13,7 @@ import {
   feeStructures,
   staff,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { logFeeAuditEvent } from "@/lib/auditLogger";
 import { decryptData } from "@/lib/encryption";

@@ -107,7 +107,7 @@ vi.mock("@/lib/hr/teachingStaffService", () => ({
   invalidateTeachingStaffCache: vi.fn(),
 }));
 
-vi.mock("@/db", () => {
+vi.mock("@schoolmitra/database", () => {
   const createChainable = (action: string) => {
     let targetValues: any = null;
     const chain: any = {

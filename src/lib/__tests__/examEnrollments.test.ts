@@ -13,7 +13,7 @@ import {
   type EffectiveSubjectInput,
 } from "../gradeEngine";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   academicYears,
   classes,
@@ -22,7 +22,7 @@ import {
   sections,
   students,
   studentSubjectEnrollments,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, inArray, or } from "drizzle-orm";
 import { withTenant } from "../tenant";
 

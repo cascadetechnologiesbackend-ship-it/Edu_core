@@ -10,7 +10,7 @@
  * - Zero fallback to global students (Defect D6 permanently closed).
  */
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import { students, classes, sections, classTeacherAssignments, staff } from "@schoolmitra/database";
 import { eq, and, asc, inArray } from "drizzle-orm";
 import { decryptData } from "../encryption";

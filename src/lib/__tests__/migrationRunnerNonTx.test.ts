@@ -6,7 +6,7 @@ import {
   isNonTransactionalMigrationSql,
   extractConcurrentIndexNames,
   executePendingMigrations,
-} from "../../../../database/src/migrationRunner";
+} from "@schoolmitra/database/migrationRunner";
 
 describe("Non-Transactional CONCURRENTLY Migration Runner", () => {
   it("detects CONCURRENTLY and -- no-transaction migration SQL accurately", () => {

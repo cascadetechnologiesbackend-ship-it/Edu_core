@@ -14,7 +14,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { withPlatformContext, withTenant } from "@schoolmitra/database/tenant";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   academicCalendarEvents,
   academicYears,
@@ -50,7 +50,7 @@ import {
   users,
   vehicles,
   vendorRegister,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { getCachedSession, requireAuth, requireSchool } from "../serverAuth";
 import { decryptData } from "../encryption";
 import { assertRouteAccess } from "../routeGuards";

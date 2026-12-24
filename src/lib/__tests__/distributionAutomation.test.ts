@@ -5,7 +5,7 @@ import {
 } from "../distributionAutomation";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 import { withTenant } from "../tenant";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   exams,
   examTypes,
@@ -18,7 +18,7 @@ import {
   classSubjects,
   studentSubjectEnrollments,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, inArray } from "drizzle-orm";
 
 const dbUrl =

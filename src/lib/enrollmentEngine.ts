@@ -4,7 +4,7 @@
  * section-wide bulk assignment, and enrollment matrix resolution.
  */
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   studentSubjectEnrollments,
   classSubjects,
@@ -12,7 +12,7 @@ import {
   students,
   classes,
   sections,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql, inArray } from "drizzle-orm";
 import {
   requireExamPermission,

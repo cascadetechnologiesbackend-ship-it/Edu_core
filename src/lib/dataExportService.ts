@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { withTenant } from "./tenant";
-import { auditLogs, dataExportJobs } from "@/db/schema";
+import { auditLogs, dataExportJobs } from "@schoolmitra/database/schema";
 import {
   SCHOOL_EXPORT_REGISTRY,
   estimateExportCounts,

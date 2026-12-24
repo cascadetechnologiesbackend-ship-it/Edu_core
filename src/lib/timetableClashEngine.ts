@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import { withTenant } from "./tenant";
 import {
   examSchedules,
@@ -11,7 +11,7 @@ import {
   roles,
   users,
   staff,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, inArray, isNull } from "drizzle-orm";
 import { normalizeRoomCode } from "./roomsService";
 

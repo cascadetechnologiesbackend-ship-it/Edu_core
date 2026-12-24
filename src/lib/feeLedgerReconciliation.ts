@@ -1,9 +1,9 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   feePayments,
   accountLedgerTransactions,
   chartOfAccounts,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { postSystemVoucher } from "./voucherPostingService";
 

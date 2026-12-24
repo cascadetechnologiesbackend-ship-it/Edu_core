@@ -1,4 +1,4 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import type { BellPeriodType } from "./examBoardBlueprints";
 import {
   bellSchedule,
@@ -20,7 +20,7 @@ import {
   users,
   userRoles,
   roles,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq, desc, asc, isNull, inArray, lte, gte, sql } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { getDayOfWeek } from "@/lib/timetableClashEngine";

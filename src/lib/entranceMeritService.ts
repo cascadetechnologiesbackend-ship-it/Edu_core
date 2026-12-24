@@ -1,4 +1,4 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   admissionApplications,
   auditLogs,
@@ -6,7 +6,7 @@ import {
   entranceAssessments,
   entranceScores,
   waitlist,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { postSystemVoucher } from "./voucherPostingService";
 

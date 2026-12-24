@@ -1,5 +1,5 @@
-import { withTenant } from "@/db";
-import { auditLogs, studentSdmsFacilities } from "@/db/schema";
+import { withTenant } from "@schoolmitra/database";
+import { auditLogs, studentSdmsFacilities } from "@schoolmitra/database/schema";
 import { and, eq } from "drizzle-orm";
 
 const SDMS_FACILITY_ALLOWED_ROLES = new Set([

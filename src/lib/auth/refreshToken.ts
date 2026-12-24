@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { sessions } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { sessions } from "@schoolmitra/database/schema";
 import { eq, and, gt, isNull } from "drizzle-orm";
 import crypto from "crypto";
 

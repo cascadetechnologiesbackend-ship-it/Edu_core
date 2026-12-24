@@ -1,5 +1,5 @@
-import { withTenant } from "@/db";
-import { staff, roles, userRoles, leaveRequests } from "@/db/schema";
+import { withTenant } from "@schoolmitra/database";
+import { staff, roles, userRoles, leaveRequests } from "@schoolmitra/database/schema";
 import { eq, and, desc, lte, gte } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 

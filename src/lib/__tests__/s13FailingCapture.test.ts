@@ -8,7 +8,7 @@ import {
   studentSubjectEnrollments,
   admissionApplications,
   sections,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 import { withTenant } from "../tenant";
 import { generateAdmissionNumber } from "../sequenceGenerator";

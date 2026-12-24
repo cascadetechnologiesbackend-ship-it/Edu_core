@@ -1,4 +1,4 @@
-import { parentTeacherMessages } from "@/db/schema";
+import { parentTeacherMessages } from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { withTenant } from "@/lib/tenant";
 import { scanContentForPII } from "@/lib/pii/scanEnforcement";

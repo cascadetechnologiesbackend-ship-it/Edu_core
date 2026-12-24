@@ -1,13 +1,13 @@
 import { and, desc, eq, gte, lte } from "drizzle-orm";
 import ExcelJS from "exceljs";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   chartOfAccounts,
   costCentres,
   schools,
   vouchers,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { getDayBook } from "@/lib/dayBookService";
 import { getAccountLedgerStatement } from "@/lib/ledgerStatementService";

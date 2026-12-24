@@ -23,7 +23,7 @@
  * 18. Durable Domain Events Outbox Record (Migration 0042 domain_events)
  */
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   persons,
   students,

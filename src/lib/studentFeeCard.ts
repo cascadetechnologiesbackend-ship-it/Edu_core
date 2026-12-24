@@ -27,9 +27,9 @@ import {
   feePayments,
   feeConcessions,
   feeRefunds,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, desc, asc, inArray, isNull } from "drizzle-orm";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 
 function toPaise(val: string | number | null | undefined): number {
   if (val === null || val === undefined) return 0;

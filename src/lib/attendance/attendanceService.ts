@@ -1,4 +1,4 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   sections,
   studentClassHistory,
@@ -10,7 +10,7 @@ import {
   sectionSubjectTeachers,
   staff,
   staffAttendance,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql, inArray, gte, lte, isNull } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { logAuditEvent } from "@/lib/auditLogger";

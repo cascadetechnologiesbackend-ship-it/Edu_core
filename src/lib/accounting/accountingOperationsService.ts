@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   accountLedgerTransactions,
   bankAccounts,
@@ -9,7 +9,7 @@ import {
   expenseVouchers,
   incomeHeads,
   incomeVouchers,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { logFeeAuditEvent } from "@/lib/auditLogger";
 import { invalidateFinanceTags } from "@/lib/financeCache";

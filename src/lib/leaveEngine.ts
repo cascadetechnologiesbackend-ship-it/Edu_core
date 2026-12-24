@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { leaveBalances, leaveTypes, staff } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { leaveBalances, leaveTypes, staff } from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 
 /**

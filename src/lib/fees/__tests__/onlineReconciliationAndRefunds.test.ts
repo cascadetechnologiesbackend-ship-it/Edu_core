@@ -71,7 +71,7 @@ vi.mock("@/lib/voucherPostingService", () => ({
   }),
 }));
 
-vi.mock("@/db", () => ({
+vi.mock("@schoolmitra/database", () => ({
   db: {},
   withTenant: vi.fn(async (_schoolId: string, cb: (tx: typeof mockTx) => any) => cb(mockTx)),
 }));

@@ -6,7 +6,7 @@ import {
   schools,
   sections,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import type {
   RollBatchPolicy,
   SchoolIdentitySettings,

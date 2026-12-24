@@ -132,7 +132,7 @@ function createMockTx() {
 }
 
 const mockTxRef = { current: null as any };
-vi.mock("@/db", () => ({
+vi.mock("@schoolmitra/database", () => ({
   db: {
     query: {
       paymentGatewayLogs: { findFirst: vi.fn(async () => ({ ...state.log })) },

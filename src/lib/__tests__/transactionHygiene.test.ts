@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   classes,
   sections,

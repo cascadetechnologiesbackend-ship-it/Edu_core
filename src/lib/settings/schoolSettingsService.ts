@@ -1,4 +1,4 @@
-import * as dbModule from "@/db";
+import * as dbModule from "@schoolmitra/database";
 
 const getDb = () => dbModule.db;
 const withTenant = <T>(
@@ -36,7 +36,7 @@ import {
   gradeRules,
   reportCardTemplates,
   auditLogs,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, asc, desc, sql } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { z } from "zod";

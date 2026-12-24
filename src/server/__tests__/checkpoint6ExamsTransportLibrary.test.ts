@@ -27,7 +27,7 @@ import {
   userRoles,
   users,
   vehicles,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 
 interface TestActor {
   id: string;

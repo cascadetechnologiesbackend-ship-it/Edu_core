@@ -5,14 +5,14 @@ import {
   removeDatesheetFromCalendar,
 } from "../examCalendarSync";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import { withTenant } from "../tenant";
 import {
   academicCalendarEvents,
   exams,
   examSchedules,
   subjects,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, like } from "drizzle-orm";
 
 const dbUrl =

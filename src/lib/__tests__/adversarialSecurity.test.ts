@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import { sql } from "drizzle-orm";
 import { TenantSecurityService } from "../tenant";
 import crypto from "node:crypto";

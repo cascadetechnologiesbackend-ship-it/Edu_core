@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   exams,
   examSchedules,
@@ -17,7 +17,7 @@ import {
   auditLogs,
   domainEvents,
   type ExamInvigilatorRole,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import {
   and,
   asc,

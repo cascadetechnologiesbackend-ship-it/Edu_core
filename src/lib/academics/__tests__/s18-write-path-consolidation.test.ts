@@ -49,7 +49,7 @@ const mockSections = [
   { id: "sec-B", name: "B", classId: "class-1", schoolId: "school-1", isActive: true },
 ];
 
-vi.mock("@/db", () => {
+vi.mock("@schoolmitra/database", () => {
   const mockDb = {
     query: {
       classSubjects: {

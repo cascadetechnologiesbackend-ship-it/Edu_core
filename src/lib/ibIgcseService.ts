@@ -1,4 +1,4 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   auditLogs,
   classSubjects,
@@ -7,7 +7,7 @@ import {
   ibUnitPlanners,
   mypCriterionScores,
   sectionSubjectTeachers,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq } from "drizzle-orm";
 import { getBoardIdentityForClass } from "./boardProfileService";
 import type { SchoolBoard } from "./examBoardBlueprints";

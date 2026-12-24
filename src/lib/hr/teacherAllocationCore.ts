@@ -1,4 +1,4 @@
-import { db, withTenant } from "@/db";
+import { db, withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   classTeacherAssignments,
@@ -8,7 +8,7 @@ import {
   schools,
   auditLogs,
   domainEvents,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { clearTeacherScopeCache } from "@/lib/teacherEventEngine/scopeResolver";
 import { invalidateTeachingStaffCache } from "./teachingStaffService";

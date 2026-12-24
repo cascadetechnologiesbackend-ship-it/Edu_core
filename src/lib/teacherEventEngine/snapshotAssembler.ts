@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   classes,
   sections,
@@ -20,7 +20,7 @@ import {
   subjects,
   classSubjects,
   lessonPlans,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, or, inArray, isNull, isNotNull, gte, lte, desc, asc } from "drizzle-orm";
 import { resolveTeacherScope } from "./scopeResolver";
 import { decryptData } from "../encryption";

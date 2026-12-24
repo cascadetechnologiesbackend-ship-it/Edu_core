@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   schoolCounters,
   schools,
@@ -7,7 +7,7 @@ import {
   admissionApplications,
   transferCertificates,
   type EmployeeCodeConfig,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { sql, eq, and } from "drizzle-orm";
 import { withTenant } from "./tenant";
 

@@ -1,4 +1,4 @@
-import { db, withTenant } from "@/db";
+import { db, withTenant } from "@schoolmitra/database";
 import {
   feeStructures,
   feeInvoices,
@@ -9,7 +9,7 @@ import {
   academicTerms,
   domainEvents,
   type ProrationMode,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, asc, isNull, sql, inArray } from "drizzle-orm";
 import crypto from "crypto";
 import {
