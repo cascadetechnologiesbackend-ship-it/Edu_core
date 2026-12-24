@@ -9,11 +9,13 @@ import {
   Sun,
   Moon,
   Menu,
+  Settings,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import { secureSignOut } from "@/lib/authClient";
+import { getRoleProfileHref } from "@schoolmitra/validators";
 import { useState, useEffect, useRef } from "react";
 import { useTheme } from "next-themes";
 import dynamic from "next/dynamic";
@@ -43,21 +45,7 @@ interface HeaderProps {
 }
 
 function getProfileHref(role?: string | null): string {
-  switch (role) {
-    case "SUPER_ADMIN":
-      return "/super-admin/dashboard";
-    case "DRIVER":
-      return "/driver/profile";
-    case "TEACHER":
-      return "/teacher/dashboard";
-    case "PARENT":
-      return "/parent/dashboard";
-    case "STUDENT":
-      return "/student/dashboard";
-    case "SCHOOL_ADMIN":
-    default:
-      return "/settings";
-  }
+  return getRoleProfileHref(role);
 }
 
 export function Header({
@@ -286,17 +274,22 @@ export function Header({
         >
           <div
             className="w-7 h-7 rounded-full bg-blue-600 dark:bg-blue-500 flex items-center justify-center
-                        text-white text-xs font-semibold flex-shrink-0 shadow-xs"
+                        text-white text-xs font-semibold flex-shrink-0 shadow-xs overflow-hidden"
             aria-hidden="true"
           >
-            {user?.name?.charAt(0)?.toUpperCase() ?? "U"}
+            {user?.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={user.image} alt="" className="w-full h-full object-cover" />
+            ) : (
+              user?.name?.charAt(0)?.toUpperCase() ?? "U"
+            )}
           </div>
           <div className="hidden md:block text-left min-w-0">
             <p className="text-sm font-medium truncate max-w-[120px] leading-tight">
               {user?.name ?? "User"}
             </p>
             <p className="text-[11px] text-muted-foreground leading-tight">
-              {role ?? "Admin"}
+              {role ? role.replace(/_/g, " ") : "Admin"}
             </p>
           </div>
         </button>
@@ -304,7 +297,7 @@ export function Header({
         {/* Dropdown (Apple menu style) */}
         {userMenuOpen && (
           <div
-            className="absolute right-0 top-full mt-1.5 w-52 bg-card/95 dark:bg-slate-900/95 backdrop-blur-xl border border-border/50
+            className="absolute right-0 top-full mt-1.5 w-56 bg-card/95 backdrop-blur-xl border border-border/50
                         rounded-2xl shadow-level-3 p-1.5 z-50 animate-fade-scale-in"
             role="menu"
             aria-labelledby="user-menu-btn"
@@ -316,14 +309,52 @@ export function Header({
             <Link
               href={profileHref as any}
               prefetch={false}
-              className="w-full flex items-center gap-2 px-3 py-2 text-xs rounded-xl
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-xl
                          hover:bg-muted/70 transition-colors text-foreground font-medium"
               role="menuitem"
               onClick={() => setUserMenuOpen(false)}
             >
-              <User className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" />
-              Profile & Settings
+              <span className="flex items-center gap-2">
+                <User className="w-3.5 h-3.5 text-[#007AFF]" aria-hidden="true" />
+                My Profile
+              </span>
+              <span className="text-[10px] font-mono text-muted-foreground">⌘,</span>
             </Link>
+            {role === "SCHOOL_ADMIN" && (
+              <Link
+                href="/settings"
+                prefetch={false}
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs rounded-xl
+                           hover:bg-muted/70 transition-colors text-foreground font-medium"
+                role="menuitem"
+                onClick={() => setUserMenuOpen(false)}
+              >
+                <Settings className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
+                School Settings
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setTheme(theme === "dark" ? "light" : "dark");
+                setUserMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-xl
+                         hover:bg-muted/70 transition-colors text-foreground font-medium text-left"
+              role="menuitem"
+            >
+              <span className="flex items-center gap-2">
+                {mounted && theme === "dark" ? (
+                  <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                )}
+                Appearance
+              </span>
+              <span className="text-[10px] text-muted-foreground">
+                {mounted && theme === "dark" ? "Dark" : "Light"}
+              </span>
+            </button>
             <hr className="border-border/40 my-1" />
             <button
               onClick={() => {

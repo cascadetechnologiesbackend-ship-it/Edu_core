@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useTransition, useRef, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useTheme } from "next-themes";
 import {
   User,
   Camera,
@@ -29,17 +30,29 @@ import {
   Trash2,
   Eye,
   RefreshCw,
+  Laptop,
+  Lock,
+  AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   updateSelfProfileAction,
   uploadAvatarAction,
+  deleteAvatarAction,
+  changePasswordAction,
+  listMySessionsAction,
+  revokeMySessionAction,
+  revokeAllOtherSessionsAction,
+  getMySecurityEventsAction,
+  updateMyNotificationPreferencesAction,
   getMyOnboardingDocumentsStatus,
   saveMyStaffDocument,
   deleteMyStaffDocument,
   getMyStaffDocumentPreviewUrl,
   type DecryptedSelfProfile,
   type ReadOnlyProfileDetails,
+  type SecurityProfileSummary,
+  type SchoolProfileSummary,
   type OnboardingDocumentsStatus,
   type OnboardingDocRow,
 } from "@/app/actions/profile";
@@ -78,17 +91,84 @@ interface UserProfileViewProps {
   initialProfile: DecryptedSelfProfile;
   initialCompleteness: CompletenessResult;
   initialReadOnlyDetails?: ReadOnlyProfileDetails | undefined;
+  initialSecurity?: SecurityProfileSummary | undefined;
+  initialSchoolSummary?: SchoolProfileSummary | null | undefined;
+}
+
+type ProfileSectionId = "overview" | "personal" | "role" | "documents" | "security";
+
+function getExpiryBadge(dateStr?: string) {
+  if (!dateStr) return null;
+  const daysLeft = Math.ceil((new Date(dateStr).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  if (daysLeft < 0) {
+    return { label: `Expired`, cls: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30" };
+  }
+  if (daysLeft <= 30) {
+    return { label: `${daysLeft}d left`, cls: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30" };
+  }
+  return { label: "Valid", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30" };
 }
 
 export function UserProfileView({
   initialProfile,
   initialCompleteness,
   initialReadOnlyDetails,
+  initialSecurity,
+  initialSchoolSummary,
 }: UserProfileViewProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { setTheme } = useTheme();
   const [profile, setProfile] = useState<DecryptedSelfProfile>(initialProfile);
   const [completeness, setCompleteness] = useState<CompletenessResult>(initialCompleteness);
   const [readOnlyDetails] = useState<ReadOnlyProfileDetails>(initialReadOnlyDetails || {});
+  const [security] = useState<SecurityProfileSummary | undefined>(initialSecurity);
+  const [schoolSummary] = useState<SchoolProfileSummary | null | undefined>(initialSchoolSummary);
+  const isStudentMinor = profile.role === "STUDENT";
 
+  const initialSectionParam = searchParams.get("section") as ProfileSectionId | null;
+  const validSections: ProfileSectionId[] = ["overview", "personal", "role", "documents", "security"];
+  const [activeSection, setActiveSectionState] = useState<ProfileSectionId>(
+    initialSectionParam && validSections.includes(initialSectionParam) ? initialSectionParam : "overview",
+  );
+
+  const setActiveSection = (sec: ProfileSectionId) => {
+    setActiveSectionState(sec);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("section", sec);
+      window.history.replaceState(null, "", url.toString());
+    }
+  };
+
+  // Security & Sessions state
+  const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [pwForm, setPwForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [isChangingPw, setIsChangingPw] = useState(false);
+  const [sessionsList, setSessionsList] = useState<
+    Array<{ id: string; ipAddress: string; userAgent: string; createdAt: string; expiresAt: string; isCurrentSession: boolean }>
+  >([]);
+  const [securityEvents, setSecurityEvents] = useState<
+    Array<{ id: string; action: string; ipAddress: string; createdAt: string }>
+  >([]);
+  const [securityLoaded, setSecurityLoaded] = useState(false);
+
+  // Parent notification prefs state
+  const [quietStart, setQuietStart] = useState(readOnlyDetails.notificationPreferences?.quietHoursStart || "21:00");
+  const [quietEnd, setQuietEnd] = useState(readOnlyDetails.notificationPreferences?.quietHoursEnd || "07:00");
+
+  useEffect(() => {
+    if (activeSection === "security" && !securityLoaded) {
+      setSecurityLoaded(true);
+      Promise.all([
+        listMySessionsAction().catch(() => []),
+        getMySecurityEventsAction().catch(() => []),
+      ]).then(([sess, evts]) => {
+        setSessionsList(sess);
+        setSecurityEvents(evts);
+      });
+    }
+  }, [activeSection, securityLoaded]);
   const [isSaving, startTransition] = useTransition();
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(initialProfile.avatarUrl || null);
@@ -167,35 +247,43 @@ export function UserProfileView({
 
     startTransition(async () => {
       try {
-        const res = await updateSelfProfileAction({
-          firstName: formData.firstName.trim() || undefined,
-          middleName: formData.middleName.trim() || null,
-          lastName: formData.lastName.trim() || undefined,
-          mobile: formData.mobile.trim() || undefined,
-          email: formData.email.trim() || undefined,
-          address: formData.address.trim() || null,
-          emergencyContact: formData.emergencyContact.trim() || null,
-          bloodGroup: formData.bloodGroup.trim() || null,
-          preferredLanguage: formData.preferredLanguage,
-          themePreference: formData.themePreference,
-          hasGivenDpdpConsent: dpdpConsent || undefined,
-        });
+        const payload = isStudentMinor
+          ? {
+              preferredLanguage: formData.preferredLanguage,
+              themePreference: formData.themePreference,
+            }
+          : {
+              firstName: formData.firstName.trim() || undefined,
+              middleName: formData.middleName.trim() || null,
+              lastName: formData.lastName.trim() || undefined,
+              mobile: formData.mobile.trim() || undefined,
+              email: formData.email.trim() || undefined,
+              address: formData.address.trim() || null,
+              emergencyContact: formData.emergencyContact.trim() || null,
+              bloodGroup: (formData.bloodGroup.trim() || null) as any,
+              preferredLanguage: formData.preferredLanguage,
+              themePreference: formData.themePreference,
+              hasGivenDpdpConsent: dpdpConsent || undefined,
+            };
+
+        const res = await updateSelfProfileAction(payload);
 
         if (res.success) {
+          setTheme(formData.themePreference);
           toast.success("Profile updated successfully!");
-          // Optimistically update local profile
           setProfile((prev) => ({
             ...prev,
-            firstName: formData.firstName,
-            middleName: formData.middleName,
-            lastName: formData.lastName,
-            mobile: formData.mobile,
-            address: formData.address,
-            emergencyContact: formData.emergencyContact,
-            bloodGroup: formData.bloodGroup,
+            firstName: isStudentMinor ? prev.firstName : formData.firstName,
+            middleName: isStudentMinor ? prev.middleName : formData.middleName,
+            lastName: isStudentMinor ? prev.lastName : formData.lastName,
+            mobile: isStudentMinor ? prev.mobile : formData.mobile,
+            address: isStudentMinor ? prev.address : formData.address,
+            emergencyContact: isStudentMinor ? prev.emergencyContact : formData.emergencyContact,
+            bloodGroup: isStudentMinor ? prev.bloodGroup : formData.bloodGroup,
             preferredLanguage: formData.preferredLanguage,
             prefersDarkMode: formData.themePreference === "dark",
           }));
+          router.refresh();
         } else {
           toast.error(res.error || "Failed to update profile");
         }
@@ -219,6 +307,39 @@ export function UserProfileView({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12">
+      {/* Apple HIG Segmented Tabs (?section= never collides with Parent ?view=) */}
+      <div className="bg-muted/40 p-1 rounded-2xl border border-border/60 overflow-x-auto no-scrollbar">
+        <nav className="flex items-center gap-1 min-w-max" aria-label="Profile Sections">
+          {(
+            [
+              { id: "overview", label: "Overview", icon: User },
+              { id: "personal", label: "Personal & Contact", icon: Mail },
+              { id: "role", label: "Role Record", icon: Briefcase },
+              { id: "documents", label: "Documents", icon: FileText },
+              { id: "security", label: "Security & Sessions", icon: ShieldCheck },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = activeSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSection(tab.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap ${
+                  active
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? "text-[#007AFF]" : "text-muted-foreground"}`} />
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
       {/* Forced Password Change Notice */}
       {profile.mustChangePassword && (
         <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start justify-between gap-4">
@@ -638,14 +759,35 @@ export function UserProfileView({
       </div>
 
       {/* Save Action Bar */}
-      <div className="flex items-center justify-between pt-2">
-        <Link
-          href="/force-password-change"
-          className="ios-cta-secondary w-full sm:w-auto"
-        >
-          <KeyRound className="w-4 h-4 text-muted-foreground shrink-0" />
-          Change Password
-        </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPwModalOpen(true)}
+            className="ios-cta-secondary w-full sm:w-auto"
+          >
+            <KeyRound className="w-4 h-4 text-muted-foreground shrink-0" />
+            Change Password
+          </button>
+          {avatarUrl && (
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await deleteAvatarAction();
+                if (res.success) {
+                  setAvatarUrl(null);
+                  toast.success("Profile photo removed.");
+                  router.refresh();
+                } else {
+                  toast.error(res.error || "Could not remove photo");
+                }
+              }}
+              className="px-3 py-2 rounded-xl text-xs font-semibold border border-border/60 text-muted-foreground hover:text-rose-500 hover:border-rose-500/40 transition"
+            >
+              Remove Photo
+            </button>
+          )}
+        </div>
 
         <button
           type="button"
@@ -667,10 +809,379 @@ export function UserProfileView({
         </button>
       </div>
 
-      {/* Staff Onboarding Documents Vault (for teachers/staff with a staff record) */}
-      {(profile.role === "TEACHER" || profile.role === "STAFF") && (
-        <StaffOnboardingDocumentsVault />
+      {/* DPDP Minor Student Notice */}
+      {isStudentMinor && (
+        <div className="p-3.5 rounded-xl bg-muted/40 border border-border/60 flex items-start gap-2.5 text-xs text-muted-foreground">
+          <Lock className="w-4 h-4 text-[#007AFF] shrink-0 mt-0.5" />
+          <span>
+            Under DPDP Act 2023 minor-safety rules, legal identity, date of birth, guardian contacts, and statutory documents are managed by your Parent or School Office. You may update your display theme, language, and password.
+          </span>
+        </div>
       )}
+
+      {/* Extended Role & Statutory Record Card */}
+      {activeSection === "role" && (
+        <div className="p-5 rounded-2xl bg-card border border-border/60 space-y-4">
+          <div className="flex items-center justify-between border-b border-border/40 pb-3">
+            <h3 className="text-sm font-semibold text-foreground">Complete Role &amp; Statutory Record</h3>
+            {schoolSummary && (
+              <span className="text-[11px] font-medium text-muted-foreground">
+                {schoolSummary.name} · {schoolSummary.board}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {readOnlyDetails.rollNumber && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40">
+                <span className="text-[10px] uppercase text-muted-foreground block">Roll Number</span>
+                <span className="font-semibold text-foreground font-mono">{readOnlyDetails.rollNumber}</span>
+              </div>
+            )}
+            {readOnlyDetails.contractType && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40">
+                <span className="text-[10px] uppercase text-muted-foreground block">Contract Type</span>
+                <span className="font-semibold text-foreground">{readOnlyDetails.contractType}</span>
+              </div>
+            )}
+            {readOnlyDetails.qualification && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40">
+                <span className="text-[10px] uppercase text-muted-foreground block">Qualification</span>
+                <span className="font-semibold text-foreground">{readOnlyDetails.qualification}</span>
+              </div>
+            )}
+            {readOnlyDetails.experience && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40">
+                <span className="text-[10px] uppercase text-muted-foreground block">Experience</span>
+                <span className="font-semibold text-foreground">{readOnlyDetails.experience}</span>
+              </div>
+            )}
+            {readOnlyDetails.panMasked && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40">
+                <span className="text-[10px] uppercase text-muted-foreground block">PAN (Masked)</span>
+                <span className="font-semibold text-foreground font-mono">{readOnlyDetails.panMasked}</span>
+              </div>
+            )}
+            {readOnlyDetails.bankAccountLast4 && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40">
+                <span className="text-[10px] uppercase text-muted-foreground block">Bank Account</span>
+                <span className="font-semibold text-foreground font-mono">
+                  {readOnlyDetails.bankNameMasked ? `${readOnlyDetails.bankNameMasked} · ` : ""}•••• {readOnlyDetails.bankAccountLast4}
+                </span>
+              </div>
+            )}
+            {readOnlyDetails.penNumber && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40">
+                <span className="text-[10px] uppercase text-muted-foreground block">PEN</span>
+                <span className="font-semibold text-foreground font-mono">{readOnlyDetails.penNumber}</span>
+              </div>
+            )}
+            {readOnlyDetails.apaarMasked && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40">
+                <span className="text-[10px] uppercase text-muted-foreground block">APAAR ID (Masked)</span>
+                <span className="font-semibold text-foreground font-mono">{readOnlyDetails.apaarMasked}</span>
+              </div>
+            )}
+            {readOnlyDetails.vehicleDetails?.fitnessCertExpiryDate && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] uppercase text-muted-foreground block">Fitness Cert Expiry</span>
+                  <span className="font-semibold text-foreground font-mono">{readOnlyDetails.vehicleDetails.fitnessCertExpiryDate}</span>
+                </div>
+                {getExpiryBadge(readOnlyDetails.vehicleDetails.fitnessCertExpiryDate) && (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getExpiryBadge(readOnlyDetails.vehicleDetails.fitnessCertExpiryDate)!.cls}`}>
+                    {getExpiryBadge(readOnlyDetails.vehicleDetails.fitnessCertExpiryDate)!.label}
+                  </span>
+                )}
+              </div>
+            )}
+            {readOnlyDetails.vehicleDetails?.insuranceExpiryDate && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] uppercase text-muted-foreground block">Insurance Expiry</span>
+                  <span className="font-semibold text-foreground font-mono">{readOnlyDetails.vehicleDetails.insuranceExpiryDate}</span>
+                </div>
+                {getExpiryBadge(readOnlyDetails.vehicleDetails.insuranceExpiryDate) && (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getExpiryBadge(readOnlyDetails.vehicleDetails.insuranceExpiryDate)!.cls}`}>
+                    {getExpiryBadge(readOnlyDetails.vehicleDetails.insuranceExpiryDate)!.label}
+                  </span>
+                )}
+              </div>
+            )}
+            {readOnlyDetails.assignedRoute && (
+              <div className="p-3 rounded-xl bg-muted/40 border border-border/40">
+                <span className="text-[10px] uppercase text-muted-foreground block">Assigned Route</span>
+                <span className="font-semibold text-foreground">
+                  {readOnlyDetails.assignedRoute.routeName} ({readOnlyDetails.assignedRoute.stopCount} stops)
+                </span>
+              </div>
+            )}
+          </div>
+
+          {profile.role === "PARENT" && (
+            <div className="pt-3 border-t border-border/40 space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="text-[10px] uppercase text-muted-foreground block mb-1">Quiet Hours Start</label>
+                  <input
+                    type="time"
+                    value={quietStart}
+                    onChange={(e) => setQuietStart(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase text-muted-foreground block mb-1">Quiet Hours End</label>
+                  <input
+                    type="time"
+                    value={quietEnd}
+                    onChange={(e) => setQuietEnd(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await updateMyNotificationPreferencesAction({
+                      quietHoursStart: quietStart,
+                      quietHoursEnd: quietEnd,
+                    });
+                    if (res.success) toast.success("Notification quiet hours saved.");
+                    else toast.error(res.error || "Failed to save preferences.");
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold"
+                >
+                  Save Quiet Hours
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Security & Active Sessions Panel */}
+      {activeSection === "security" && (
+        <div className="p-5 rounded-2xl bg-card border border-border/60 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">Security, 2FA &amp; Active Sessions</h3>
+              <p className="text-xs text-muted-foreground">
+                2FA Status:{" "}
+                <strong className={security?.totpEnabled ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}>
+                  {security?.totpEnabled ? "Enabled (Authenticator App)" : "Not enabled"}
+                </strong>
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPwModalOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold"
+              >
+                Change Password
+              </button>
+              {sessionsList.length > 1 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await revokeAllOtherSessionsAction();
+                    if (res.success) {
+                      toast.success("Signed out of all other devices.");
+                      setSecurityLoaded(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-rose-500/30 text-rose-500 text-xs font-semibold hover:bg-rose-500/10"
+                >
+                  Sign Out Other Devices
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Laptop className="w-3.5 h-3.5" /> Active Devices ({sessionsList.length})
+            </h4>
+            {sessionsList.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No active session records found.</p>
+            ) : (
+              <div className="divide-y divide-border/40 rounded-xl border border-border/50 overflow-hidden">
+                {sessionsList.map((s) => (
+                  <div key={s.id} className="p-3 flex items-center justify-between gap-3 text-xs bg-background/40">
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground truncate">{s.userAgent}</p>
+                      <p className="text-[11px] text-muted-foreground font-mono">
+                        {s.ipAddress} · Started {new Date(s.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    {s.isCurrentSession ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 shrink-0">
+                        Current device
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await revokeMySessionAction(s.id);
+                          if (res.success) {
+                            setSessionsList((prev) => prev.filter((item) => item.id !== s.id));
+                            toast.success("Session revoked.");
+                          } else {
+                            toast.error(res.error || "Could not revoke session.");
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-border/60 text-xs font-semibold text-rose-500 hover:bg-rose-500/10 shrink-0"
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {securityEvents.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5" /> Recent Security Activity
+              </h4>
+              <div className="divide-y divide-border/40 rounded-xl border border-border/50 overflow-hidden">
+                {securityEvents.slice(0, 8).map((ev) => (
+                  <div key={ev.id} className="px-3 py-2 flex items-center justify-between text-xs">
+                    <span className="font-medium text-foreground">{ev.action}</span>
+                    <span className="text-[11px] text-muted-foreground font-mono">
+                      {ev.ipAddress} · {new Date(ev.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Documents Section: Staff Vault for all staff-linked roles; Parent/Student/SuperAdmin clear cards */}
+      {(activeSection === "documents" || activeSection === "overview") &&
+        (readOnlyDetails.hasStaffRecord ||
+          profile.role === "TEACHER" ||
+          profile.role === "STAFF") && <StaffOnboardingDocumentsVault />}
+
+      {activeSection === "documents" && profile.role === "PARENT" && (
+        <div className="p-5 rounded-2xl bg-card border border-border/60 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">Ward Documents</h3>
+            <p className="text-xs text-muted-foreground">
+              View, download verified documents, or upload requested documents for your linked child.
+            </p>
+          </div>
+          <Link
+            href="/parent/documents"
+            className="px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition"
+          >
+            Open Ward Documents
+          </Link>
+        </div>
+      )}
+
+      {activeSection === "documents" && profile.role === "STUDENT" && (
+        <div className="p-5 rounded-2xl bg-card border border-border/60 text-xs text-muted-foreground space-y-1">
+          <p className="text-sm font-semibold text-foreground">Student Documents (Read-Only)</p>
+          <p>
+            Official school documents (Birth Certificate, TC, Marksheets) are managed and verified by your Parent and the School Office under DPDP minor-safety rules.
+          </p>
+        </div>
+      )}
+
+      {activeSection === "documents" && profile.role === "SUPER_ADMIN" && (
+        <div className="p-5 rounded-2xl bg-card border border-border/60 text-xs text-muted-foreground space-y-1">
+          <p className="text-sm font-semibold text-foreground">Platform Operator Account</p>
+          <p>Super Admin accounts do not use a tenant staff document vault. Only your profile avatar is stored.</p>
+        </div>
+      )}
+
+      {/* In-Page Change Password Modal */}
+      <AppModal
+        open={pwModalOpen}
+        onClose={() => setPwModalOpen(false)}
+        size="sm"
+        title="Change Password"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setPwModalOpen(false)}
+              className="px-3.5 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted rounded-xl"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isChangingPw || !pwForm.currentPassword || !pwForm.newPassword}
+              onClick={async () => {
+                setIsChangingPw(true);
+                try {
+                  const resp = await fetch("/api/profile/change-password", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "include",
+                    body: JSON.stringify(pwForm),
+                  });
+                  const res = (await resp.json().catch(() => null)) as {
+                    success?: boolean;
+                    message?: string;
+                  } | null;
+                  if (resp.ok && res?.success) {
+                    toast.success(res.message || "Password updated. You remain signed in on this device.");
+                    setPwModalOpen(false);
+                    setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+                    setSecurityLoaded(false);
+                  } else {
+                    toast.error(res?.message || "Failed to update password.");
+                  }
+                } catch (err: any) {
+                  toast.error(err?.message || "Failed to update password.");
+                } finally {
+                  setIsChangingPw(false);
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50"
+            >
+              {isChangingPw ? "Updating…" : "Update Password"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="block font-semibold text-muted-foreground mb-1">Current Password</label>
+            <input
+              type="password"
+              value={pwForm.currentPassword}
+              onChange={(e) => setPwForm((p) => ({ ...p, currentPassword: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-border bg-background text-foreground"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-muted-foreground mb-1">New Strong Password</label>
+            <input
+              type="password"
+              value={pwForm.newPassword}
+              onChange={(e) => setPwForm((p) => ({ ...p, newPassword: e.target.value }))}
+              placeholder="10+ chars, upper, lower, number, symbol"
+              className="w-full px-3 py-2 rounded-xl border border-border bg-background text-foreground"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-muted-foreground mb-1">Confirm New Password</label>
+            <input
+              type="password"
+              value={pwForm.confirmPassword}
+              onChange={(e) => setPwForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-border bg-background text-foreground"
+            />
+          </div>
+        </div>
+      </AppModal>
     </div>
   );
 }
