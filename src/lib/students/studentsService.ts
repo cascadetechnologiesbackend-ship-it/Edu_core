@@ -40,7 +40,9 @@ import {
   computeLegacySearchHash,
   computeSearchHash,
   decryptData,
+  encryptData,
 } from "../encryption";
+import type { UpdateStudentProfileInput } from "@schoolmitra/validators";
 import { getClientRequestContext } from "../requestContext";
 import { insertTenantAuditLogSafely } from "../auditLogger";
 import { BUCKET_NAME, getSignedDownloadUrl } from "../s3";
@@ -1978,4 +1980,184 @@ export async function generateInvoicesForStudentService(
       message: error?.message || "An error occurred",
     };
   }
+}
+
+export async function updateStudentProfileService(
+  schoolId: string,
+  actor: StudentsActor,
+  input: UpdateStudentProfileInput,
+) {
+  const ALLOWED_EDIT_ROLES = new Set([
+    "SUPER_ADMIN",
+    "SCHOOL_ADMIN",
+    "PRINCIPAL",
+  ]);
+  if (!ALLOWED_EDIT_ROLES.has(actor.role)) {
+    return {
+      success: false as const,
+      message: "Forbidden: You do not have permission to edit student profiles.",
+    };
+  }
+
+  return await withTenant(schoolId, async (tx) => {
+    const existing = await tx.query.students.findFirst({
+      where: and(
+        eq(students.id, input.studentId),
+        eq(students.schoolId, schoolId),
+      ),
+    });
+
+    if (!existing) {
+      return {
+        success: false as const,
+        message: "Student not found in this school.",
+      };
+    }
+
+    const changedFields: string[] = [];
+    const studentPatch: Record<string, any> = {
+      updatedAt: new Date(),
+    };
+
+    const nextFirst = input.firstName.trim();
+    const nextMiddle = input.middleName?.trim() || null;
+    const nextLast = input.lastName.trim();
+
+    studentPatch.firstNameEncrypted = encryptData(nextFirst);
+    studentPatch.firstNameSearchHash = computeSearchHash(nextFirst.toLowerCase());
+    changedFields.push("firstName");
+
+    studentPatch.middleNameEncrypted = nextMiddle ? encryptData(nextMiddle) : null;
+    if (nextMiddle !== undefined) changedFields.push("middleName");
+
+    studentPatch.lastNameEncrypted = encryptData(nextLast);
+    studentPatch.lastNameSearchHash = computeSearchHash(nextLast.toLowerCase());
+    changedFields.push("lastName");
+
+    const parsedDob = new Date(`${input.dateOfBirth}T00:00:00.000Z`);
+    if (!Number.isNaN(parsedDob.getTime())) {
+      studentPatch.dateOfBirth = parsedDob;
+      changedFields.push("dateOfBirth");
+    }
+
+    studentPatch.gender = input.gender;
+    studentPatch.category = input.category;
+    studentPatch.bloodGroup = input.bloodGroup ?? null;
+    changedFields.push("gender", "category", "bloodGroup");
+
+    if (input.state !== undefined) {
+      studentPatch.state = input.state || null;
+      changedFields.push("state");
+    }
+    if (input.district !== undefined) {
+      studentPatch.district = input.district || null;
+      changedFields.push("district");
+    }
+    if (input.pincode !== undefined) {
+      studentPatch.pincode = input.pincode || null;
+      changedFields.push("pincode");
+    }
+    if (input.aadhaarLast4 !== undefined) {
+      studentPatch.aadhaarLast4 = input.aadhaarLast4 || null;
+      changedFields.push("aadhaarLast4");
+    }
+    if (input.penNumber !== undefined) {
+      studentPatch.penNumber = input.penNumber || null;
+      studentPatch.penStatus = input.penNumber ? "PENDING_SDMS_IMPORT" : "MISSING";
+      changedFields.push("penNumber");
+    }
+    if (input.stateStudentCode !== undefined) {
+      studentPatch.stateStudentCode = input.stateStudentCode || null;
+      changedFields.push("stateStudentCode");
+    }
+    if (input.apaarId !== undefined) {
+      studentPatch.apaarId = input.apaarId || null;
+      changedFields.push("apaarId");
+    }
+
+    await tx
+      .update(students)
+      .set(studentPatch)
+      .where(
+        and(eq(students.id, existing.id), eq(students.schoolId, schoolId)),
+      );
+
+    // Update primary guardian contact in student_family_members WITHOUT touching claimed users login record
+    const hasGuardianUpdate =
+      input.guardianName !== undefined ||
+      input.guardianMobile !== undefined ||
+      input.guardianEmail !== undefined;
+
+    if (hasGuardianUpdate) {
+      const familyRows = await tx.query.studentFamilyMembers.findMany({
+        where: and(
+          eq(studentFamilyMembers.studentId, existing.id),
+          eq(studentFamilyMembers.schoolId, schoolId),
+        ),
+      });
+      const primaryGuardian =
+        familyRows.find((f) => f.isPrimaryContact) || familyRows[0] || null;
+
+      if (primaryGuardian) {
+        const gPatch: Record<string, any> = {};
+        if (input.guardianName !== undefined && input.guardianName?.trim()) {
+          gPatch.nameEncrypted = encryptData(input.guardianName.trim());
+          changedFields.push("guardianName");
+        }
+        if (input.guardianMobile !== undefined) {
+          const cleanMob = input.guardianMobile?.trim() || null;
+          gPatch.mobileEncrypted = cleanMob ? encryptData(cleanMob) : null;
+          gPatch.mobileSearchHash = cleanMob
+            ? computeSearchHash(cleanMob)
+            : null;
+          changedFields.push("guardianMobile");
+        }
+        if (input.guardianEmail !== undefined) {
+          const cleanEmail = input.guardianEmail?.trim().toLowerCase() || null;
+          gPatch.emailEncrypted = cleanEmail ? encryptData(cleanEmail) : null;
+          gPatch.emailSearchHash = cleanEmail
+            ? computeSearchHash(cleanEmail)
+            : null;
+          changedFields.push("guardianEmail");
+        }
+
+        if (Object.keys(gPatch).length > 0) {
+          await tx
+            .update(studentFamilyMembers)
+            .set(gPatch)
+            .where(
+              and(
+                eq(studentFamilyMembers.id, primaryGuardian.id),
+                eq(studentFamilyMembers.schoolId, schoolId),
+              ),
+            );
+        }
+      }
+    }
+
+    const reqCtx = getClientRequestContext();
+    await insertTenantAuditLogSafely({
+      schoolId,
+      userId: actor.userId,
+      userEmail: actor.email || "[audit-system]",
+      userRole: actor.role,
+      action: "WRITE",
+      tableName: "students",
+      recordId: existing.id,
+      purposeId: "student_profile_edit",
+      ipAddress: reqCtx.ipAddress,
+      userAgent: reqCtx.userAgent,
+      metadata: {
+        action: "UPDATE_STUDENT_PROFILE",
+        changedFields: Array.from(new Set(changedFields)),
+        editReason: input.editReason?.trim() || null,
+      },
+    });
+
+    return {
+      success: true as const,
+      message: "Student profile updated successfully.",
+      changedFields: Array.from(new Set(changedFields)),
+    };
+  });
 }

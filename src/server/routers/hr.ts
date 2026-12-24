@@ -15,6 +15,7 @@ import {
   getPayrollRunPageData,
   getStaff360PageData,
   getDepartments,
+  seedDepartmentRolePresets,
   createDepartment,
   updateDepartment,
   archiveDepartment,
@@ -548,4 +549,10 @@ export const hrRouter = createTRPCRouter({
         return await previewEmployeeCodeAction(input.role);
       }),
   }),
+
+  seedDepartmentRolePresets: hrAdminProcedure
+    .input(z.object({ packKeys: z.array(z.string().min(1).max(64)).min(1) }))
+    .mutation(async ({ input }) => {
+      return await seedDepartmentRolePresets(input.packKeys);
+    }),
 });

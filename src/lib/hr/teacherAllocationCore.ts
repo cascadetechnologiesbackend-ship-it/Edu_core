@@ -6,6 +6,7 @@ import {
   sectionSubjectTeachers,
   sections,
   schools,
+  timetablePeriods,
   auditLogs,
   domainEvents,
 } from "@schoolmitra/database/schema";
@@ -38,6 +39,8 @@ export interface UpsertClassTeacherResult {
   success: boolean;
   conflict?: ClassTeacherConflictInfo | undefined;
   assignmentId?: string | undefined;
+  unchanged?: boolean | undefined;
+  timetableNotice?: boolean | undefined;
   error?: string | undefined;
 }
 
@@ -218,6 +221,23 @@ export async function upsertClassTeacherAssignmentCore(
   const reqCtx = getClientRequestContext();
 
   const result = await withTenant(schoolId, async (tx) => {
+    if (typeof (tx as any).select === "function") {
+      try {
+        await (tx as any)
+          .select({ id: sections.id })
+          .from(sections)
+          .where(
+            and(
+              eq(sections.id, params.sectionId),
+              eq(sections.schoolId, schoolId),
+            ),
+          )
+          .for("update");
+      } catch {
+        // Mock transaction objects in unit tests may not implement .for("update")
+      }
+    }
+
     if (targetRole === "PRIMARY") {
       if (params.teacherId && params.forceTransfer && !allowMultiSection) {
         const prior = await tx.query.classTeacherAssignments.findFirst({
@@ -305,7 +325,18 @@ export async function upsertClassTeacherAssignmentCore(
             );
         } else if (
           currentActive.teacherId === params.teacherId &&
-          currentActive.effectiveFrom === effectiveFromDate
+          currentActive.effectiveFrom === effectiveFromDate &&
+          (params.notes === undefined || params.notes === currentActive.notes)
+        ) {
+          return {
+            success: true,
+            assignmentId: currentActive.id,
+            unchanged: true,
+          };
+        } else if (
+          currentActive.teacherId === params.teacherId &&
+          currentActive.effectiveFrom === effectiveFromDate &&
+          params.notes !== undefined
         ) {
           await tx
             .update(classTeacherAssignments)
@@ -422,7 +453,27 @@ export async function upsertClassTeacherAssignmentCore(
         status: "PENDING",
       });
 
-      return { success: true, assignmentId };
+      let timetableNotice = false;
+      if (priorActiveTeacherId && priorActiveTeacherId !== params.teacherId) {
+        try {
+          if (typeof (tx.query as any)?.timetablePeriods?.findFirst === "function") {
+            const existingPeriod = await tx.query.timetablePeriods.findFirst({
+              where: and(
+                eq(timetablePeriods.schoolId, schoolId),
+                eq(timetablePeriods.sectionId, params.sectionId),
+                eq(timetablePeriods.teacherId, priorActiveTeacherId),
+                eq(timetablePeriods.isActive, true),
+              ),
+              columns: { id: true },
+            });
+            timetableNotice = Boolean(existingPeriod?.id);
+          }
+        } catch {
+          timetableNotice = false;
+        }
+      }
+
+      return { success: true, assignmentId, timetableNotice };
     } else {
       let assignmentId: string | undefined;
 
@@ -528,16 +579,18 @@ export async function upsertClassTeacherAssignmentCore(
     }
   });
 
-  try {
-    await invalidateTeachingStaffCache(schoolId);
-    if (priorActiveTeacherId && priorActiveTeacherId !== params.teacherId) {
-      clearTeacherScopeCache(priorActiveTeacherId);
-    }
-    if (params.teacherId) {
-      clearTeacherScopeCache(params.teacherId);
-    }
-    clearTeacherScopeCache();
-  } catch {}
+  if (!(result as any).unchanged) {
+    try {
+      await invalidateTeachingStaffCache(schoolId);
+      if (priorActiveTeacherId && priorActiveTeacherId !== params.teacherId) {
+        clearTeacherScopeCache(priorActiveTeacherId);
+      }
+      if (params.teacherId) {
+        clearTeacherScopeCache(params.teacherId);
+      }
+      clearTeacherScopeCache();
+    } catch {}
+  }
 
   return result;
 }

@@ -558,6 +558,9 @@ export async function saveSection(
         .set({
           name: data.name,
           capacity: capacityVal,
+          ...(data.classTeacherId !== undefined
+            ? { classTeacherId: data.classTeacherId || null }
+            : {}),
           ...(roomIdUpdate !== undefined ? { roomId: roomIdUpdate } : {}),
           ...(roomNumberVal !== undefined ? { roomNumber: roomNumberVal } : {}),
           updatedAt: new Date(),
@@ -571,6 +574,9 @@ export async function saveSection(
           classId: data.classId,
           name: data.name,
           capacity: capacityVal,
+          ...(data.classTeacherId !== undefined
+            ? { classTeacherId: data.classTeacherId || null }
+            : {}),
           ...(roomIdUpdate !== undefined ? { roomId: roomIdUpdate } : {}),
           ...(roomNumberVal ? { roomNumber: roomNumberVal } : {}),
         })

@@ -6,6 +6,7 @@ import {
   withRole,
 } from "../trpc";
 import { z } from "zod";
+import { updateStudentProfileSchema } from "@schoolmitra/validators";
 import { students, studentFamilyMembers } from "@schoolmitra/database/schema";
 import { getSignedDownloadUrl } from "@/lib/s3";
 import { eq, and } from "drizzle-orm";
@@ -27,6 +28,7 @@ import {
   rejectStudentDocumentService,
   searchStudentsService,
   updateStudentPhotoService,
+  updateStudentProfileService,
   verifyStudentDocumentService,
 } from "@/lib/students/studentsService";
 import {
@@ -213,6 +215,22 @@ export const studentsRouter = createTRPCRouter({
         schoolId,
         input.studentId,
         input.photoS3Key,
+      );
+    }),
+
+  updateProfile: principalProcedure
+    .input(updateStudentProfileSchema)
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      const user = ctx.session!.user!;
+      return await updateStudentProfileService(
+        schoolId,
+        {
+          userId: user.id,
+          email: user.email || "admin@schoolmitra.internal",
+          role: user.role,
+        },
+        input,
       );
     }),
 

@@ -37,6 +37,7 @@ import {
   count,
   countDistinct,
   gte,
+  or,
 } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { decryptData } from "@/lib/encryption";
@@ -56,10 +57,25 @@ import { getSyllabusUnits } from "./syllabusService";
 import { getSubjectSyllabusProgress } from "./reportsService";
 
 const ADMIN_ROLES = new Set(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
+const ALLOCATION_ROLES = new Set([
+  "SUPER_ADMIN",
+  "SCHOOL_ADMIN",
+  "PRINCIPAL",
+  "HR_MANAGER",
+]);
 
 function assertAdmin(actor: AcademicsActor) {
   if (!ADMIN_ROLES.has(actor.role)) {
     throw new TRPCError({ code: "FORBIDDEN", message: "Access denied" });
+  }
+}
+
+function assertCanAllocateTeachers(actor: AcademicsActor) {
+  if (!ALLOCATION_ROLES.has(actor.role)) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Access denied: teacher allocation permission required.",
+    });
   }
 }
 
@@ -422,7 +438,7 @@ export async function getClassHubOverview(schoolId: string, classId: string) {
 
 export async function getClassHubPageData(actor: AcademicsActor, classId: string) {
   const schoolId = actor.schoolId;
-  const isAdmin = ADMIN_ROLES.has(actor.role);
+  const isAdmin = ALLOCATION_ROLES.has(actor.role);
 
   let allTeachers: any[] = [];
   let teachersError: string | null = null;
@@ -478,17 +494,25 @@ export async function getClassHubPageData(actor: AcademicsActor, classId: string
               },
             })
           : [],
-        csIds.length > 0
+        csIds.length > 0 || secIds.length > 0
           ? tx.query.assignments.findMany({
               where: and(
                 eq(assignments.schoolId, schoolId),
-                inArray(assignments.classSubjectId, csIds),
+                csIds.length > 0 && secIds.length > 0
+                  ? or(
+                      inArray(assignments.classSubjectId, csIds),
+                      inArray(assignments.sectionId, secIds),
+                    )
+                  : csIds.length > 0
+                    ? inArray(assignments.classSubjectId, csIds)
+                    : inArray(assignments.sectionId, secIds),
               ),
               with: {
                 classSubject: { with: { subject: { columns: { name: true } } } },
                 section: { columns: { id: true, name: true } },
               },
-              limit: 30,
+              orderBy: [desc(assignments.createdAt), desc(assignments.id)],
+              limit: 100,
             })
           : [],
         csIds.length > 0
@@ -690,9 +714,15 @@ export async function getClassHubPageData(actor: AcademicsActor, classId: string
         : null,
     }));
 
+    const enrichedAssignments = classAssignments.map((a: any) => ({
+      ...a,
+      teacherName: a.teacherId ? teacherMap.get(a.teacherId) || null : null,
+      status: a.status || "PUBLISHED",
+    }));
+
     return {
       timetable: enrichedTimetable,
-      classAssignments,
+      classAssignments: enrichedAssignments,
       classLessons,
       classAssessments,
       rosterStudents,
@@ -721,7 +751,7 @@ export async function getSubjectWorkspacePageData(
   classSubjectId: string,
 ) {
   const schoolId = actor.schoolId;
-  const isAdmin = ADMIN_ROLES.has(actor.role);
+  const isAdmin = ALLOCATION_ROLES.has(actor.role);
 
   if (actor.role === "TEACHER") {
     await verifyTeacherAccessToClassSubject(actor, classSubjectId);
@@ -895,7 +925,7 @@ export async function assignSectionTeacher(
     removeCoTeacherId?: string | null | undefined;
   },
 ) {
-  assertAdmin(actor);
+  assertCanAllocateTeachers(actor);
   const schoolId = actor.schoolId;
 
   const { cs, sec } = await withTenant(schoolId, async (tx) => {
