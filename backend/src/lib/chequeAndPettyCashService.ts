@@ -613,13 +613,14 @@ export async function bounceChequeInstrument(
 
       if (resolvedAcademicYearId) {
         const penaltyAmtStr = fromPaise(penaltyP);
+        const penaltyInvNumber = `CHQ-BNC-${Date.now().toString().slice(-6)}`;
         const [penaltyInv] = await tx
           .insert(feeInvoices)
           .values({
             schoolId,
             studentId: resolvedStudentId,
             academicYearId: resolvedAcademicYearId,
-            invoiceNumber: `CHQ-BNC-${Date.now().toString().slice(-6)}`,
+            invoiceNumber: penaltyInvNumber,
             grossAmount: penaltyAmtStr,
             discountAmount: "0.00",
             lateFeeAmount: "0.00",
@@ -639,6 +640,23 @@ export async function bounceChequeInstrument(
           })
           .returning({ id: feeInvoices.id });
         bouncePenaltyInvoiceId = penaltyInv?.id || null;
+        if (penaltyInv?.id && penaltyP > 0n) {
+          const { postFeeInvoiceAccrualVoucher } = await import("./erpAccountingPostingService");
+          await postFeeInvoiceAccrualVoucher(
+            schoolId,
+            {
+              invoiceId: penaltyInv.id,
+              studentId: resolvedStudentId,
+              invoiceNumber: penaltyInvNumber,
+              netAmount: penaltyAmtStr,
+              taxAmount: "0.00",
+              isRefundable: false,
+              academicYearId: resolvedAcademicYearId,
+            },
+            null,
+            tx,
+          );
+        }
       }
     }
 
