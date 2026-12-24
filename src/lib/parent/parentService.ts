@@ -25,6 +25,7 @@ import {
   parentFeedCards,
   parentTeacherMessages,
   paymentGatewayLogs,
+  persons,
   profileChangeRequests,
   ptmBookings,
   ptmEvents,
@@ -39,6 +40,7 @@ import {
   studentAttendance,
   studentBusPasses,
   studentDocumentRequests,
+  studentDocuments,
   studentFamilyMembers,
   studentLeaveRequests,
   students,
@@ -1336,10 +1338,40 @@ export async function getParentProfilePageDataForActor(input?: {
       }),
     }));
 
-    const guardianUser = await tx.query.users.findFirst({
-      where: eq(users.id, ctx.userId),
-      columns: { email: true, mobileEncrypted: true },
-    });
+    const [guardianUser, guardianPerson, realDocs] = await Promise.all([
+      tx.query.users.findFirst({
+        where: eq(users.id, ctx.userId),
+        columns: { email: true, mobileEncrypted: true },
+      }),
+      tx.query.persons.findFirst({
+        where: and(eq(persons.userId, ctx.userId), isNull(persons.deletedAt)),
+        columns: { firstNameEncrypted: true, lastNameEncrypted: true },
+      }),
+      tx.query.studentDocuments.findMany({
+        where: and(
+          eq(studentDocuments.schoolId, ctx.schoolId!),
+          eq(studentDocuments.studentId, activeStudent.id),
+          isNull(studentDocuments.deletedAt),
+        ),
+        columns: {
+          id: true,
+          documentType: true,
+          originalFileName: true,
+          isVerified: true,
+          createdAt: true,
+        },
+        orderBy: (t, { desc }) => [desc(t.createdAt)],
+        limit: 20,
+      }),
+    ]);
+
+    const guardianFirst = guardianPerson?.firstNameEncrypted
+      ? safeDecrypt(guardianPerson.firstNameEncrypted) || ""
+      : "";
+    const guardianLast = guardianPerson?.lastNameEncrypted
+      ? safeDecrypt(guardianPerson.lastNameEncrypted) || ""
+      : "";
+    const guardianFullName = `${guardianFirst} ${guardianLast}`.trim();
 
     return {
       className,
@@ -1355,15 +1387,18 @@ export async function getParentProfilePageDataForActor(input?: {
       busPassInfo,
       feesSummary: { totalPending, invoices: invoiceList },
       documentsSummary: {
-        totalUploaded: 3,
-        documents: [
-          { id: "doc-1", title: "Birth Certificate", verified: true },
-          { id: "doc-2", title: "Aadhaar Card Copy", verified: true },
-          { id: "doc-3", title: "Medical Record Form", verified: true },
-        ],
+        totalUploaded: realDocs.length,
+        documents: realDocs.map((d) => ({
+          id: d.id,
+          title: d.originalFileName || d.documentType.replace(/_/g, " "),
+          documentType: d.documentType,
+          verified: Boolean(d.isVerified),
+        })),
       },
       guardian: {
-        name: ctx.email ? ctx.email.split("@")[0]! : "Parent / Guardian",
+        name:
+          guardianFullName ||
+          (ctx.email ? ctx.email.split("@")[0]! : "Parent / Guardian"),
         email: guardianUser?.email || ctx.email || "",
         phone: guardianUser?.mobileEncrypted
           ? safeDecrypt(guardianUser.mobileEncrypted) || null

@@ -1,20 +1,67 @@
 import { z } from "zod";
-import { selfProfileUpdateSchema } from "@schoolmitra/validators";
-import { createTRPCRouter, protectedProcedure, publicProcedure } from "../trpc";
 import {
+  changePasswordSchema,
+  comprehensiveOnboardSchema,
+  selfProfileUpdateSchema,
+  strongPasswordSchema,
+  updateNotificationPreferencesSchema,
+} from "@schoolmitra/validators";
+import { createTRPCRouter, protectedProcedure, publicProcedure } from "../trpc";
+import { hashToken } from "@/lib/auth/refreshToken";
+
+function getRefreshTokenHashFromReq(req: any): string | null {
+  try {
+    const cookiesObj = req?.cookies;
+    let raw: string | undefined;
+    if (cookiesObj) {
+      if (typeof cookiesObj.get === "function") {
+        raw = cookiesObj.get("schoolmitra_refresh")?.value;
+      } else if (typeof cookiesObj.schoolmitra_refresh === "string") {
+        raw = cookiesObj.schoolmitra_refresh;
+      }
+    }
+    if (!raw && req?.headers) {
+      const header =
+        typeof req.headers.get === "function"
+          ? req.headers.get("cookie")
+          : req.headers.cookie ?? req.headers.Cookie;
+      const str = Array.isArray(header) ? header[0] : header;
+      if (typeof str === "string") {
+        for (const part of str.split(";")) {
+          const idx = part.indexOf("=");
+          if (idx > 0 && part.slice(0, idx).trim() === "schoolmitra_refresh") {
+            raw = decodeURIComponent(part.slice(idx + 1).trim());
+            break;
+          }
+        }
+      }
+    }
+    return raw ? hashToken(raw) : null;
+  } catch {
+    return null;
+  }
+}
+import {
+  changePasswordForActor,
   claimParentAccountPublic,
   claimStudentAccountPublic,
   confirmMyTotpForActor,
+  deleteAvatarForActor,
   deleteMyStaffDocumentForActor,
   forceChangePasswordForActor,
   getMyOnboardingDocumentsStatusForActor,
+  getMySecurityEventsForActor,
   getMyStaffDocumentPreviewUrlForActor,
   getPublicResultsPageDataPublic,
   getPublicSchoolMetaPublic,
   getSelfProfileForActor,
   initiateMyTotpForActor,
+  listMySessionsForActor,
   registerSchoolTenantPublic,
+  revokeAllOtherSessionsForActor,
+  revokeMySessionForActor,
   saveMyStaffDocumentForActor,
+  updateMyNotificationPreferencesForActor,
   updateSelfProfileForActor,
 } from "@/lib/account/accountService";
 
@@ -22,13 +69,50 @@ export const accountRouter = createTRPCRouter({
   forceChangePassword: protectedProcedure
     .input(
       z.object({
-        newPassword: z.string(),
+        newPassword: strongPasswordSchema,
         confirmPassword: z.string(),
       }),
     )
     .mutation(async ({ input }) => {
       return await forceChangePasswordForActor(input.newPassword, input.confirmPassword);
     }),
+
+  changePassword: protectedProcedure
+    .input(changePasswordSchema)
+    .mutation(async ({ input }) => {
+      return await changePasswordForActor(input);
+    }),
+
+  listMySessions: protectedProcedure.query(async ({ ctx }) => {
+    return await listMySessionsForActor(getRefreshTokenHashFromReq(ctx.req));
+  }),
+
+  revokeMySession: protectedProcedure
+    .input(z.object({ sessionId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      return await revokeMySessionForActor(
+        input.sessionId,
+        getRefreshTokenHashFromReq(ctx.req),
+      );
+    }),
+
+  revokeAllOtherSessions: protectedProcedure.mutation(async ({ ctx }) => {
+    return await revokeAllOtherSessionsForActor(getRefreshTokenHashFromReq(ctx.req));
+  }),
+
+  getMySecurityEvents: protectedProcedure.query(async () => {
+    return await getMySecurityEventsForActor();
+  }),
+
+  updateMyNotificationPreferences: protectedProcedure
+    .input(updateNotificationPreferencesSchema)
+    .mutation(async ({ input }) => {
+      return await updateMyNotificationPreferencesForActor(input);
+    }),
+
+  deleteAvatar: protectedProcedure.mutation(async () => {
+    return await deleteAvatarForActor();
+  }),
 
   initiateMyTotp: protectedProcedure.mutation(async () => {
     return await initiateMyTotpForActor();
@@ -44,7 +128,7 @@ export const accountRouter = createTRPCRouter({
     .input(
       z.object({
         token: z.string(),
-        newPassword: z.string(),
+        newPassword: strongPasswordSchema,
         confirmPassword: z.string(),
       }),
     )
@@ -58,7 +142,7 @@ export const accountRouter = createTRPCRouter({
         admissionNumber: z.string(),
         dateOfBirth: z.string(),
         token: z.string(),
-        newPassword: z.string(),
+        newPassword: strongPasswordSchema,
         confirmPassword: z.string(),
       }),
     )
@@ -67,64 +151,7 @@ export const accountRouter = createTRPCRouter({
     }),
 
   registerSchoolTenant: publicProcedure
-    .input(
-      z.object({
-        academicYearLabel: z.string(),
-        startDate: z.string(),
-        endDate: z.string(),
-        schoolName: z.string(),
-        board: z.enum(["CBSE", "ICSE", "STATE_BOARD", "IGCSE", "IB"]),
-        udiseCode: z.string(),
-        address: z.string(),
-        city: z.string(),
-        state: z.string(),
-        pincode: z.string(),
-        phone: z.string(),
-        email: z.string(),
-        principalName: z.string().optional(),
-        currencySymbol: z.string().optional(),
-        classesSetup: z.array(
-          z.object({
-            gradeLevel: z.string(),
-            displayName: z.string(),
-            sections: z.array(z.string()),
-            subjectCodes: z.array(z.string()).optional(),
-          }),
-        ),
-        subjectsSetup: z.array(
-          z.object({
-            name: z.string(),
-            code: z.string(),
-            subjectType: z.enum(["THEORY", "PRACTICAL", "CO_SCHOLASTIC", "LANGUAGE", "ACTIVITY"]),
-            applicableClassGroups: z.array(z.string()).optional(),
-          }),
-        ),
-        feeHeadsSetup: z.array(
-          z.object({
-            name: z.string(),
-            code: z.string(),
-            category: z.enum(["RECURRING", "ONE_TIME", "OPTIONAL"]),
-            headType: z.enum([
-              "TUITION",
-              "ADMISSION",
-              "TRANSPORT",
-              "HOSTEL",
-              "LAB",
-              "LIBRARY",
-              "EXAM",
-              "EXAMINATION",
-              "MISCELLANEOUS",
-            ]),
-            isRefundable: z.boolean().optional(),
-          }),
-        ),
-        gradingScale: z.enum(["CBSE_9_POINT", "PERCENTAGE", "GPA"]).optional(),
-        loadExamDefaults: z.boolean().optional(),
-        adminName: z.string(),
-        adminEmail: z.string(),
-        adminPassword: z.string(),
-      }),
-    )
+    .input(comprehensiveOnboardSchema)
     .mutation(async ({ input }) => {
       return await registerSchoolTenantPublic(input);
     }),
