@@ -164,6 +164,10 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: process.env.NODE_ENV !== "test",
     trustProxy: true,
+    bodyLimit: 2 * 1024 * 1024, // 2 MiB default cap to mitigate oversized payload DoS
+    connectionTimeout: 30_000,
+    requestTimeout: 30_000,
+    keepAliveTimeout: 65_000,
   });
 
   const allowedOrigins = (
@@ -186,9 +190,30 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
 
   await app.register(fastifyCookie);
 
+  const localBenchBypass =
+    process.env.LOCAL_LOAD_TEST_BYPASS === "true" &&
+    process.env.NODE_ENV !== "production";
+
   await app.register(fastifyRateLimit, {
     max: process.env.NODE_ENV === "test" ? 10_000 : 300,
     timeWindow: "1 minute",
+    skipOnError: true,
+    redis: redis.status === "ready" ? redis : undefined,
+    allowList: (req) => {
+      if (!localBenchBypass || process.env.NODE_ENV === "production") return false;
+      // Check raw socket peer only (never X-Forwarded-For) so spoofed headers cannot bypass
+      if (req.headers["x-forwarded-for"]) return false;
+      const peer = req.socket?.remoteAddress || "";
+      return peer === "127.0.0.1" || peer === "::1" || peer === "::ffff:127.0.0.1";
+    },
+    keyGenerator: (req) => {
+      const { sessionToken } = extractRequestTokens(req);
+      if (sessionToken) {
+        // Stable suffix avoids storing raw JWT in limiter memory/Redis keys
+        return `tok:${sessionToken.slice(-24)}`;
+      }
+      return `ip:${getClientIp(req)}`;
+    },
   });
 
   // ─── Health & Version Probes ────────────────────────────────────────────────
@@ -244,7 +269,18 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
   });
 
   // ─── Auth REST Endpoints ────────────────────────────────────────────────────
-  app.post("/api/auth/login", async (req, reply) => {
+  app.post(
+    "/api/auth/login",
+    {
+      config: {
+        rateLimit: {
+          max: process.env.NODE_ENV === "test" ? 10_000 : 20,
+          timeWindow: "1 minute",
+          keyGenerator: (req: FastifyRequest) => `login:${getClientIp(req)}`,
+        },
+      },
+    },
+    async (req, reply) => {
     const body = (req.body || {}) as {
       email?: string;
       password?: string;
@@ -292,7 +328,8 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
       user: result.user,
       token: sessionToken,
     });
-  });
+  },
+  );
 
   app.post("/api/auth/logout", async (req, reply) => {
     const { session } = await resolveVerifiedSession(req);
