@@ -1,91 +1,34 @@
 import { redirect } from "next/navigation";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
-import { withTenant } from "@/db";
-import {
-  academicYears,
-  bellSchedule,
-  classes,
-  sections,
-  timetableGenerationRuns,
-} from "@/db/schema";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import TimetableGeneratorClient from "./TimetableGeneratorClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function TimetableGeneratorPage() {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
-  const access = assertRouteAccess(ctx.role, "/academics/timetable/generator", {
-    id: ctx.userId,
-    email: ctx.email,
-  });
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+  const access = assertRouteAccess(
+    auth.user.role,
+    "/academics/timetable/generator",
+    {
+      id: auth.user.id,
+      email: auth.user.email,
+      schoolId: auth.user.schoolId ?? undefined,
+    },
+  );
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  const school = await requireSchool(ctx);
-
-  const data = await withTenant(school.id, async (tx) => {
-    const years = await tx.query.academicYears.findMany({
-      where: eq(academicYears.schoolId, school.id),
-      orderBy: [desc(academicYears.startDate)],
-      columns: { id: true, label: true, isActive: true },
-    });
-    const classRows = await tx.query.classes.findMany({
-      where: and(
-        eq(classes.schoolId, school.id),
-        eq(classes.isActive, true),
-        isNull(classes.deletedAt),
-      ),
-      orderBy: [asc(classes.sortOrder)],
-      columns: { id: true, displayName: true },
-    });
-    const sectionRows = await tx.query.sections.findMany({
-      where: and(
-        eq(sections.schoolId, school.id),
-        eq(sections.isActive, true),
-        isNull(sections.deletedAt),
-      ),
-      orderBy: [asc(sections.name)],
-      columns: { id: true, name: true, classId: true },
-    });
-    const bellRows = await tx.query.bellSchedule.findMany({
-      where: and(
-        eq(bellSchedule.schoolId, school.id),
-        eq(bellSchedule.isActive, true),
-      ),
-      columns: { id: true },
-    });
-    const latestRun = await tx.query.timetableGenerationRuns.findFirst({
-      where: eq(timetableGenerationRuns.schoolId, school.id),
-      orderBy: [desc(timetableGenerationRuns.createdAt)],
-      columns: {
-        id: true,
-        configId: true,
-        status: true,
-        qualityScore: true,
-        timetableVersion: true,
-        conflicts: true,
-      },
-    });
-
-    const classMap = new Map(classRows.map((c) => [c.id, c.displayName]));
-    return {
-      years,
-      sections: sectionRows.map((s) => ({
-        id: s.id,
-        label: `${classMap.get(s.classId) || "Class"} - ${s.name}`,
-      })),
-      bellPeriodsCount: bellRows.length,
-      latestRun: latestRun
-        ? {
-            ...latestRun,
-            conflicts: (latestRun.conflicts as Record<string, unknown>) || {},
-          }
-        : null,
-    };
-  });
+  const data = await serverTrpcQuery<{
+    years: any[];
+    sections: any[];
+    bellPeriodsCount: number;
+    latestRun: any;
+  }>("timetable.getGeneratorPageData");
 
   return (
     <TimetableGeneratorClient

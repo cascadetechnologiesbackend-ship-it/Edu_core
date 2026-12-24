@@ -79,7 +79,7 @@ const {
   };
 });
 
-vi.mock("@/db", () => ({
+vi.mock("@schoolmitra/database", () => ({
   db: mockTx,
   withTenant: mockWithTenant,
 }));
@@ -138,7 +138,7 @@ import {
   bankAccounts,
   rteReimbursementClaims,
   schools,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 
 function sumVoucherLines(lines: Array<{ debitAmount?: string; creditAmount?: string }>) {
   let dr = 0;

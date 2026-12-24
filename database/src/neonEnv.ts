@@ -2,8 +2,6 @@ import fs from "fs";
 import path from "path";
 import dotenv from "dotenv";
 import type { PoolConfig } from "pg";
-import { parseEnv } from "@neon/env";
-import neonConfig from "../../neon";
 
 export const DEFAULT_LOCAL_DATABASE_URL =
   "postgresql://schoolmitra:schoolmitra_dev@127.0.0.1:5444/schoolmitra_erp";
@@ -61,13 +59,13 @@ export function normalizeConnectionString(rawUrl: string): string {
 }
 
 /**
- * Returns the pooled application connection string (`DATABASE_URL`), validated
- * through `@neon/env`'s `parseEnv` against `neon.ts` when set in `process.env`.
+ * Returns the pooled application connection string (`DATABASE_URL`) from
+ * `process.env`, falling back to `DEFAULT_LOCAL_DATABASE_URL` in development.
  */
 export function getAppDatabaseUrl(): string {
-  if (process.env["DATABASE_URL"] && process.env["DATABASE_URL"].trim() !== "") {
-    const { postgres } = parseEnv(neonConfig, ["DATABASE_URL"]);
-    return normalizeConnectionString(postgres.databaseUrl);
+  const raw = process.env["DATABASE_URL"]?.trim();
+  if (raw) {
+    return normalizeConnectionString(raw);
   }
   return DEFAULT_LOCAL_DATABASE_URL;
 }
@@ -108,15 +106,13 @@ export function getMigrationDatabaseDetails(): MigrationDatabaseDetails {
     process.env["DATABASE_URL_UNPOOLED"].trim() !== ""
   ) {
     source = "DATABASE_URL_UNPOOLED";
-    const { postgres } = parseEnv(neonConfig, ["DATABASE_URL_UNPOOLED"]);
-    url = normalizeConnectionString(postgres.databaseUrlUnpooled);
+    url = normalizeConnectionString(process.env["DATABASE_URL_UNPOOLED"].trim());
   } else if (
     process.env["DATABASE_URL"] &&
     process.env["DATABASE_URL"].trim() !== ""
   ) {
     source = "DATABASE_URL";
-    const { postgres } = parseEnv(neonConfig, ["DATABASE_URL"]);
-    url = normalizeConnectionString(postgres.databaseUrl);
+    url = normalizeConnectionString(process.env["DATABASE_URL"].trim());
   }
 
   let sanitized = url;

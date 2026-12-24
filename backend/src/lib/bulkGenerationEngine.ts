@@ -1,6 +1,6 @@
 import React from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   reportCards,
   reportCardJobs,
@@ -11,7 +11,7 @@ import {
   exams,
   schools,
   classes,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql, lt, inArray, isNull } from "drizzle-orm";
 import {
   calculateGrade,

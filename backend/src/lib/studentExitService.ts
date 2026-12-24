@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   students,
   schools,
@@ -17,7 +17,7 @@ import {
   feeInvoices,
   auditLogs,
   domainEvents,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq, desc, inArray, sql } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { generateTcNumber } from "@/lib/sequenceGenerator";

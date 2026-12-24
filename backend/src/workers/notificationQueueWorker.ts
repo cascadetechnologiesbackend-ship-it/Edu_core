@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { pushNotificationLogs, smsLogs, resultSettings, users, studentFamilyMembers } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { pushNotificationLogs, smsLogs, resultSettings, users, studentFamilyMembers } from "@schoolmitra/database/schema";
 import { and, eq, sql, lt, gte, inArray } from "drizzle-orm";
 import { Worker, Queue } from "bullmq";
 import { getBullMQRedisConnection } from "../lib/redisConnection";

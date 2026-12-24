@@ -271,126 +271,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn(async () => ({
-    userId: "walkthrough-admin",
-    role: "SCHOOL_ADMIN",
-    schoolId: currentSchoolRef.current,
-  })),
-  requireSchool: vi.fn(async () => ({
-    id: currentSchoolRef.current,
-    name: walkthroughData[currentSchoolRef.current]!.schoolName,
-  })),
-  getCachedSession: vi.fn(async () => ({
-    user: {
-      id: currentDriverRef.current === "driver-assigned" ? "user-driver-assigned" : "user-driver-fresh",
-      name: "Driver User",
-      role: "DRIVER",
-      schoolId: currentSchoolRef.current,
-    },
-  })),
-}));
-
-vi.mock("@schoolmitra/database", async (importOriginal) => {
-  const actual = await importOriginal<any>();
-  return {
-    ...actual,
-    assertQueryBudget: vi.fn(async (cb: any) => await cb()),
-    db: {
-      transaction: vi.fn(async (cb: any) => await cb({})),
-      query: {
-        drivers: {
-          findFirst: vi.fn(async () => {
-            const data = walkthroughData[currentSchoolRef.current]!;
-            if (currentDriverRef.current === "driver-assigned") {
-              return data.drivers.find((d) => d.id === "driver-assigned") || null;
-            }
-            return null;
-          }),
-        },
-        routes: {
-          findFirst: vi.fn(async () => {
-            const data = walkthroughData[currentSchoolRef.current]!;
-            if (currentDriverRef.current === "driver-assigned") {
-              return data.routes[0] || null;
-            }
-            return null;
-          }),
-        },
-      },
-    },
-  };
-});
-
-vi.mock("@/lib/serverTiming", () => ({
-  withDataPhaseTiming: vi.fn(async (_label: string, cb: any) => await cb()),
-}));
-
-vi.mock("@/lib/encryption", () => ({
-  decryptData: vi.fn((val: string) => val),
-}));
-
-vi.mock("@/db", async (importOriginal) => {
-  const actual = await importOriginal<any>();
-  return {
-    ...actual,
-    assertQueryBudget: vi.fn(async (cb: any) => await cb()),
-    db: {
-      ...actual.db,
-      query: {
-        ...actual.db?.query,
-        drivers: {
-          findFirst: vi.fn(async () => {
-            const data = walkthroughData[currentSchoolRef.current]!;
-            if (currentDriverRef.current === "driver-assigned") {
-              const drv = data.drivers.find((d) => d.id === "driver-assigned");
-              if (drv) {
-                const veh = data.vehicles.find((v) => v.id === drv.vehicleId);
-                return { ...drv, vehicle: veh };
-              }
-            }
-            return null;
-          }),
-        },
-        routes: {
-          findFirst: vi.fn(async () => {
-            const data = walkthroughData[currentSchoolRef.current]!;
-            if (currentDriverRef.current === "driver-assigned") {
-              return data.routes[0] || null;
-            }
-            return null;
-          }),
-        },
-      },
-    },
-  };
-});
-
-vi.mock("@/lib/tenant", () => ({
-  withTenant: vi.fn(async (schoolId: string, cb: (tenantDb: any) => Promise<any>) => {
-    const data = walkthroughData[schoolId]!;
-
-    const mockTenantDb = {
-      query: {
-        sections: { findMany: vi.fn(async () => data.sections) },
-        staff: { findMany: vi.fn(async () => data.staff) },
-        studentAttendance: { findMany: vi.fn(async () => data.studentAttendance) },
-        examMarksLocks: { findMany: vi.fn(async () => data.examMarksLocks) },
-        staffAttendance: { findMany: vi.fn(async () => data.staffAttendance) },
-        books: { findMany: vi.fn(async () => data.books) },
-        bookIssues: { findMany: vi.fn(async () => data.bookIssues) },
-        vehicles: { findMany: vi.fn(async () => data.vehicles) },
-        routes: { findMany: vi.fn(async () => data.routes) },
-        busPasses: { findMany: vi.fn(async () => data.busPasses) },
-        studentBusPasses: { findMany: vi.fn(async () => data.busPasses) },
-        gpsPings: { findMany: vi.fn(async () => data.gpsPings) },
-      },
-    };
-
-    return await cb(mockTenantDb);
-  }),
-}));
-
 vi.mock("../app/(driver)/driver/dashboard/DriverDashboardClient", () => ({
   default: ({ driver, vehicle, route }: any) => (
     <div data-testid="driver-dashboard-client">
@@ -406,6 +286,129 @@ import PrincipalDashboardPage from "../app/(principal)/principal/dashboard/page"
 import LibrarianDashboardPage from "../app/(librarian)/librarian/dashboard/page";
 import TransportManagerDashboardPage from "../app/(transport-manager)/transport/dashboard/page";
 import DriverDashboardPage from "../app/(driver)/driver/dashboard/page";
+
+vi.mock("@/lib/serverApiClient", () => ({
+  getBackendServerAuth: vi.fn(async () => ({
+    user: {
+      id: "walkthrough-admin",
+      role: "SCHOOL_ADMIN",
+      schoolId: currentSchoolRef.current,
+    },
+    school: {
+      id: currentSchoolRef.current,
+      name: walkthroughData[currentSchoolRef.current]!.schoolName,
+    },
+  })),
+  serverTrpcQuery: vi.fn(async (procedure: string) => {
+    const schoolId = currentSchoolRef.current;
+    const data = walkthroughData[schoolId]!;
+    const schoolName = data.schoolName;
+    if (procedure === "principal.getDashboardMetrics") {
+      const stuTotal = data.studentAttendance.length;
+      const stuPresent = data.studentAttendance.filter((a) => a.status === "PRESENT").length;
+      const stuRate = stuTotal > 0 ? (stuPresent / stuTotal) * 100 : 0;
+      const staffTotal = data.staffAttendance.length;
+      const staffPresent = data.staffAttendance.filter((a) => a.status === "PRESENT").length;
+      const staffRate = staffTotal > 0 ? (staffPresent / staffTotal) * 100 : 0;
+      return {
+        success: true,
+        schoolName,
+        metrics: {
+          activeSectionsCount: data.sections.length,
+          activeTeachingStaffCount: data.staff.length,
+          todayStudentAttendance: {
+            totalMarked: stuTotal,
+            presentCount: stuPresent,
+            ratePercent: stuRate,
+            formattedPercent: `${stuRate.toFixed(1)}%`,
+            isMarkedToday: stuTotal > 0,
+          },
+          pendingExamVerificationsCount: data.examMarksLocks.filter((l) => l.status === "SUBMITTED").length,
+          staffAttendanceRate: {
+            totalMarked: staffTotal,
+            presentCount: staffPresent,
+            ratePercent: staffRate,
+            formattedPercent: `${staffRate.toFixed(1)}%`,
+          },
+        },
+      };
+    }
+    if (procedure === "library.getDashboardMetrics") {
+      const totalCopies = data.books.reduce((s, b) => s + b.totalCopies, 0);
+      const availableCopies = data.books.reduce((s, b) => s + b.availableCopies, 0);
+      const currentlyIssued = data.bookIssues.filter((i) => !i.returnedAt).length;
+      const overdueCount = data.bookIssues.filter((i) => !i.returnedAt && i.dueDate < new Date()).length;
+      const catCounts = new Map<string, number>();
+      for (const b of data.books) {
+        catCounts.set(b.category, (catCounts.get(b.category) ?? 0) + b.totalCopies);
+      }
+      const topCategories = Array.from(catCounts.entries()).map(([category, count]) => ({ category, count }));
+      return {
+        schoolName,
+        metrics: {
+          totalCopies,
+          availableCopies,
+          currentlyIssued,
+          overdueCount,
+          distinctCategoriesCount: topCategories.length,
+          topCategories,
+        },
+      };
+    }
+    if (procedure === "transport.getDashboardMetrics") {
+      const alerts = data.vehicles
+        .filter((v) => v.insuranceExpiryDate || v.fitnessCertExpiryDate)
+        .map((v) => ({
+          vehicleId: v.id,
+          busNumber: v.busNumber,
+          issue: v.insuranceExpiryDate ? "Insurance renewal due" : "Fitness check due",
+        }));
+      const pickupStopsCount = data.routes.reduce((s, r) => s + (r.stops?.length ?? 0), 0);
+      return {
+        schoolName,
+        metrics: {
+          activeVehiclesCount: data.vehicles.length,
+          activeRoutesCount: data.routes.length,
+          pickupStopsCount,
+          optedInStudentsCount: data.busPasses.length,
+          maintenanceAlertsCount: alerts.length,
+          vehiclesWithMaintenanceAlert: alerts,
+          activeGpsVehiclesCount: data.gpsPings.length > 0 ? 1 : 0,
+          gpsStatus: {
+            hasActivePings: data.gpsPings.length > 0,
+            lastPingAt: data.gpsPings[0]?.recordedAt ?? null,
+            pingRecencyLabel: data.gpsPings.length > 0 ? "Active (2m ago)" : "No GPS signal",
+          },
+        },
+      };
+    }
+    if (procedure === "driver.getDashboardData") {
+      const data = walkthroughData[schoolId]!;
+      const drv =
+        currentDriverRef.current === "driver-assigned"
+          ? data.drivers.find((d) => d.id === "driver-assigned") || null
+          : null;
+      const veh = drv ? data.vehicles.find((v) => v.id === drv.vehicleId) || null : null;
+      const rt = drv && veh ? data.routes[0] || null : null;
+      return {
+        role: "DRIVER",
+        driverExists: Boolean(drv),
+        decryptedDriver: drv
+          ? {
+              id: drv.id,
+              name: drv.nameEncrypted,
+              licence: drv.licenceEncrypted,
+              mobile: "",
+            }
+          : null,
+        assignedVehicle: veh,
+        assignedRoute: rt,
+        stops: rt?.stops ?? [],
+      };
+    }
+    return {};
+  }),
+}));
 
 describe("Sprint S23 Layer 8: Live Two-Tenant Walkthrough Verification", () => {
   beforeEach(() => {

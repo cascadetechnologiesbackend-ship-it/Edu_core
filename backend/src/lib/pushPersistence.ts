@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { pushNotificationLogs } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { pushNotificationLogs } from "@schoolmitra/database/schema";
 import type { DispatchPushResult } from "./webPushDispatcher";
 
 export interface PersistPushResultCounts {

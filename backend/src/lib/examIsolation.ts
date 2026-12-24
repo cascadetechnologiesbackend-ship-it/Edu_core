@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   exams,
   reportCardSetups,
@@ -6,7 +6,7 @@ import {
   students,
   examSchedules,
   auditLogs,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import type { ExamAuthContext } from "./examPermissions";
 import { withPlatformContext, withTenant } from "./tenant";

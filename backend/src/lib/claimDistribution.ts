@@ -9,7 +9,7 @@
  * - Safe non-destructive claim resend.
  */
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   students,
   users,

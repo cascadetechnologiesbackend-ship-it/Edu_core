@@ -166,8 +166,8 @@ export async function assertTeacherTeaches(params: {
 
   // Teacher must have active, verified assignment
   try {
-    const { db } = await import("@/db");
-    const { classSubjects, sectionSubjectTeachers } = await import("@/db/schema");
+    const { db } = await import("@schoolmitra/database");
+    const { classSubjects, sectionSubjectTeachers } = await import("@schoolmitra/database/schema");
     const { eq, and } = await import("drizzle-orm");
     const { withTenant } = await import("./tenant");
 

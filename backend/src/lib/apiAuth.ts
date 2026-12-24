@@ -1,34 +1,77 @@
-import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
-import type { Session } from "next-auth";
-import crypto from "crypto";
+import crypto from "node:crypto";
+import {
+  SESSION_COOKIE_NAME,
+  verifySessionToken,
+  type AuthSession,
+} from "./auth/sessionToken";
+import { runWithRequestAuthContext } from "./serverAuth";
+
+function parseCookieHeader(cookieHeader: string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+export function extractBearerOrCookieToken(req: Request): {
+  sessionToken: string | null;
+  impersonationToken: string | null;
+} {
+  const authHeader = req.headers.get("authorization") || req.headers.get("Authorization");
+  const bearer =
+    authHeader && authHeader.startsWith("Bearer ")
+      ? authHeader.slice("Bearer ".length).trim()
+      : null;
+
+  const cookies = parseCookieHeader(req.headers.get("cookie"));
+  return {
+    sessionToken: bearer || cookies[SESSION_COOKIE_NAME] || null,
+    impersonationToken: cookies["sm_impersonation"] || null,
+  };
+}
 
 export function withAuth(
   handler: (
     req: Request,
-    session: Session,
-  ) => Promise<NextResponse> | NextResponse,
+    session: AuthSession,
+  ) => Promise<Response> | Response,
 ) {
   return async (req: Request) => {
     try {
-      const session = await auth();
+      const { sessionToken, impersonationToken } = extractBearerOrCookieToken(req);
+      const session = await verifySessionToken(sessionToken);
       if (!session?.user?.id) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
-      return await handler(req, session as Session);
+      return await runWithRequestAuthContext(
+        { session, rawImpersonationToken: impersonationToken },
+        () => handler(req, session),
+      );
     } catch (error: unknown) {
       const errorId = crypto.randomUUID();
       console.error(`[API_AUTH_ERROR] [ID:${errorId}]`, error);
-      return NextResponse.json(
+      return Response.json(
         { error: "Internal Server Error", errorId },
-        { status: 500 }
+        { status: 500 },
       );
     }
   };
 }
 
 export function withCronAuth(
-  handler: (req: Request) => Promise<NextResponse> | NextResponse,
+  handler: (req: Request) => Promise<Response> | Response,
 ) {
   return async (req: Request) => {
     try {
@@ -42,7 +85,7 @@ export function withCronAuth(
             : null;
 
       if (!secret || !authHeader) {
-        return NextResponse.json(
+        return Response.json(
           { error: "Unauthorized cron request: valid Bearer token required" },
           { status: 401 },
         );
@@ -55,7 +98,7 @@ export function withCronAuth(
         expBuf.length !== authBuf.length ||
         !crypto.timingSafeEqual(expBuf, authBuf)
       ) {
-        return NextResponse.json(
+        return Response.json(
           { error: "Unauthorized cron request: valid Bearer token required" },
           { status: 401 },
         );
@@ -65,9 +108,9 @@ export function withCronAuth(
     } catch (error: unknown) {
       const errorId = crypto.randomUUID();
       console.error(`[CRON_AUTH_ERROR] [ID:${errorId}]`, error);
-      return NextResponse.json(
+      return Response.json(
         { error: "Internal Server Error", errorId },
-        { status: 500 }
+        { status: 500 },
       );
     }
   };

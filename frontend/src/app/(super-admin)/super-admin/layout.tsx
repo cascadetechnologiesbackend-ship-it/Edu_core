@@ -1,11 +1,10 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import { getCachedSession, validateImpersonationTokenForUser } from "@/lib/serverAuth";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
 import { PlatformSidebar } from "@/components/platform/PlatformSidebar";
 import { PlatformHeader } from "@/components/platform/PlatformHeader";
-import { cookies } from "next/headers";
 
 export const metadata: Metadata = {
   title: {
@@ -22,12 +21,18 @@ export default async function SuperAdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await getCachedSession();
+  const authState = await getBackendServerAuth();
+  const session = authState?.user ? { user: authState.user } : null;
 
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
   if (!session?.user) {
     redirect(`${basePath}/login?callbackUrl=${encodeURIComponent(`${basePath}/super-admin/dashboard`)}`);
+  }
+
+  // Reject platform console access when an impersonation session is active
+  if (authState?.impersonation || session.user.isImpersonating) {
+    redirect(`${basePath}/dashboard`);
   }
 
   if (session.user.role !== "SUPER_ADMIN") {
@@ -40,24 +45,6 @@ export default async function SuperAdminLayout({
     const defaultDash = access.redirectUrl || "/dashboard";
     const targetDash = basePath && !defaultDash.startsWith(basePath) ? `${basePath}${defaultDash}` : defaultDash;
     redirect(targetDash);
-  }
-
-  // Reject platform console access when an impersonation session is active or invalid
-  const cookieStore = cookies();
-  const impersonationCookie = cookieStore.get("sm_impersonation");
-  const impCheck = impersonationCookie?.value
-    ? await validateImpersonationTokenForUser(impersonationCookie.value, {
-        id: session.user.id,
-        role: session.user.role,
-      })
-    : { status: "none" as const };
-
-  if (impCheck.status === "active") {
-    redirect(`${basePath}/dashboard`);
-  }
-
-  if (impCheck.status === "invalid") {
-    redirect(`${basePath}/login?error=SessionExpired`);
   }
 
   const userEmail = session.user.email ?? "operator@schoolmitra.in";

@@ -1,9 +1,5 @@
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { db } from "@/db";
-import { staff, salaryComponents, payslips, departments, designations } from "@/db/schema";
-import { eq, and, desc } from "drizzle-orm";
-import { decryptData } from "@/lib/encryption";
-import { computeSalaryBreakdown } from "@/lib/salaryCalculator";
+import { redirect } from "next/navigation";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import { PayslipReceiptButton } from "@/components/payroll/PayrollDataTable";
 import Link from "next/link";
 import {
@@ -13,15 +9,14 @@ import {
   TrendingUp,
   Percent,
   Calendar,
-  Building,
   CreditCard,
-  Download,
   AlertCircle,
-  HelpCircle,
   Info,
   CheckCircle2,
   FileText,
 } from "lucide-react";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "My Payroll & Compensation | Educator Workspace",
@@ -29,90 +24,29 @@ export const metadata = {
 };
 
 export default async function TeacherPayrollPage() {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-    "TEACHER",
-  ] as const);
-  const school = await requireSchool(ctx);
-  const schoolId = school.id;
-  const userId = ctx.userId;
-
-  // 1. Fetch Staff Profile with Department & Designation
-  const staffMember = await db.query.staff.findFirst({
-    where: and(eq(staff.userId, userId), eq(staff.schoolId, schoolId)),
-    with: {
-      department: true,
-      designation: true,
-    },
-  });
-
-  const teacherName = staffMember
-    ? `${decryptData(staffMember.firstNameEncrypted)} ${decryptData(staffMember.lastNameEncrypted)}`.trim()
-    : "Educator";
-
-  // 2. Fetch Active Salary Structure
-  let activeSalary = null;
-  let breakdown = null;
-
-  if (staffMember) {
-    activeSalary = await db.query.salaryComponents.findFirst({
-      where: and(
-        eq(salaryComponents.staffId, staffMember.id),
-        eq(salaryComponents.schoolId, schoolId)
-      ),
-      orderBy: [desc(salaryComponents.createdAt)],
-    });
-
-    if (activeSalary) {
-      breakdown = computeSalaryBreakdown(activeSalary);
+  let payroll: any;
+  try {
+    payroll = await serverTrpcQuery("teacher.getPayroll");
+  } catch (err: any) {
+    const msg = String(err?.message || "");
+    if (msg.includes("UNAUTHORIZED") || msg.includes("401")) {
+      redirect("/login");
     }
+    throw err;
   }
 
-  // 3. Fetch Historical Payslips
-  let historicalPayslips: any[] = [];
-  if (staffMember) {
-    historicalPayslips = await db.query.payslips.findMany({
-      where: and(
-        eq(payslips.staffId, staffMember.id),
-        eq(payslips.schoolId, schoolId)
-      ),
-      orderBy: [desc(payslips.createdAt)],
-    });
-  }
-
-  // Decrypt bank information if available (safely masked)
-  let bankName = "Salary Account";
-  let maskedAccount = "•••• 4242";
-  let ifscCode = "HDFC0000123";
-
-  if (staffMember?.bankAccountEncrypted) {
-    try {
-      const decryptedAcc = decryptData(staffMember.bankAccountEncrypted);
-      if (decryptedAcc && decryptedAcc.length >= 4) {
-        maskedAccount = `•••• ${decryptedAcc.slice(-4)}`;
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  if (staffMember?.bankNameEncrypted) {
-    try {
-      bankName = decryptData(staffMember.bankNameEncrypted) || bankName;
-    } catch {
-      // ignore
-    }
-  }
-
-  if (staffMember?.bankIfscEncrypted) {
-    try {
-      ifscCode = decryptData(staffMember.bankIfscEncrypted) || ifscCode;
-    } catch {
-      // ignore
-    }
-  }
+  const {
+    teacherName,
+    employeeCode,
+    designationName,
+    departmentName,
+    activeSalary,
+    breakdown,
+    historicalPayslips,
+    bankName,
+    maskedAccount,
+    ifscCode,
+  } = payroll;
 
   return (
     <div className="space-y-5 animate-in fade-in duration-300 pb-12">
@@ -137,15 +71,15 @@ export default async function TeacherPayrollPage() {
           <div className="space-y-1">
             <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
               <span>{teacherName}</span>
-              {staffMember?.employeeCode && (
+              {employeeCode && (
                 <span className="text-xs font-medium px-2 py-0.5 rounded bg-muted text-foreground/80 border border-border">
-                  {staffMember.employeeCode}
+                  {employeeCode}
                 </span>
               )}
             </h1>
             <p className="text-xs text-muted-foreground">
-              {staffMember?.designation?.name || "Teaching Faculty"} •{" "}
-              {staffMember?.department?.name || "Academic Department"}
+              {designationName || "Teaching Faculty"} •{" "}
+              {departmentName || "Academic Department"}
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
@@ -406,7 +340,7 @@ export default async function TeacherPayrollPage() {
 
         {historicalPayslips.length > 0 ? (
           <div className="divide-y divide-slate-800">
-            {historicalPayslips.map((slip) => (
+            {historicalPayslips.map((slip: any) => (
               <div
                 key={slip.id}
                 className="py-3 flex items-center justify-between gap-3 text-xs"

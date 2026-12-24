@@ -1,7 +1,5 @@
 import { notFound } from "next/navigation";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import VerifyTcClient from "./VerifyTcClient";
 
 export const dynamic = "force-dynamic";
@@ -18,10 +16,11 @@ export default async function VerifyTcPage({
   params: { schoolSlug: string };
   searchParams?: { h?: string };
 }) {
-  const school = await db.query.schools.findFirst({
-    where: eq(schools.slug, params.schoolSlug),
-    columns: { id: true, name: true, slug: true },
-  });
+  const school = await serverTrpcQuery<{
+    id: string;
+    name: string;
+    slug: string | null;
+  } | null>("account.getPublicSchoolMeta", { schoolSlug: params.schoolSlug });
 
   if (!school) {
     notFound();

@@ -2,12 +2,9 @@ export const dynamic = "force-dynamic";
 
 import { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { db } from "@/db";
-import { schools } from "@/db/schema";
-import { eq } from "drizzle-orm";
-import { requireAuth } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
-import { loadIdIssuanceWorkspace } from "@/app/(admin)/students/id-issuance/workspaceLoader";
+import type { IdIssuanceWorkspaceData } from "@/app/(admin)/students/id-issuance/actions";
 import { IdIssuanceConsoleClient } from "@/components/students/IdIssuanceConsoleClient";
 
 export const metadata: Metadata = {
@@ -17,38 +14,31 @@ export const metadata: Metadata = {
 };
 
 export default async function PrincipalIdIssuancePage() {
-  const ctx = await requireAuth();
-  const access = assertRouteAccess(ctx.role, "/principal/id-issuance", {
-    id: ctx.userId,
-    email: ctx.email,
-    ...(ctx.schoolId ? { schoolId: ctx.schoolId } : {}),
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+
+  const access = assertRouteAccess(auth.user.role, "/principal/id-issuance", {
+    id: auth.user.id,
+    email: auth.user.email,
+    ...(auth.user.schoolId ? { schoolId: auth.user.schoolId } : {}),
   });
 
   if (
     !access.allowed ||
-    !["SUPER_ADMIN", "PRINCIPAL"].includes(ctx.role)
+    !["SUPER_ADMIN", "PRINCIPAL"].includes(auth.user.role)
   ) {
     redirect(access.redirectUrl || "/principal/dashboard");
   }
 
-  let schoolId = ctx.schoolId || "";
-  if (!schoolId && ctx.role === "SUPER_ADMIN") {
-    const activeSchool = await db.query.schools.findFirst({
-      where: eq(schools.isActive, true),
-      columns: { id: true },
-    });
-    schoolId = activeSchool?.id || "";
-  }
-
-  if (!schoolId) {
-    redirect("/login");
-  }
-
-  const workspace = await loadIdIssuanceWorkspace(schoolId);
+  const workspace = await serverTrpcQuery<IdIssuanceWorkspaceData>(
+    "identity.getWorkspace",
+  );
   return (
     <IdIssuanceConsoleClient
       initialWorkspace={workspace}
-      viewerRole={ctx.role}
+      viewerRole={auth.user.role}
     />
   );
 }

@@ -1,15 +1,12 @@
-import { auth } from "@/lib/auth";
-import { db } from "@/db";
-import { schools, users, userRoles, roles, superAdminUsers } from "@/db/schema";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { db } from "@schoolmitra/database";
+import { schools, users, userRoles, roles, superAdminUsers } from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 import type { Role } from "@schoolmitra/validators";
-import { cache as reactCache } from "react";
-
-const safeCache = typeof reactCache === "function" ? reactCache : <T extends (...args: any[]) => any>(fn: T): T => fn;
-
-// ─── Server Action Auth Context ───────────────────────────────────────────────
-// ALWAYS use requireAuth() at the top of every server action.
-// NEVER use db.query.schools.findFirst() without a WHERE clause.
+import { withTenant, withPlatformContext } from "./tenant";
+import { verifyImpersonationToken } from "./impersonation";
+import { getCachedSchool, invalidateSchoolCache } from "./schoolCache";
+import type { AuthSession } from "./auth/sessionToken";
 
 export interface AuthContext {
   userId: string;
@@ -30,25 +27,65 @@ export interface VerifiedImpersonationState {
   exp: number;
 }
 
-import { withTenant, withAuthContext, withPlatformContext } from "./tenant";
-import { verifyImpersonationToken } from "./impersonation";
+export interface RequestAuthStore {
+  session: AuthSession | null;
+  rawImpersonationToken?: string | null;
+  resolvedSession?: AuthSession | null;
+  sessionChecked?: boolean;
+  schoolCache?: Map<string, any>;
+}
 
-// Zero-arg cached session fetcher ensures 100% deduplication per RSC request
-// and enforces live account active status and role verification for ALL users including SUPER_ADMIN (S6-T2, Phase 02)
-export const getCachedSession = safeCache(async () => {
-  const session = await auth();
+const requestAuthStorage = new AsyncLocalStorage<RequestAuthStore>();
+
+/**
+ * Binds verified server-side session & impersonation state for the duration of a
+ * request/handler using Node AsyncLocalStorage (zero Next.js dependency).
+ */
+export function runWithRequestAuthContext<T>(
+  store: RequestAuthStore,
+  fn: () => T,
+): T {
+  return requestAuthStorage.run(
+    {
+      ...store,
+      schoolCache: store.schoolCache ?? new Map<string, any>(),
+    },
+    fn,
+  );
+}
+
+export function getRequestAuthStore(): RequestAuthStore | undefined {
+  return requestAuthStorage.getStore();
+}
+
+export { invalidateSchoolCache };
+
+/**
+ * Verifies live DB account status and role validity for the session bound in
+ * AsyncLocalStorage, failing closed if the DB check errors or user is inactive.
+ */
+export async function getCachedSession(): Promise<AuthSession | null> {
+  const store = requestAuthStorage.getStore();
+  if (store?.sessionChecked) {
+    return store.resolvedSession ?? null;
+  }
+
+  const session = store?.session ?? null;
   if (!session?.user?.id) {
+    if (store) {
+      store.sessionChecked = true;
+      store.resolvedSession = null;
+    }
     return null;
   }
 
   const isSuperAdmin = session.user.role === "SUPER_ADMIN";
-  const schoolId = (session.user as { schoolId?: string | null }).schoolId;
+  const schoolId = session.user.schoolId;
 
   const runInContext = async (cb: (tx: any) => Promise<any>) => {
     if (schoolId && !isSuperAdmin) {
       return await withTenant(schoolId, cb);
     }
-    // Platform context for SUPER_ADMIN or non-tenant system queries
     return await withPlatformContext(cb);
   };
 
@@ -56,7 +93,6 @@ export const getCachedSession = safeCache(async () => {
     const { userActive, hasRole } = await runInContext(async (tx) => {
       const client = tx || db;
 
-      // Authoritative source for SUPER_ADMIN is super_admin_users (strictly no fallback to users)
       if (isSuperAdmin) {
         const [superAdmin] = await client
           .select({ isActive: superAdminUsers.isActive })
@@ -69,7 +105,10 @@ export const getCachedSession = safeCache(async () => {
       }
 
       const [u] = await client
-        .select({ isActive: users.isActive })
+        .select({
+          isActive: users.isActive,
+          sessionVersion: users.sessionVersion,
+        })
         .from(users)
         .where(eq(users.id, session.user.id))
         .limit(1);
@@ -78,7 +117,15 @@ export const getCachedSession = safeCache(async () => {
         return { userActive: false, hasRole: false };
       }
 
-      // Check whether user still possesses their session role
+      const tokenVer =
+        typeof session.user.sessionVersion === "number"
+          ? session.user.sessionVersion
+          : 1;
+      const dbVer = typeof u.sessionVersion === "number" ? u.sessionVersion : 1;
+      if (tokenVer < dbVer) {
+        return { userActive: false, hasRole: false };
+      }
+
       const roleRows = await client
         .select({ id: userRoles.id })
         .from(userRoles)
@@ -95,15 +142,27 @@ export const getCachedSession = safeCache(async () => {
     });
 
     if (!userActive || !hasRole) {
+      if (store) {
+        store.sessionChecked = true;
+        store.resolvedSession = null;
+      }
       return null;
     }
   } catch (err) {
     console.error("getCachedSession: user active/role status check failed - failing closed", err);
+    if (store) {
+      store.sessionChecked = true;
+      store.resolvedSession = null;
+    }
     return null;
   }
 
+  if (store) {
+    store.sessionChecked = true;
+    store.resolvedSession = session;
+  }
   return session;
-});
+}
 
 /**
  * Validates an sm_impersonation token against the authenticated session user
@@ -192,27 +251,10 @@ export async function validateImpersonationTokenForUser(
   }
 }
 
-async function readImpersonationCookie(): Promise<string | undefined> {
-  try {
-    const { cookies } = await import("next/headers");
-    return cookies().get("sm_impersonation")?.value;
-  } catch {
-    return undefined;
-  }
+function readImpersonationToken(): string | undefined {
+  return requestAuthStorage.getStore()?.rawImpersonationToken ?? undefined;
 }
 
-import { getCachedSchool, invalidateSchoolCache } from "./schoolCache";
-
-export { invalidateSchoolCache };
-
-/**
- * Validates the session and (optionally) enforces an allowed-roles list.
- * Wrapped in React cache() and uses getCachedSession() — auth() is called
- * at most ONCE per request regardless of caller count.
- *
- * @throws "UNAUTHORIZED" if not logged in or impersonation token is invalid/expired
- * @throws "FORBIDDEN: ..." if role not in allowedRoles or platform mutation attempted while impersonating
- */
 export async function requireAuth(
   allowedRoles?: readonly Role[],
 ): Promise<AuthContext> {
@@ -223,11 +265,11 @@ export async function requireAuth(
   }
 
   const role = session.user.role as Role;
-  let schoolId = (session.user as { schoolId?: string | null }).schoolId ?? null;
+  let schoolId = session.user.schoolId ?? null;
   let effectiveRole = role;
   let isImpersonating = false;
 
-  const rawImpCookie = await readImpersonationCookie();
+  const rawImpCookie = readImpersonationToken();
   if (rawImpCookie) {
     const impCheck = await validateImpersonationTokenForUser(rawImpCookie, {
       id: session.user.id,
@@ -243,9 +285,7 @@ export async function requireAuth(
     }
   }
 
-  // If role enforcement is active:
   if (allowedRoles && allowedRoles.length > 0) {
-    // 1. Direct match with effectiveRole (e.g. SCHOOL_ADMIN when impersonating, or normal role)
     if (allowedRoles.includes(effectiveRole)) {
       return {
         userId: session.user.id,
@@ -258,14 +298,12 @@ export async function requireAuth(
       };
     }
 
-    // 2. Platform SUPER_ADMIN authority is strictly denied while actively impersonating a tenant school
     if (isImpersonating && allowedRoles.includes("SUPER_ADMIN")) {
       throw new Error(
         "FORBIDDEN: Platform SUPER_ADMIN actions are blocked while impersonating a school. Exit impersonation first.",
       );
     }
 
-    // 3. Non-impersonated SUPER_ADMIN platform access
     if (!isImpersonating && role === "SUPER_ADMIN" && allowedRoles.includes("SUPER_ADMIN")) {
       return {
         userId: session.user.id,
@@ -275,7 +313,6 @@ export async function requireAuth(
       };
     }
 
-    // 4. Otherwise forbid
     throw new Error(
       `FORBIDDEN: requires roles [${allowedRoles.join(", ")}], got ${effectiveRole}`,
     );
@@ -292,20 +329,11 @@ export async function requireAuth(
   };
 }
 
-/**
- * Resolves the active school record using the session's schoolId (tenant-scoped).
- * Cached with a 60s in-memory TTL so multi-module clicks avoid redundant roundtrips.
- *
- * @throws Error if schoolId is missing or school is not found / not active
- */
-export const requireSchool = safeCache(async function requireSchoolImpl(
-  ctx: AuthContext,
-) {
+export async function requireSchool(ctx: AuthContext) {
   let schoolId = ctx.schoolId;
 
   if (!schoolId && ctx.role === "SUPER_ADMIN") {
-    // Check sm_impersonation cookie ONLY with matching superAdminId & active school (never fallback to arbitrary school)
-    const rawImpCookie = await readImpersonationCookie();
+    const rawImpCookie = readImpersonationToken();
     if (rawImpCookie) {
       const impCheck = await validateImpersonationTokenForUser(rawImpCookie, {
         id: ctx.userId,
@@ -326,6 +354,11 @@ export const requireSchool = safeCache(async function requireSchoolImpl(
     );
   }
 
+  const store = requestAuthStorage.getStore();
+  if (store?.schoolCache?.has(schoolId)) {
+    return store.schoolCache.get(schoolId);
+  }
+
   const now = Date.now();
   const school = await getCachedSchool(schoolId);
 
@@ -343,13 +376,10 @@ export const requireSchool = safeCache(async function requireSchoolImpl(
     );
   }
 
+  store?.schoolCache?.set(schoolId, school);
   return school;
-});
+}
 
-/**
- * Convenience wrapper for server actions that return { success, message }.
- * Returns a standardised error object instead of throwing.
- */
 export async function safeRequireAuth(
   allowedRoles?: readonly Role[],
 ): Promise<{ ctx: AuthContext } | { success: false; message: string }> {

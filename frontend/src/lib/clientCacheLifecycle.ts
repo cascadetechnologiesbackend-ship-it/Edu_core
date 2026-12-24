@@ -2,7 +2,7 @@
 
 import { useContext, useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { SessionContext } from "next-auth/react";
+import { AuthSessionContext } from "@/components/providers/AuthSessionProvider";
 import { normalizeQueryScope, type QueryScope } from "./queryKeys";
 
 let registeredQueryClient: QueryClient | null = null;
@@ -194,7 +194,7 @@ export async function syncServiceWorkerSessionScope(scopeKey: string | null): Pr
  * outside <SessionProvider> (e.g., isolated component unit tests).
  */
 export function useOptionalQueryScope(override?: QueryScope) {
-  const sessionCtx = useContext(SessionContext);
+  const sessionCtx = useContext(AuthSessionContext);
   const scopeOverride = useSyncExternalStore(
     subscribeEffectiveSessionScopeOverride,
     getEffectiveSessionScopeOverride,

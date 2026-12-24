@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { getSubjectColorToken } from "@/components/academics/QuickTimetable";
+import { getSubjectColorToken } from "@/lib/academicsClientHelpers";
 
 interface TeacherPeriodItem {
   id: string;

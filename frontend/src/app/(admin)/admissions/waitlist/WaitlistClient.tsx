@@ -3,10 +3,61 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type {
-  WaitlistConsoleData,
-  WaitlistDisplayStatus,
-} from "@schoolmitra/backend/lib/waitlistService";
+export type WaitlistDisplayStatus =
+  | "WAITING"
+  | "OFFERED"
+  | "ACCEPTED"
+  | "EXPIRED"
+  | "WITHDRAWN"
+  | string;
+
+export interface WaitlistGradeSummary {
+  gradeLevel: string;
+  totalCapacity: number;
+  activeEnrolledCount: number;
+  liveOffersCount: number;
+  waitingCount: number;
+  openSeats: number;
+}
+
+export interface WaitlistEntryItem {
+  id: string;
+  applicationId: string;
+  applicationNumber: string;
+  applicantName: string;
+  parentMobile: string;
+  gradeAppliedFor: string;
+  rank: number;
+  category: string;
+  status: WaitlistDisplayStatus;
+  isActive: boolean;
+  offeredAt: string | null;
+  offerExpiresAt: string | null;
+  acceptedAt: string | null;
+  createdAt: string;
+  applicationStatus: string;
+  entranceScore: string | null;
+  interviewScore: string | null;
+  preferredClassId: string | null;
+  preferredSectionId: string | null;
+}
+
+export interface WaitlistEligibleApplication {
+  applicationId: string;
+  applicationNumber: string;
+  applicantName: string;
+  gradeAppliedFor: string;
+  status: string;
+}
+
+export interface WaitlistConsoleData {
+  academicYearId: string | null;
+  waitlistOfferExpiryDays: number;
+  gradeSummaries: WaitlistGradeSummary[];
+  entries: WaitlistEntryItem[];
+  eligibleApplications: WaitlistEligibleApplication[];
+}
+
 import {
   addToWaitlistAction,
   expireWaitlistOfferAction,

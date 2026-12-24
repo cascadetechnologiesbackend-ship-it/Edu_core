@@ -56,29 +56,11 @@ vi.mock("@/app/(admin)/admissions/[id]/actions", () => ({
   rejectAdmissionDocument: vi.fn(),
 }));
 
-const mockRequireAuth = vi.fn();
-const mockRequireSchool = vi.fn();
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: (...args: any[]) => mockRequireAuth(...args),
-  requireSchool: (...args: any[]) => mockRequireSchool(...args),
-}));
-
-vi.mock("@schoolmitra/backend/lib/studentLifecycleEngine", () => ({
-  StudentLifecycleEngine: {
-    getEnrollmentSummary: vi.fn(),
-  },
-}));
-
-vi.mock("@schoolmitra/backend/lib/waitlistService", () => ({
-  WaitlistService: {
-    listWaitlistByGrade: vi.fn(),
-  },
-}));
-
-vi.mock("@schoolmitra/backend/lib/admissionsScreeningService", () => ({
-  AdmissionsScreeningService: {
-    getIntakeGradeSectionsWithSeatCounts: vi.fn(),
-  },
+const mockGetBackendServerAuth = vi.fn();
+const mockServerTrpcQuery = vi.fn();
+vi.mock("@/lib/serverApiClient", () => ({
+  getBackendServerAuth: (...args: any[]) => mockGetBackendServerAuth(...args),
+  serverTrpcQuery: (...args: any[]) => mockServerTrpcQuery(...args),
 }));
 
 vi.mock("@/components/forms/AddressAutofill", () => ({
@@ -365,11 +347,13 @@ describe("WP3 Frontend Smoke Tests: Wizard Preferences, Verification Console, Wa
   });
 
   it("WaitlistPage and VerificationPage enforce fail-closed RBAC against TEACHER", async () => {
-    mockRequireAuth.mockResolvedValue({
-      userId: "u-teacher",
-      email: "teacher@sps.edu",
-      role: "TEACHER",
-      schoolId: "sch-1",
+    mockGetBackendServerAuth.mockResolvedValue({
+      user: {
+        id: "u-teacher",
+        email: "teacher@sps.edu",
+        role: "TEACHER",
+        schoolId: "sch-1",
+      },
     });
 
     await expect(AdmissionsWaitlistPage({})).rejects.toThrow("NEXT_REDIRECT:");

@@ -30,12 +30,17 @@ describe("Phase P1 Shell Security, Clarity Restriction & SSR Integrity", () => {
       path.resolve(__dirname, "../app/layout.tsx"),
       "utf-8"
     );
-    expect(layoutSource).toContain("next/font/google");
+    const globalsSource = fs.readFileSync(
+      path.resolve(__dirname, "../app/globals.css"),
+      "utf-8"
+    );
+    expect(layoutSource).not.toContain("next/font/google");
     expect(layoutSource).not.toContain("fonts.googleapis.com");
     expect(layoutSource).not.toContain("fonts.gstatic.com");
+    expect(globalsSource).toContain("--font-inter:");
   });
 
-  it("routes all role layouts through getCachedSchool rather than raw uncached schools queries", () => {
+  it("routes all role layouts through Fastify backend auth/cached school lookup rather than raw uncached schools queries", () => {
     const layoutPaths = [
       "../app/(admin)/layout.tsx",
       "../app/(accountant)/layout.tsx",
@@ -49,7 +54,7 @@ describe("Phase P1 Shell Security, Clarity Restriction & SSR Integrity", () => {
     ];
     for (const rel of layoutPaths) {
       const src = fs.readFileSync(path.resolve(__dirname, rel), "utf-8");
-      expect(src).toContain("getCachedSchool");
+      expect(src).toContain("getBackendServerAuth");
       expect(src).not.toContain("db.query.schools.findFirst");
     }
   });

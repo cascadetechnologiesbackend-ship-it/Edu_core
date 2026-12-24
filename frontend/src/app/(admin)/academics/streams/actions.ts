@@ -1,10 +1,5 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
+import { trpcMutation } from "@/lib/apiClient";
 import { upsertStreamSchema } from "@schoolmitra/validators";
-import { upsertStreamWithSubjects } from "@schoolmitra/backend/lib/streamManagementService";
 
 export async function upsertStreamAction(input: {
   id?: string;
@@ -14,13 +9,6 @@ export async function upsertStreamAction(input: {
   minAggregatePercent?: number;
   subjects: Array<{ subjectId: string; isCore: boolean }>;
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
-  const access = assertRouteAccess(ctx.role, "/academics/streams", {
-    id: ctx.userId,
-    email: ctx.email,
-  });
-  if (!access.allowed) throw new Error("FORBIDDEN");
-
   const parsed = upsertStreamSchema.parse({
     id: input.id,
     code: input.code,
@@ -33,12 +21,5 @@ export async function upsertStreamAction(input: {
     subjects: input.subjects,
   });
 
-  const school = await requireSchool(ctx);
-  const saved = await upsertStreamWithSubjects(school.id, parsed, {
-    userId: ctx.userId,
-    email: ctx.email,
-    role: ctx.role,
-  });
-  revalidatePath("/academics/streams");
-  return saved;
+  return await trpcMutation<any>("academics.streams.upsert", parsed);
 }

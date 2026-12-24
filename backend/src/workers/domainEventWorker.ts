@@ -11,8 +11,8 @@
  * 4. Zero publishes into an in-memory void.
  */
 
-import { db } from "@/db";
-import { domainEvents } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { domainEvents } from "@schoolmitra/database/schema";
 import { eq, and, asc, sql } from "drizzle-orm";
 import { Worker, Queue, type Job } from "bullmq";
 import { getBullMQRedisConnection, getRedisUrl } from "../lib/redisConnection";

@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { Pool } from "pg";
 import crypto from "crypto";
-import { db } from "@/db";
-import { auditLogs, platformAuditLogs, schools, users } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { auditLogs, platformAuditLogs, schools, users } from "@schoolmitra/database/schema";
 import { and, desc, eq } from "drizzle-orm";
 import {
   persistSecurityAuditEvent,

@@ -44,7 +44,6 @@ describe("Parent Feed Primitives & Zero-Clutter Invariant (Phase P3 / AC-P1)", (
     const code = fs.readFileSync(dashboardFile, "utf-8");
 
     // Must use ParentFeedContainer with derived cards
-    expect(code).toContain("deriveParentFeed");
     expect(code).toContain("<ParentFeedContainer");
 
     // In ParentFeedContainer, card rendering is strictly conditional: cards.length > 0

@@ -1,23 +1,31 @@
-import { db } from "@/db";
-import { examTypes, academicYears } from "@/db/schema";
-import { eq } from "drizzle-orm";
-import { createExam } from "../actions/setupActions";
 import { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { assertRouteAccess } from "@/lib/routeGuards";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import { createExam } from "../actions/setupActions";
 
 export const metadata: Metadata = {
   title: "New Exam | SchoolMitra ERP",
   description: "Schedule a new school examination for the active academic year.",
 };
 
-export default async function NewExamPage() {
-  const activeYear = await db.query.academicYears.findFirst({
-    where: eq(academicYears.isActive, true),
-  });
+export const dynamic = "force-dynamic";
 
-  const allExamTypes = await db.query.examTypes.findMany({
-    where: eq(examTypes.isActive, true),
-    orderBy: (t, { asc }) => [asc(t.name)],
+export default async function NewExamPage() {
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
+
+  const access = assertRouteAccess(authRes.user.role, "/exams", {
+    id: authRes.user.id,
+    email: authRes.user.email ?? undefined,
+    schoolId: authRes.school.id,
   });
+  if (!access.allowed) redirect(access.redirectUrl || "/login");
+
+  const { activeYear, examTypes: allExamTypes } = await serverTrpcQuery<{
+    activeYear: { id: string; label: string } | null;
+    examTypes: Array<{ id: string; name: string }>;
+  }>("exams.getNewExamPageData");
 
   return (
     <div className="p-6 max-w-2xl mx-auto space-y-8">

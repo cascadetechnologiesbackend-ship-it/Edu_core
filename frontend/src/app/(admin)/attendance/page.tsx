@@ -1,30 +1,28 @@
 import { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { and, eq, gte, isNull, lte } from "drizzle-orm";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
-import { db } from "@/db";
-import { sections, staff, staffAttendance, studentAttendance } from "@/db/schema";
-import { decryptData } from "@/lib/encryption";
 import AttendanceManager from "./AttendanceManager";
-import { StaffAttendanceManager, type StaffAttendanceRow } from "./StaffAttendanceManager";
-import { getAssignedSections, getSectionStudents } from "./actions";
+import {
+  StaffAttendanceManager,
+  type StaffAttendanceRow,
+} from "./StaffAttendanceManager";
 import { withDataPhaseTiming } from "@/lib/serverTiming";
-import { assertQueryBudget } from "@schoolmitra/database";
 
 export const metadata: Metadata = {
   title: "Attendance Monitor",
   description: "Mark and view student and staff attendance.",
 };
 
-function safeDecrypt(val: string | null | undefined): string {
-  if (!val) return "";
-  try {
-    return decryptData(val) || "";
-  } catch {
-    return val;
-  }
+interface AttendanceMonitorPageData {
+  todayStr: string;
+  isAdminOrPrincipal: boolean;
+  markedSectionsCount: number;
+  pendingSectionsCount: number;
+  staffRows: StaffAttendanceRow[];
+  initialSections: any[];
+  initialStudents: any[];
 }
 
 export default async function AttendancePage({
@@ -32,113 +30,44 @@ export default async function AttendancePage({
 }: {
   searchParams?: Promise<{ tab?: string }>;
 }) {
-  const ctx = await requireAuth();
-  const access = assertRouteAccess(ctx.role, "/attendance", { id: ctx.userId, email: ctx.email });
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+
+  const access = assertRouteAccess(auth.user.role, "/attendance", {
+    id: auth.user.id,
+    email: auth.user.email,
+    schoolId: auth.user.schoolId ?? undefined,
+  });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
   const resolvedParams = searchParams ? await searchParams : {};
   const activeTab = resolvedParams.tab === "staff" ? "staff" : "students";
-  const isAdminOrPrincipal = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "VICE_PRINCIPAL"].includes(
-    ctx.role
-  );
 
   const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-    now.getDate()
-  ).padStart(2, "0")}`;
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+    2,
+    "0",
+  )}-${String(now.getDate()).padStart(2, "0")}`;
 
-  let markedSectionsCount = 0;
-  let pendingSectionsCount = 0;
-  let staffRows: StaffAttendanceRow[] = [];
+  const data = await withDataPhaseTiming("/attendance", async () =>
+    serverTrpcQuery<AttendanceMonitorPageData>("attendance.getMonitorPageData", {
+      tab: activeTab,
+      dateStr: todayStr,
+    }),
+  );
 
-  if (isAdminOrPrincipal) {
-    try {
-      const school = await requireSchool(ctx);
-      const [allSections, markedToday] = await Promise.all([
-        db.query.sections.findMany({
-          where: and(eq(sections.schoolId, school.id), isNull(sections.deletedAt)),
-          columns: { id: true },
-        }),
-        db
-          .select({ sectionId: studentAttendance.sectionId })
-          .from(studentAttendance)
-          .where(
-            and(
-              eq(studentAttendance.schoolId, school.id),
-              gte(studentAttendance.attendanceDate, startOfDay),
-              lte(studentAttendance.attendanceDate, endOfDay)
-            )
-          )
-          .groupBy(studentAttendance.sectionId),
-      ]);
-      const markedSet = new Set(markedToday.map((r) => r.sectionId));
-      markedSectionsCount = allSections.filter((s) => markedSet.has(s.id)).length;
-      pendingSectionsCount = allSections.length - markedSectionsCount;
-
-      if (activeTab === "staff") {
-        const [allStaff, todayStaffAtt] = await Promise.all([
-          db.query.staff.findMany({
-            where: and(eq(staff.schoolId, school.id), eq(staff.isActive, true), isNull(staff.deletedAt)),
-            columns: {
-              id: true,
-              employeeCode: true,
-              firstNameEncrypted: true,
-              lastNameEncrypted: true,
-            },
-            with: { designation: { columns: { name: true } } },
-          }),
-          db.query.staffAttendance.findMany({
-            where: and(
-              eq(staffAttendance.schoolId, school.id),
-              gte(staffAttendance.attendanceDate, startOfDay),
-              lte(staffAttendance.attendanceDate, endOfDay)
-            ),
-            columns: { staffId: true, status: true },
-          }),
-        ]);
-
-        const statusMap = new Map(todayStaffAtt.map((a) => [a.staffId, a.status]));
-        staffRows = (allStaff as any[]).map((st) => ({
-          staffId: st.id,
-          name:
-            `${safeDecrypt(st.firstNameEncrypted)} ${safeDecrypt(st.lastNameEncrypted)}`.trim() ||
-            st.employeeCode ||
-            "Staff Member",
-          employeeCode: st.employeeCode ?? null,
-          designationName: st.designation?.name ?? null,
-          status: (statusMap.get(st.id) as any) || "PRESENT",
-        }));
-      }
-    } catch {
-      // Non-fatal fallback
-    }
-  }
-
-  const { initialSections, initialStudents } =
-    activeTab === "students"
-      ? await withDataPhaseTiming("/attendance", async () => {
-          return assertQueryBudget(
-            async () => {
-              let sectionsRes: any[] = [];
-              let studentsRes: any[] = [];
-              try {
-                sectionsRes = await getAssignedSections();
-                if (sectionsRes.length > 0 && sectionsRes[0]?.id) {
-                  studentsRes = await getSectionStudents(sectionsRes[0].id, todayStr);
-                }
-              } catch {
-                // Gracefully fallback
-              }
-              return { initialSections: sectionsRes, initialStudents: studentsRes };
-            },
-            { maxQueries: 6, label: "Student Attendance Page" }
-          );
-        })
-      : { initialSections: [], initialStudents: [] };
+  const {
+    isAdminOrPrincipal,
+    markedSectionsCount,
+    pendingSectionsCount,
+    staffRows,
+    initialSections,
+    initialStudents,
+  } = data;
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -216,4 +145,3 @@ export default async function AttendancePage({
     </div>
   );
 }
-

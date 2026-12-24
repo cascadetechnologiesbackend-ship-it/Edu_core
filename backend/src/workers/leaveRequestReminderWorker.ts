@@ -7,14 +7,14 @@
 
 import { Queue, Worker, type Job } from "bullmq";
 import { getBullMQValkeyConnection } from "../lib/redisConnection";
-import { db, withTenant } from "@/db";
+import { db, withTenant } from "@schoolmitra/database";
 import {
   studentLeaveRequests,
   students,
   sections,
   classes,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, lte, isNull } from "drizzle-orm";
 
 export interface LeaveReminderJobPayload {

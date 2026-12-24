@@ -1,19 +1,4 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
-import {
-  createEntranceAssessmentSchema,
-  duplicateOverrideSchema,
-  recordEntranceScoreSchema,
-} from "@schoolmitra/validators";
-import {
-  approveAndReleaseMeritList,
-  createEntranceAssessment,
-  recordEntranceScore,
-} from "@schoolmitra/backend/lib/entranceMeritService";
-import { overrideApplicationDuplicateFlag } from "@schoolmitra/backend/lib/admissionsScreeningService";
+import { trpcMutation } from "@/lib/apiClient";
 
 export async function createEntranceAssessmentAction(input: {
   academicYearId: string;
@@ -23,22 +8,7 @@ export async function createEntranceAssessmentAction(input: {
   maxScore?: number;
   passingScore?: number;
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
-  const access = assertRouteAccess(ctx.role, "/admissions/entrance", {
-    id: ctx.userId,
-    email: ctx.email,
-  });
-  if (!access.allowed) throw new Error("FORBIDDEN");
-
-  const parsed = createEntranceAssessmentSchema.parse(input);
-  const school = await requireSchool(ctx);
-  const created = await createEntranceAssessment(school.id, parsed, {
-    userId: ctx.userId,
-    email: ctx.email,
-    role: ctx.role,
-  });
-  revalidatePath("/admissions/entrance");
-  return created;
+  return await trpcMutation<any>("admissions.entrance.createAssessment", input);
 }
 
 export async function recordEntranceScoreAction(input: {
@@ -48,53 +18,25 @@ export async function recordEntranceScoreAction(input: {
   interviewScore: number;
   remarks?: string | null;
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
-  const access = assertRouteAccess(ctx.role, "/admissions/entrance", {
-    id: ctx.userId,
-    email: ctx.email,
-  });
-  if (!access.allowed) throw new Error("FORBIDDEN");
-
-  const parsed = recordEntranceScoreSchema.parse(input);
-  const school = await requireSchool(ctx);
-  const saved = await recordEntranceScore(school.id, parsed, {
-    userId: ctx.userId,
-    email: ctx.email,
-    role: ctx.role,
-  });
-  revalidatePath("/admissions/entrance");
-  return saved;
+  return await trpcMutation<any>("admissions.entrance.recordScore", input);
 }
 
 export async function approveMeritListAction(
   assessmentId: string,
   availableGeneralSeats: number,
 ) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "PRINCIPAL"]);
-  const school = await requireSchool(ctx);
-  const res = await approveAndReleaseMeritList(
-    school.id,
+  return await trpcMutation<any>("admissions.entrance.approveMeritList", {
     assessmentId,
     availableGeneralSeats,
-    { userId: ctx.userId, email: ctx.email, role: ctx.role },
-  );
-  revalidatePath("/admissions/entrance");
-  return res;
+  });
 }
 
 export async function overrideDuplicateFlagAction(
   applicationId: string,
   reason: string,
 ) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "PRINCIPAL"]);
-  const parsed = duplicateOverrideSchema.parse({ applicationId, reason });
-  const school = await requireSchool(ctx);
-  const res = await overrideApplicationDuplicateFlag(
-    school.id,
-    parsed.applicationId,
-    parsed.reason,
-    { userId: ctx.userId, email: ctx.email, role: ctx.role },
+  return await trpcMutation<any>(
+    "admissions.entrance.overrideDuplicateFlag",
+    { applicationId, reason },
   );
-  revalidatePath("/admissions/entrance");
-  return res;
 }

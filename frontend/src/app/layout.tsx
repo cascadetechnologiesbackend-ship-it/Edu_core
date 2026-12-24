@@ -1,13 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-  display: "swap",
-  variable: "--font-inter",
-});
 
 function getMetadataBase(): URL {
   const rawUrl = process.env["NEXT_PUBLIC_APP_URL"] || process.env["VERCEL_URL"];
@@ -102,7 +94,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <body className="h-dvh flex flex-col overflow-hidden bg-background antialiased font-sans">
         <Providers>
           <Suspense fallback={null}>

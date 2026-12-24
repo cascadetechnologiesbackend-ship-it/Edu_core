@@ -3,7 +3,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { Sparkles, CheckCircle2, Shield } from "lucide-react";
 import LoginForm from "./login-form";
-import { getActiveTenant } from "@/lib/tenant";
 
 export const metadata: Metadata = {
   title: "Sign In",
@@ -11,7 +10,6 @@ export const metadata: Metadata = {
 };
 
 export default async function LoginPage() {
-  await getActiveTenant();
   return (
     <div className="relative min-h-screen w-full bg-background text-foreground flex flex-col justify-between selection:bg-semantic-interactive/30 selection:text-semantic-interactive overflow-x-hidden">
       {/* ── Subtle Ambient Background Lighting ── */}

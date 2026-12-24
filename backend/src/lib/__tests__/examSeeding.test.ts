@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { seedExamBoardDefaults } from "../examSeeding";
-import { examTypes, gradeRules, cocurricularAreas } from "@/db/schema";
+import { examTypes, gradeRules, cocurricularAreas } from "@schoolmitra/database/schema";
 
 describe("Exam Board Blueprint Seeding Engine (Sprint S9 Layer 3)", () => {
   const schoolId = "test-school-uuid-1";

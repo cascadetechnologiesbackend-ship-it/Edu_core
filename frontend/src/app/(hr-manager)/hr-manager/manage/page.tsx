@@ -1,13 +1,18 @@
 import { redirect } from "next/navigation";
-import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
 
+export const dynamic = "force-dynamic";
+
 export default async function HrManagerManagePage() {
-  const session = await auth();
-  const access = assertRouteAccess((session?.user as any)?.role, "/hr-manager/manage", {
-    id: session?.user?.id,
-    email: session?.user?.email ?? undefined,
-    schoolId: (session?.user as any)?.schoolId ?? undefined,
+  const authData = await getBackendServerAuth();
+  if (!authData?.user?.id) {
+    redirect("/login");
+  }
+  const access = assertRouteAccess(authData.user.role, "/hr-manager/manage", {
+    id: authData.user.id,
+    email: authData.user.email ?? undefined,
+    schoolId: authData.user.schoolId ?? undefined,
   });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");

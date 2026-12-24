@@ -39,7 +39,7 @@ import {
   computeRetimeByPeriodType,
   type BellPeriodType,
   type BellScheduleProfile,
-} from "@/lib/examBoardBlueprints";
+} from "@/lib/academicsClientHelpers";
 
 type BellPeriod = {
   id: string;

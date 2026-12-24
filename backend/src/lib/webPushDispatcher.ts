@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { userPushSubscriptions, pushNotificationLogs } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { userPushSubscriptions, pushNotificationLogs } from "@schoolmitra/database/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { workerLogger } from "./logger";
 import webpush from "web-push";

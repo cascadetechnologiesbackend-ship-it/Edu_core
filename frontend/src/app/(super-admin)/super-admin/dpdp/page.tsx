@@ -1,17 +1,5 @@
 export const dynamic = "force-dynamic";
 
-import { db, withPlatformContext } from "@/db";
-import {
-  schools,
-  students,
-  consentPurposes,
-  consentRecords,
-  rightsRequests,
-  dpdpGrievances,
-  dataBreachLog,
-  auditLogs,
-} from "@/db/schema";
-import { count, eq, sql, desc, and, isNull, inArray } from "drizzle-orm";
 import Link from "next/link";
 import {
   ShieldCheck,
@@ -31,6 +19,7 @@ import {
   FileText,
 } from "lucide-react";
 import { requireSuperAdminPlatformPage } from "@/lib/superAdminPageGuard";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 
 export const metadata = {
   title: "DPDP Privacy Vault | Platform Super Admin",
@@ -41,7 +30,6 @@ export const metadata = {
 export default async function SuperAdminDpdpPage() {
   await requireSuperAdminPlatformPage("/super-admin/dpdp");
 
-  // Aggregate multi-tenant DPDP data in parallel with safe fallbacks
   let allSchools: any[] = [];
   let purposesCount = { count: 0 };
   let totalConsentsCount = { count: 0 };
@@ -54,52 +42,28 @@ export default async function SuperAdminDpdpPage() {
   let consentCountsPerSchool: any[] = [];
 
   try {
-    await withPlatformContext(async (tx: any) => {
-      const schoolsRes = await tx.query.schools.findMany({
-        orderBy: [desc(schools.createdAt)],
-      });
-      const [pCount] = await tx.select({ count: count() }).from(consentPurposes);
-      const [cCount] = await tx.select({ count: count() }).from(consentRecords).where(and(eq(consentRecords.granted, true), isNull(consentRecords.withdrawnAt)));
-      const [rCount] = await tx.select({ count: count() }).from(rightsRequests).where(eq(rightsRequests.status, "SUBMITTED"));
-      const [gCount] = await tx.select({ count: count() }).from(dpdpGrievances).where(eq(dpdpGrievances.status, "SUBMITTED"));
-      const [bCount] = await tx.select({ count: count() }).from(dataBreachLog);
-      const pList = await tx.query.consentPurposes.findMany({
-        limit: 20,
-      });
-      const aAudits = await tx.query.auditLogs.findMany({
-        where: inArray(auditLogs.action, ["CONSENT_GRANT", "CONSENT_WITHDRAW", "EXPORT", "DELETE"]),
-        orderBy: [desc(auditLogs.createdAt)],
-        limit: 15,
-      });
-
-      allSchools = schoolsRes ?? [];
-      if (pCount) purposesCount = pCount;
-      if (cCount) totalConsentsCount = cCount;
-      if (rCount) pendingRightsCount = rCount;
-      if (gCount) grievancesCount = gCount;
-      if (bCount) breachesCount = bCount;
-      purposesList = pList ?? [];
-      recentPrivacyAudits = aAudits ?? [];
-
-      // Aggregate student and consent metrics per school
-      studentCountsPerSchool = await tx
-        .select({
-          schoolId: students.schoolId,
-          studentCount: sql<number>`count(*)::int`,
-        })
-        .from(students)
-        .where(and(eq(students.isActive, true), isNull(students.deletedAt)))
-        .groupBy(students.schoolId);
-
-      consentCountsPerSchool = await tx
-        .select({
-          schoolId: consentRecords.schoolId,
-          consentCount: sql<number>`count(*)::int`,
-        })
-        .from(consentRecords)
-        .where(and(eq(consentRecords.granted, true), isNull(consentRecords.withdrawnAt)))
-        .groupBy(consentRecords.schoolId);
-    });
+    const data = await serverTrpcQuery<{
+      allSchools: any[];
+      purposesCount: number;
+      totalConsentsCount: number;
+      pendingRightsCount: number;
+      grievancesCount: number;
+      breachesCount: number;
+      purposesList: any[];
+      recentPrivacyAudits: any[];
+      studentCountsPerSchool: Array<{ schoolId: string | null; studentCount: number }>;
+      consentCountsPerSchool: Array<{ schoolId: string | null; consentCount: number }>;
+    }>("platform.getDpdpVaultData");
+    allSchools = data.allSchools ?? [];
+    purposesCount = { count: data.purposesCount ?? 0 };
+    totalConsentsCount = { count: data.totalConsentsCount ?? 0 };
+    pendingRightsCount = { count: data.pendingRightsCount ?? 0 };
+    grievancesCount = { count: data.grievancesCount ?? 0 };
+    breachesCount = { count: data.breachesCount ?? 0 };
+    purposesList = data.purposesList ?? [];
+    recentPrivacyAudits = data.recentPrivacyAudits ?? [];
+    studentCountsPerSchool = data.studentCountsPerSchool ?? [];
+    consentCountsPerSchool = data.consentCountsPerSchool ?? [];
   } catch (err) {
     console.error("[SuperAdminDpdpPage] Error loading DPDP metrics:", err);
   }

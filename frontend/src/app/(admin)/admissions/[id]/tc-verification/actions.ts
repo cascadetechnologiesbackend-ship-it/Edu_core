@@ -1,14 +1,14 @@
-"use server";
+import { trpcMutation } from "@/lib/apiClient";
 
-import crypto from "crypto";
-import { revalidatePath } from "next/cache";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
-import { getClientRequestContext } from "@/lib/requestContext";
-import {
-  verifyApplicationTransferCertificate,
-  type VerifyTcResult,
-} from "@/lib/midYearTransferService";
+export type VerifyTcResult =
+  | {
+      success: true;
+      applicationId: string;
+      previousTcVerificationMethod: string;
+      sdmsDropboxStatus: string;
+      tcVerifiedAt: string | null;
+    }
+  | { success: false; errorCode: string; error: string };
 
 export async function verifyTransferCertificateAction(input: {
   applicationId: string;
@@ -34,55 +34,16 @@ export async function verifyTransferCertificateAction(input: {
   VerifyTcResult | { success: false; errorCode: "INTERNAL_ERROR"; error: string }
 > {
   try {
-    const ctx = await requireAuth([
-      "SUPER_ADMIN",
-      "SCHOOL_ADMIN",
-      "PRINCIPAL",
-    ] as const);
-    const access = assertRouteAccess(
-      ctx.role,
-      `/admissions/${input.applicationId}/tc-verification`,
-      { id: ctx.userId, email: ctx.email },
-    );
-    if (!access.allowed) {
-      return {
-        success: false,
-        errorCode: "FORBIDDEN",
-        error: "You are not authorized to verify Transfer Certificates.",
-      };
-    }
-
-    const school = await requireSchool(ctx);
-    const reqCtx = getClientRequestContext();
-
-    const result = await verifyApplicationTransferCertificate(
-      school.id,
+    return await trpcMutation<VerifyTcResult>(
+      "admissions.verifyTransferCertificate",
       input,
-      {
-        userId: ctx.userId,
-        email: ctx.email,
-        role: ctx.role,
-      },
-      {
-        ipAddress: reqCtx.ipAddress,
-        userAgent: reqCtx.userAgent,
-      },
     );
-
-    if (result.success) {
-      revalidatePath("/admissions");
-      revalidatePath(`/admissions/${input.applicationId}`);
-      revalidatePath(`/admissions/${input.applicationId}/tc-verification`);
-    }
-
-    return result;
-  } catch (err) {
-    const traceId = crypto.randomUUID().slice(0, 8);
-    console.error(`[verifyTransferCertificateAction] traceId=${traceId}`, err);
+  } catch (err: any) {
     return {
       success: false,
       errorCode: "INTERNAL_ERROR",
-      error: `Unable to update TC verification right now (ref: ${traceId}).`,
+      error:
+        err?.message || "Unable to update TC verification right now.",
     };
   }
 }

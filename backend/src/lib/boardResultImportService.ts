@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import ExcelJS from "exceljs";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   auditLogs,
   boardRegistrations,
@@ -10,7 +10,7 @@ import {
   studentClassHistory,
   students,
   uploadedMarksheets,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { computeSearchHash } from "@/lib/encryption";
 import { evaluateBoardPassPolicy } from "./boardPassPolicy";

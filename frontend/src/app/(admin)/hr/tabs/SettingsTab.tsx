@@ -5,8 +5,8 @@ import { TemplatesTab } from "./TemplatesTab";
 import {
   getEmployeeCodeConfigAction,
   updateEmployeeCodeConfigAction,
+  type EmployeeCodeConfig,
 } from "../actions";
-import type { EmployeeCodeConfig } from "@schoolmitra/database";
 import { Sparkles, Check, RotateCcw } from "lucide-react";
 
 interface SettingsTabProps {

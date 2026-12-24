@@ -14,7 +14,7 @@
  * 8. Preview Capability: Generates proposed distributions for review before committing to DB.
  */
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import { withTenant } from "./tenant";
 import {
   examMarkDistributions,
@@ -27,7 +27,7 @@ import {
   classSubjects,
   studentSubjectEnrollments,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, inArray, isNull } from "drizzle-orm";
 import {
   requireExamPermission,

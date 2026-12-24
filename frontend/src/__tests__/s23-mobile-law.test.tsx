@@ -62,56 +62,50 @@ const mockTransportMetrics = {
   },
 };
 
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn(async () => ({
-    userId: "test-user-1",
-    role: "SCHOOL_ADMIN",
-    schoolId: "school-123",
-  })),
-  requireSchool: vi.fn(async () => ({
-    id: "school-123",
-    name: "Delhi Public School",
-  })),
-  getCachedSession: vi.fn(async () => ({
+vi.mock("@/lib/serverApiClient", () => ({
+  getBackendServerAuth: vi.fn(async () => ({
     user: {
       id: "test-user-1",
-      name: "Test User",
-      role: "DRIVER",
+      role: "SCHOOL_ADMIN",
       schoolId: "school-123",
     },
-  })),
-}));
-
-vi.mock("@schoolmitra/database", () => ({
-  assertQueryBudget: vi.fn(async (cb: any) => await cb()),
-}));
-
-vi.mock("@/lib/serverTiming", () => ({
-  withDataPhaseTiming: vi.fn(async (_label: string, cb: any) => await cb()),
-}));
-
-vi.mock("@/lib/encryption", () => ({
-  decryptData: vi.fn((val: string) => val),
-}));
-
-vi.mock("@/db", () => ({
-  assertQueryBudget: vi.fn(async (cb: any) => await cb()),
-  db: {
-    query: {
-      drivers: {
-        findFirst: vi.fn(async () => null),
-      },
-      routes: {
-        findFirst: vi.fn(async () => null),
-      },
+    school: {
+      id: "school-123",
+      name: "Delhi Public School",
     },
-  },
-}));
-
-vi.mock("@/lib/roleConsoleEngine", () => ({
-  getPrincipalConsoleMetrics: vi.fn(async () => mockPrincipalMetrics),
-  getLibrarianConsoleMetrics: vi.fn(async () => mockLibrarianMetrics),
-  getTransportConsoleMetrics: vi.fn(async () => mockTransportMetrics),
+  })),
+  serverTrpcQuery: vi.fn(async (procedure: string) => {
+    if (procedure === "library.getDashboardMetrics") {
+      return {
+        schoolName: "Delhi Public School",
+        metrics: mockLibrarianMetrics,
+      };
+    }
+    if (procedure === "transport.getDashboardMetrics") {
+      return {
+        schoolName: "Delhi Public School",
+        metrics: mockTransportMetrics,
+      };
+    }
+    if (procedure === "principal.getDashboardMetrics") {
+      return {
+        success: true,
+        schoolName: "Delhi Public School",
+        metrics: mockPrincipalMetrics,
+      };
+    }
+    if (procedure === "driver.getDashboardData") {
+      return {
+        role: "DRIVER",
+        driverExists: false,
+        decryptedDriver: null,
+        assignedVehicle: null,
+        assignedRoute: null,
+        stops: [],
+      };
+    }
+    return {};
+  }),
 }));
 
 import PrincipalDashboardPage from "../app/(principal)/principal/dashboard/page";

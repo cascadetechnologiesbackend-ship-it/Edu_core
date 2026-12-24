@@ -1,11 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import React from "react";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import {
-  getParentConversations,
-  resolveChildTeachers,
-} from "@/lib/communicationLoop";
+import { redirect } from "next/navigation";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { ParentMessagesClient } from "./ParentMessagesClient";
 
 export const metadata = {
@@ -14,25 +11,26 @@ export const metadata = {
 };
 
 export default async function ParentMessagesPage() {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "PRINCIPAL",
-    "PARENT",
-  ] as const);
-  const school = await requireSchool(ctx);
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id || !auth?.school?.id) {
+    redirect("/login");
+  }
 
-  const [initialThreads, availableTeachers] = await Promise.all([
-    getParentConversations(school.id, ctx.userId),
-    resolveChildTeachers(school.id, ctx.userId),
+  const [convRes, teachersRes] = await Promise.all([
+    serverTrpcQuery<{ success: boolean; threads: any[] }>(
+      "communication.getParentConversations",
+    ),
+    serverTrpcQuery<{ success: boolean; teachers: any[] }>(
+      "communication.resolveChildTeachers",
+    ),
   ]);
 
   return (
     <div className="py-2">
       <ParentMessagesClient
-        initialThreads={initialThreads}
-        availableTeachers={availableTeachers}
-        currentUserId={ctx.userId}
+        initialThreads={convRes.threads || []}
+        availableTeachers={teachersRes.teachers || []}
+        currentUserId={auth.user.id}
       />
     </div>
   );

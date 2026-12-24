@@ -1,26 +1,36 @@
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
 import { redirect } from "next/navigation";
-import { getStudentAccessQueue } from "@schoolmitra/backend/lib/studentAccess";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import { assertRouteAccess } from "@/lib/routeGuards";
 import { StudentAccessClient } from "./StudentAccessClient";
+import type { StudentAccessQueueItem } from "./actions";
 
 export default async function StudentAccessPage() {
-  const ctx = await requireAuth();
-  const access = assertRouteAccess(ctx.role, "/students", {
-    id: ctx.userId,
-    email: ctx.email,
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+
+  const access = assertRouteAccess(auth.user.role, "/students", {
+    id: auth.user.id,
+    email: auth.user.email,
+    schoolId: auth.user.schoolId ?? undefined,
   });
 
-  if (!access.allowed || !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(ctx.role)) {
+  if (
+    !access.allowed ||
+    !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(auth.user.role)
+  ) {
     redirect(access.redirectUrl || "/students");
   }
 
-  const school = await requireSchool(ctx);
-  const initialItems = await getStudentAccessQueue(school.id);
+  const res = await serverTrpcQuery<{
+    success: true;
+    items: StudentAccessQueueItem[];
+  }>("students.access.getQueue");
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto">
-      <StudentAccessClient initialItems={initialItems} />
+      <StudentAccessClient initialItems={res.items} />
     </div>
   );
 }

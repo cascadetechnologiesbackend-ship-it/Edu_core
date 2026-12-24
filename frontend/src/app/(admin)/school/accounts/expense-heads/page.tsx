@@ -1,36 +1,25 @@
 export const dynamic = "force-dynamic";
 
-import { withTenant } from "@/db";
-import { expenseHeads } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import { TrendingDown, Plus, CheckCircle2, XCircle } from "lucide-react";
 import { createExpenseHead, toggleExpenseHeadStatus } from "./actions";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 
 export default async function ExpenseHeadsPage() {
-  const session = await auth();
-  if (!session?.user?.schoolId) redirect("/login");
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
 
-  const access = assertRouteAccess(session.user.role, "/school/accounts/expense-heads", {
-    id: session.user.id,
-    email: session.user.email ?? undefined,
-    schoolId: session.user.schoolId,
+  const access = assertRouteAccess(authRes.user.role, "/school/accounts/expense-heads", {
+    id: authRes.user.id,
+    email: authRes.user.email ?? undefined,
+    schoolId: authRes.school.id,
   });
   if (!access.allowed) redirect(access.redirectUrl || "/login");
 
-  const schoolId = session.user.schoolId;
-
-  const heads = await withTenant(schoolId, (tx) =>
-    tx.query.expenseHeads.findMany({
-      where: eq(expenseHeads.schoolId, schoolId),
-      with: {
-        vouchers: true,
-      },
-      orderBy: [desc(expenseHeads.createdAt)],
-    }),
+  const { heads } = await serverTrpcQuery<{ heads: any[] }>(
+    "accounting.getExpenseHeadsPage",
   );
 
   return (

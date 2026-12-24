@@ -1,10 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { and, asc, eq, isNull } from "drizzle-orm";
-import { withTenant } from "@/db";
-import { classes, sections, subjects, timetablePeriods } from "@/db/schema";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
-import { getTimetableDraftGrid } from "@schoolmitra/backend/lib/timetableGenerator";
 import CompareTimetableClient from "./CompareTimetableClient";
 
 export const dynamic = "force-dynamic";
@@ -14,78 +10,44 @@ export default async function CompareTimetablePage({
 }: {
   params: { runId: string };
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
   const access = assertRouteAccess(
-    ctx.role,
+    auth.user.role,
     `/academics/timetable/compare/${params.runId}`,
-    { id: ctx.userId, email: ctx.email },
+    {
+      id: auth.user.id,
+      email: auth.user.email,
+      schoolId: auth.user.schoolId ?? undefined,
+    },
   );
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  const school = await requireSchool(ctx);
-  const draft = await getTimetableDraftGrid(school.id, params.runId).catch(() => null);
-  if (!draft) {
+  const data = await serverTrpcQuery<{
+    runId: string;
+    timetableVersion: number;
+    sections: Array<{ id: string; label: string }>;
+    currentSlots: any[];
+    draftSlots: any[];
+  } | null>("timetable.getComparePageData", { runId: params.runId }).catch(
+    () => null,
+  );
+
+  if (!data) {
     notFound();
   }
 
-  const { sectionOptions, currentSlots } = await withTenant(school.id, async (tx) => {
-    const classRows = await tx.query.classes.findMany({
-      where: and(
-        eq(classes.schoolId, school.id),
-        eq(classes.isActive, true),
-        isNull(classes.deletedAt),
-      ),
-      columns: { id: true, displayName: true },
-    });
-    const sectionRows = await tx.query.sections.findMany({
-      where: and(
-        eq(sections.schoolId, school.id),
-        eq(sections.isActive, true),
-        isNull(sections.deletedAt),
-      ),
-      orderBy: [asc(sections.name)],
-      columns: { id: true, name: true, classId: true },
-    });
-    const subjectRows = await tx.query.subjects.findMany({
-      where: eq(subjects.schoolId, school.id),
-      columns: { id: true, name: true },
-    });
-    const activePeriods = await tx.query.timetablePeriods.findMany({
-      where: and(
-        eq(timetablePeriods.schoolId, school.id),
-        eq(timetablePeriods.isActive, true),
-      ),
-      orderBy: [asc(timetablePeriods.periodNumber)],
-    });
-
-    const classMap = new Map(classRows.map((c) => [c.id, c.displayName]));
-    const subjMap = new Map(subjectRows.map((s) => [s.id, s.name]));
-
-    return {
-      sectionOptions: sectionRows.map((s) => ({
-        id: s.id,
-        label: `${classMap.get(s.classId) || "Class"} - ${s.name}`,
-      })),
-      currentSlots: activePeriods.map((p) => ({
-        sectionId: p.sectionId,
-        dayOfWeek: p.dayOfWeek,
-        periodNumber: p.periodNumber,
-        subjectName: p.subjectId ? subjMap.get(p.subjectId) || "Subject" : "Free",
-        teacherName: p.teacherId || "—",
-        roomNumber: p.roomNumber,
-      })),
-    };
-  });
-
   return (
     <CompareTimetableClient
-      runId={draft.runId}
-      timetableVersion={draft.timetableVersion}
-      sections={sectionOptions}
-      currentSlots={currentSlots}
-      draftSlots={draft.slots}
+      runId={data.runId}
+      timetableVersion={data.timetableVersion}
+      sections={data.sections}
+      currentSlots={data.currentSlots}
+      draftSlots={data.draftSlots}
     />
   );
 }

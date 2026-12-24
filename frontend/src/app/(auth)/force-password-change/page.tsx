@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getSession, signIn } from "next-auth/react";
+import { getClientSession, signInWithCredentials } from "@/lib/authClient";
+import { authApi } from "@/lib/apiClient";
 import {
   KeyRound,
   Eye,
@@ -14,11 +15,7 @@ import {
   Check,
   ArrowRight,
 } from "lucide-react";
-import {
-  forceChangePassword,
-  initiateMyTotpAction,
-  confirmMyTotpAction,
-} from "@/app/actions/changePassword";
+import { forceChangePassword } from "@/app/actions/changePassword";
 
 function resolveSafeDestination(nextParam: string | null, fallback: string): string {
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
@@ -52,7 +49,7 @@ export default function ForcePasswordChangePage() {
   const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
-    getSession()
+    getClientSession()
       .then((s) => {
         if (!s?.user?.id) {
           setSessionExpired(true);
@@ -108,13 +105,12 @@ export default function ForcePasswordChangePage() {
       setSuccess(res.message || "Password updated successfully!");
       setStatusLabel("Signing you in...");
 
-      // Re-mint a fresh NextAuth JWT + refresh cookie with the incremented sessionVersion
+      // Re-mint a fresh Fastify JWT + refresh cookie with the incremented sessionVersion
       // so middleware permits immediate navigation to /teacher or role workspace.
       if (res.email) {
-        await signIn("credentials", {
+        await signInWithCredentials({
           email: res.email,
           password: newPassword,
-          redirect: false,
         }).catch(() => null);
       }
 
@@ -125,9 +121,12 @@ export default function ForcePasswordChangePage() {
       setTargetRedirect(targetDest);
 
       if (res.requiresTotpPrompt) {
-        const setupRes = await initiateMyTotpAction();
-        if (setupRes.success) {
-          setTotpSetup({ secret: setupRes.secret, qrCodeDataUrl: setupRes.qrCodeDataUrl });
+        const setupRes = await authApi.totpSetup();
+        if (setupRes.ok && setupRes.data?.secret && setupRes.data?.qrCodeDataUrl) {
+          setTotpSetup({
+            secret: setupRes.data.secret,
+            qrCodeDataUrl: setupRes.data.qrCodeDataUrl,
+          });
           setStep(2);
           setLoading(false);
           return;
@@ -401,9 +400,9 @@ export default function ForcePasswordChangePage() {
               onClick={async () => {
                 setLoading(true);
                 setError(null);
-                const r = await confirmMyTotpAction(totpCode);
-                if (!r.success) {
-                  setError(r.message);
+                const r = await authApi.totpVerify(totpCode);
+                if (!r.ok || !r.data?.success) {
+                  setError(r.data?.error || "Invalid 6-digit verification code. Please try again.");
                   setLoading(false);
                 } else {
                   setSuccess("Authenticator 2FA enabled! Redirecting...");

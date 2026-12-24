@@ -17,7 +17,7 @@ import {
   encryptData,
   decryptData,
   computeSearchHash,
-} from "../../../backend/src/lib/encryption";
+} from "../crypto/gcmEncryption";
 
 interface TableConfig {
   tableName: string;

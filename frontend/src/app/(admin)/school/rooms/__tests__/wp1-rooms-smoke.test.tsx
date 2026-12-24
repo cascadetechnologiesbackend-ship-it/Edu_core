@@ -77,7 +77,7 @@ vi.mock("@/app/(admin)/academics/actions/timetable.actions", () => ({
 import { RoomsClient } from "../RoomsClient";
 import ClassroomsTab from "@/app/(admin)/academics/ClassroomsTab";
 import { QuickTimetable } from "@/components/academics/QuickTimetable";
-import type { RoomWithUsage } from "@/lib/roomsService";
+import type { RoomWithUsage } from "../types";
 
 const SAMPLE_ROOMS: RoomWithUsage[] = [
   {

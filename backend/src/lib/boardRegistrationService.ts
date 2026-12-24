@@ -1,11 +1,11 @@
 import ExcelJS from "exceljs";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   auditLogs,
   boardRegistrations,
   domainEvents,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { getLatestApaarConsentRecord } from "./apaarConsentService";

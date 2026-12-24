@@ -1,10 +1,10 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   classes,
   sections,
   students,
   subjects,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { decryptData } from "../encryption";
 

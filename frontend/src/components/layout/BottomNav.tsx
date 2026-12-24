@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect } from "react";
-import { useSession } from "next-auth/react";
+import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import {
   modulePrepCoordinator,
   createIntentPrefetchHandlers,
@@ -62,7 +62,7 @@ export default function BottomNav({ items }: { items: NavItem[] }) {
   let sessionRole: string | undefined;
   let sessionSchoolId: string | undefined;
   try {
-    const sc = useSession();
+    const sc = useAuthSession();
     sessionRole = (sc?.data?.user as any)?.role;
     sessionSchoolId = (sc?.data?.user as any)?.schoolId;
   } catch {

@@ -1,81 +1,71 @@
-import { db } from "@/db";
-import { admissionApplications } from "@/db/schema";
-import { desc, eq, and, sql } from "drizzle-orm";
 import Link from "next/link";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { decryptData } from "@/lib/encryption";
 import { redirect } from "next/navigation";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
-import { withDataPhaseTiming } from "@/lib/serverTiming";
-import { assertQueryBudget } from "@schoolmitra/database";
+
+interface DashboardApplication {
+  id: string;
+  applicationNumber: string;
+  applicantName: string;
+  gradeAppliedFor: string;
+  primaryContactMobile: string;
+  createdAt: string | null;
+  status: string;
+  isMidYear: boolean;
+  previousTcVerificationMethod: string;
+  sdmsDropboxStatus?: string | null;
+}
+
+interface AdmissionsDashboardResponse {
+  activeFilter: "all" | "mid-year" | "dropbox-pending";
+  stats: {
+    totalApps: number;
+    rteApps: number;
+    midYearApps: number;
+    dropboxPendingApps: number;
+    rtePercentage: number;
+  };
+  applications: DashboardApplication[];
+}
 
 export default async function AdmissionsDashboard({
   searchParams,
 }: {
   searchParams?: { filter?: string };
 }) {
-  const ctx = await requireAuth();
-  const access = assertRouteAccess(ctx.role, "/admissions", { id: ctx.userId, email: ctx.email });
+  const auth = await getBackendServerAuth();
+  if (!auth?.user?.id) {
+    redirect("/login");
+  }
+
+  const access = assertRouteAccess(auth.user.role, "/admissions", {
+    id: auth.user.id,
+    email: auth.user.email,
+    schoolId: auth.user.schoolId ?? undefined,
+  });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  const school = await requireSchool(ctx);
   const activeFilter =
-    searchParams?.filter === "mid-year" || searchParams?.filter === "dropbox-pending"
+    searchParams?.filter === "mid-year" ||
+    searchParams?.filter === "dropbox-pending"
       ? searchParams.filter
       : "all";
 
-  const whereClause =
-    activeFilter === "mid-year"
-      ? and(
-          eq(admissionApplications.schoolId, school.id),
-          eq(admissionApplications.isMidYear, true),
-        )
-      : activeFilter === "dropbox-pending"
-        ? and(
-            eq(admissionApplications.schoolId, school.id),
-            eq(admissionApplications.isMidYear, true),
-            eq(
-              admissionApplications.sdmsDropboxStatus,
-              "PENDING_PREVIOUS_SCHOOL_RELEASE",
-            ),
-          )
-        : eq(admissionApplications.schoolId, school.id);
-
-  const [applications, [statsResult]] = await withDataPhaseTiming(
-    "/admissions",
-    () =>
-      assertQueryBudget(
-        async () => {
-          const applicationsPromise = db.query.admissionApplications.findMany({
-            where: whereClause,
-            orderBy: [desc(admissionApplications.createdAt)],
-            limit: 50,
-          });
-
-          const statsPromise = db
-            .select({
-              total: sql<number>`COUNT(*)::int`,
-              rte: sql<number>`COUNT(*) FILTER (WHERE ${admissionApplications.isRteApplicant} = true)::int`,
-              midYear: sql<number>`COUNT(*) FILTER (WHERE ${admissionApplications.isMidYear} = true)::int`,
-              dropboxPending: sql<number>`COUNT(*) FILTER (WHERE ${admissionApplications.isMidYear} = true AND ${admissionApplications.sdmsDropboxStatus} = 'PENDING_PREVIOUS_SCHOOL_RELEASE')::int`,
-            })
-            .from(admissionApplications)
-            .where(eq(admissionApplications.schoolId, school.id));
-
-          return Promise.all([applicationsPromise, statsPromise]);
-        },
-        { maxQueries: 5, label: "Admissions Dashboard" },
-      ),
+  const data = await serverTrpcQuery<AdmissionsDashboardResponse>(
+    "admissions.getDashboard",
+    { filter: activeFilter },
   );
 
-  const totalApps = statsResult?.total ?? 0;
-  const rteApps = statsResult?.rte ?? 0;
-  const midYearApps = statsResult?.midYear ?? 0;
-  const dropboxPendingApps = statsResult?.dropboxPending ?? 0;
-  const rtePercentage =
-    totalApps > 0 ? Math.round((rteApps / totalApps) * 100) : 0;
+  const {
+    totalApps,
+    rteApps,
+    midYearApps,
+    dropboxPendingApps,
+    rtePercentage,
+  } = data.stats;
+  const applications = data.applications;
 
   return (
     <div className="p-3 sm:p-4 md:p-6 space-y-6">
@@ -89,12 +79,20 @@ export default async function AdmissionsDashboard({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-          <Link href="/admissions/waitlist" prefetch={false} className="w-full sm:w-auto">
+          <Link
+            href="/admissions/waitlist"
+            prefetch={false}
+            className="w-full sm:w-auto"
+          >
             <button className="w-full sm:w-auto min-h-[44px] bg-card hover:bg-muted/60 text-foreground font-semibold py-2.5 px-4 rounded-xl border border-border/60 shadow-xs transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer">
               Manage Waitlist
             </button>
           </Link>
-          <Link href="/admissions/mid-year/new" prefetch={false} className="w-full sm:w-auto">
+          <Link
+            href="/admissions/mid-year/new"
+            prefetch={false}
+            className="w-full sm:w-auto"
+          >
             <button className="w-full sm:w-auto min-h-[44px] bg-card hover:bg-muted/60 text-foreground font-semibold py-2.5 px-4 rounded-xl border border-border/60 shadow-xs transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer">
               + Mid-Year Transfer
             </button>
@@ -108,7 +106,11 @@ export default async function AdmissionsDashboard({
       </div>
 
       {/* Quick Filters */}
-      <div className="flex flex-wrap items-center gap-2" role="navigation" aria-label="Application Filters">
+      <div
+        className="flex flex-wrap items-center gap-2"
+        role="navigation"
+        aria-label="Application Filters"
+      >
         <Link
           href="/admissions"
           prefetch={false}
@@ -185,18 +187,33 @@ export default async function AdmissionsDashboard({
           <table className="w-full text-sm text-left">
             <thead className="bg-muted/60 text-muted-foreground border-b border-border/40">
               <tr>
-                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">App No</th>
-                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">Applicant Name</th>
-                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">Grade</th>
-                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">Parent Contact</th>
-                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">Date</th>
-                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">Status</th>
+                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">
+                  App No
+                </th>
+                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">
+                  Applicant Name
+                </th>
+                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">
+                  Grade
+                </th>
+                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">
+                  Parent Contact
+                </th>
+                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">
+                  Date
+                </th>
+                <th className="px-6 py-3 font-semibold text-xs tracking-wider uppercase">
+                  Status
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/40">
               {applications.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-muted-foreground">
+                  <td
+                    colSpan={6}
+                    className="px-6 py-8 text-center text-muted-foreground"
+                  >
                     No admission applications found.
                   </td>
                 </tr>
@@ -223,16 +240,18 @@ export default async function AdmissionsDashboard({
                       </div>
                     </td>
                     <td className="px-6 py-4 text-foreground font-medium">
-                      {decryptData(app.applicantNameEncrypted)}
+                      {app.applicantName}
                     </td>
                     <td className="px-6 py-4 text-muted-foreground">
                       {app.gradeAppliedFor.replace("_", " ")}
                     </td>
                     <td className="px-6 py-4 text-muted-foreground font-mono">
-                      {decryptData(app.primaryContactMobileEncrypted)}
+                      {app.primaryContactMobile}
                     </td>
                     <td className="px-6 py-4 text-muted-foreground">
-                      {app.createdAt?.toLocaleDateString()}
+                      {app.createdAt
+                        ? new Date(app.createdAt).toLocaleDateString()
+                        : ""}
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -284,7 +303,7 @@ export default async function AdmissionsDashboard({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h4 className="font-semibold text-sm text-foreground">
-                      {decryptData(app.applicantNameEncrypted)}
+                      {app.applicantName}
                     </h4>
                     <p className="font-mono text-xs text-[#007AFF] dark:text-[#0A84FF] font-medium mt-0.5">
                       {app.applicationNumber}
@@ -304,13 +323,18 @@ export default async function AdmissionsDashboard({
                       Mid-Year
                     </span>
                   )}
-                  {app.sdmsDropboxStatus === "PENDING_PREVIOUS_SCHOOL_RELEASE" && (
+                  {app.sdmsDropboxStatus ===
+                    "PENDING_PREVIOUS_SCHOOL_RELEASE" && (
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25">
                       Dropbox Pending
                     </span>
                   )}
-                  <span>Contact: {decryptData(app.primaryContactMobileEncrypted)}</span>
-                  <span>{app.createdAt?.toLocaleDateString()}</span>
+                  <span>Contact: {app.primaryContactMobile}</span>
+                  <span>
+                    {app.createdAt
+                      ? new Date(app.createdAt).toLocaleDateString()
+                      : ""}
+                  </span>
                 </div>
 
                 <div className="flex gap-2 mt-1">

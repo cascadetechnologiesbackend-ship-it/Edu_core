@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import { getCachedSession } from "@/lib/serverAuth";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 
 export const metadata: Metadata = {
   title: {
@@ -15,9 +15,8 @@ import Link from "next/link";
 import BottomNav from "@/components/layout/BottomNav";
 import PwaHeader from "@/components/layout/PwaHeader";
 import { BookOpen, FileText, ArrowRight } from "lucide-react";
-import { getCachedSchool } from "@/lib/schoolCache";
 
-import { SessionProvider } from "next-auth/react";
+import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
 import { ExamTelemetryProvider } from "@/components/telemetry/ExamTelemetryProvider";
 import { getMyOnboardingDocumentsStatus } from "@/app/actions/profile";
 
@@ -34,7 +33,8 @@ export default async function TeacherLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await getCachedSession();
+  const authState = await getBackendServerAuth();
+  const session = authState?.user ? { user: authState.user } : null;
 
   if (!session?.user) {
     redirect("/login?error=SessionExpired");
@@ -52,18 +52,7 @@ export default async function TeacherLayout({
     redirect(access.redirectUrl || "/dashboard");
   }
 
-  // Fetch school name if available
-  let schoolName = "SchoolMitra ERP";
-  if (session.user.schoolId) {
-    const school = await getCachedSchool(session.user.schoolId);
-    if (school?.name) {
-      schoolName = school.name;
-    }
-  }
-
-  const authBasePath = process.env.NEXT_PUBLIC_BASE_PATH
-    ? `${process.env.NEXT_PUBLIC_BASE_PATH}/api/auth`
-    : "/api/auth";
+  const schoolName = authState?.school?.name || "SchoolMitra ERP";
 
   const onboardingDocStatus =
     session.user.role === "TEACHER"
@@ -78,7 +67,7 @@ export default async function TeacherLayout({
     : 0;
 
   return (
-    <SessionProvider session={session} basePath={authBasePath}>
+    <AuthSessionProvider session={session}>
       <div className="min-h-screen overflow-x-hidden bg-background text-foreground flex flex-col font-sans pb-20 md:pb-6">
         {/* Mobile-First PWA Header */}
         <PwaHeader
@@ -124,6 +113,6 @@ export default async function TeacherLayout({
         {/* Persistent Bottom Navigation */}
         <BottomNav items={TEACHER_NAV_ITEMS} />
       </div>
-    </SessionProvider>
+    </AuthSessionProvider>
   );
 }

@@ -7,8 +7,8 @@ import {
 } from "../trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { db } from "@/db";
-import { hallTicketJobs, students } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { hallTicketJobs, students } from "@schoolmitra/database/schema";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import {
   allocateSeatingSchema,

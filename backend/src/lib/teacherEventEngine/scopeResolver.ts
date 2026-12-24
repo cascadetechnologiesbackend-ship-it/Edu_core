@@ -1,4 +1,4 @@
-import { db, withAuthContext } from "@/db";
+import { db, withAuthContext } from "@schoolmitra/database";
 import {
   sections,
   classTeacherAssignments,
@@ -12,7 +12,7 @@ import {
   feeInvoices,
   staff,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, or, inArray, isNull, gte, lte, sql } from "drizzle-orm";
 
 export class TeacherScopeError extends Error {

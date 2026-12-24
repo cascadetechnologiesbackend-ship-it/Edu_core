@@ -46,25 +46,9 @@ export async function persistUnauthorizedRouteAudit(params: {
   try {
     const { getClientRequestContext } = await import("./requestContext");
     const reqCtx = getClientRequestContext();
-    const { persistSecurityAuditEvent } = await import("@/lib/auditLogger");
-
-    await persistSecurityAuditEvent({
-      event: "UNAUTHORIZED_ROUTE_ATTEMPT",
-      action: "READ",
-      tableName: "routes",
-      recordId: params.pathname,
-      purposeId: "rbac_security_enforcement",
-      userId: params.userId,
-      userEmail: params.userEmail,
-      userRole: params.userRole || "UNKNOWN",
-      schoolId: params.schoolId,
-      ipAddress: reqCtx.ipAddress,
-      userAgent: reqCtx.userAgent,
-      metadata: {
-        pathname: params.pathname,
-        attemptedRole: params.userRole || "UNKNOWN",
-      },
-    });
+    console.warn(
+      `[SECURITY AUDIT] UNAUTHORIZED_ROUTE_ATTEMPT route=${params.pathname} role=${params.userRole || "UNKNOWN"} userId=${params.userId || "anonymous"} schoolId=${params.schoolId || "none"} ip=${reqCtx.ipAddress}`,
+    );
   } catch (err) {
     if (process.env.NODE_ENV !== "test") {
       console.error("[SECURITY AUDIT] Failed to persist UNAUTHORIZED_ROUTE_ATTEMPT:", err);
@@ -103,7 +87,7 @@ export function assertRouteAccess(
       `[SECURITY AUDIT] UNAUTHORIZED_ROUTE_ATTEMPT: route=${pathname} actor=${actor} role=${userRole} timestamp=${auditRecord.timestamp}`,
     );
 
-    if (typeof window === "undefined") {
+    if (typeof (globalThis as { window?: unknown }).window === "undefined") {
       persistUnauthorizedRouteAudit({
         userId: user?.id,
         userEmail: user?.email,

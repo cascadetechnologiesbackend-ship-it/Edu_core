@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import crypto from "crypto";
 import React from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   exams,
   examSchedules,
@@ -17,7 +17,7 @@ import {
   sections,
   subjects,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, inArray } from "drizzle-orm";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 import { encryptData } from "../encryption";

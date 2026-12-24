@@ -31,11 +31,11 @@ import {
   updateSchoolAction,
   deleteSchoolAction,
   toggleSchoolStatusAction,
-  startImpersonationAction,
   SchoolFormInput,
 } from "./actions";
 import { SchoolProvisionModal } from "./SchoolProvisionModal";
 import { clearClientRuntimeCaches } from "@/lib/clientCacheLifecycle";
+import { authApi } from "@/lib/apiClient";
 
 export interface SchoolItem {
   id: string;
@@ -306,34 +306,27 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                         <div className="inline-flex items-center gap-1.5">
                           {/* Impersonate */}
                           {!isArchived && (
-                            <form
-                              action={startImpersonationAction}
-                              onSubmit={async (e) => {
-                                const form = e.currentTarget;
-                                if (form.dataset.cacheCleared === "1") {
-                                  delete form.dataset.cacheCleared;
-                                  return;
-                                }
-                                e.preventDefault();
+                            <button
+                              type="button"
+                              onClick={async () => {
                                 await clearClientRuntimeCaches({
                                   purgeServiceWorker: true,
                                   clearOfflineQueues: true,
                                 });
-                                form.dataset.cacheCleared = "1";
-                                form.requestSubmit();
+                                const res = await authApi.startImpersonation(s.id);
+                                if (!res.ok) {
+                                  toast.error(res.data?.error || "Failed to start impersonation.");
+                                  return;
+                                }
+                                const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+                                window.location.href = `${basePath}/dashboard`;
                               }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-semantic-interactive/10 hover:bg-semantic-interactive/20 text-semantic-interactive border border-semantic-interactive/30 font-medium transition text-xs active:scale-95 shadow-xs"
+                              title="Enter school with Superadmin Impersonation"
                             >
-                              <input type="hidden" name="schoolId" value={s.id} />
-                              <input type="hidden" name="schoolName" value={s.name} />
-                              <button
-                                type="submit"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-semantic-interactive/10 hover:bg-semantic-interactive/20 text-semantic-interactive border border-semantic-interactive/30 font-medium transition text-xs active:scale-95 shadow-xs"
-                                title="Enter school with Superadmin Impersonation"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-semantic-interactive" />
-                                <span>Impersonate</span>
-                              </button>
-                            </form>
+                              <Eye className="w-3.5 h-3.5 text-semantic-interactive" />
+                              <span>Impersonate</span>
+                            </button>
                           )}
 
                           {/* Digital Twin Provision Button */}
@@ -541,27 +534,27 @@ export function SchoolManagementClient({ initialSchools }: Props) {
                 {/* Action Bar (Thumb Zone: UX-R20, UX-R21) */}
                 <div className="pt-2 flex items-center gap-2 border-t border-border/40">
                   {!isArchived && (
-                    <form
-                      action={startImpersonationAction}
-                      className="flex-1"
-                      onSubmit={() => {
-                        void clearClientRuntimeCaches({
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await clearClientRuntimeCaches({
                           purgeServiceWorker: false,
                           clearOfflineQueues: false,
                         });
+                        const res = await authApi.startImpersonation(s.id);
+                        if (!res.ok) {
+                          toast.error(res.data?.error || "Failed to start impersonation.");
+                          return;
+                        }
+                        const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+                        window.location.href = `${basePath}/dashboard`;
                       }}
+                      className="flex-1 w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-semantic-interactive hover:bg-semantic-interactive/90 text-white font-semibold text-xs shadow-xs transition active:scale-95"
+                      title="Enter school with Superadmin Impersonation"
                     >
-                      <input type="hidden" name="schoolId" value={s.id} />
-                      <input type="hidden" name="schoolName" value={s.name} />
-                      <button
-                        type="submit"
-                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-semantic-interactive hover:bg-semantic-interactive/90 text-white font-semibold text-xs shadow-xs transition active:scale-95"
-                        title="Enter school with Superadmin Impersonation"
-                      >
-                        <ShieldAlert className="w-4 h-4 text-white/90" />
-                        <span>Impersonate</span>
-                      </button>
-                    </form>
+                      <ShieldAlert className="w-4 h-4 text-white/90" />
+                      <span>Impersonate</span>
+                    </button>
                   )}
 
                   <div className="flex items-center gap-1.5">

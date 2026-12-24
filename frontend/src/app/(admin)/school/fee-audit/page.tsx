@@ -1,9 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { withTenant } from "@/db";
-import { feeAuditLogs, feeInvoices, schools } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
 import {
@@ -19,100 +16,63 @@ import { AuditLogClient, AuditLogRow } from "./AuditLogClient";
 export default async function FeeAuditPage({
   searchParams,
 }: {
-  searchParams?: { action?: string; entityType?: string; q?: string };
+  searchParams?:
+    | Promise<{ action?: string; entityType?: string; q?: string }>
+    | { action?: string; entityType?: string; q?: string };
 }) {
-  const session = await auth();
+  const session = await getBackendServerAuth();
   if (!session?.user?.schoolId) redirect("/login");
 
   const role = session.user.role;
-  // Role gate: only view_audit_logs permitted roles
   if (role !== "SUPER_ADMIN" && role !== "SCHOOL_ADMIN") {
     redirect("/school/fees-dashboard");
   }
 
-  const schoolId = session.user.schoolId;
-  const filterAction = searchParams?.action;
-  const filterEntityType = searchParams?.entityType;
+  const resolvedParams = searchParams ? await Promise.resolve(searchParams) : {};
+  const data = await serverTrpcQuery<{
+    userRole: string;
+    schoolName: string;
+    mappedLogs: Array<{
+      id: string;
+      action: string;
+      entityType: string;
+      entityId: string;
+      previousData: any;
+      newData: any;
+      reason?: string;
+      performedByName?: string;
+      createdAt: string;
+    }>;
+    totalInvoicesAudited: number;
+    arithmeticMismatchCount: number;
+    balanceMismatchCount: number;
+  }>("fees.getFeeAuditPage", {
+    action: resolvedParams.action,
+    entityType: resolvedParams.entityType,
+    q: resolvedParams.q,
+  });
 
-  // 1. Fetch School & Audit Logs under tenant RLS
-  const [activeSchool, auditLogs, allInvoices] = await withTenant(schoolId, (tx) =>
-    Promise.all([
-      tx.query.schools.findFirst({
-        where: eq(schools.id, schoolId),
-      }),
-      tx.query.feeAuditLogs.findMany({
-        where: eq(feeAuditLogs.schoolId, schoolId),
-        with: {
-          performedBy: true,
-        },
-        orderBy: [desc(feeAuditLogs.createdAt)],
-        limit: 300,
-      }),
-      tx.query.feeInvoices.findMany({
-      where: eq(feeInvoices.schoolId, schoolId),
-      columns: {
-        id: true,
-        invoiceNumber: true,
-        grossAmount: true,
-        discountAmount: true,
-        lateFeeAmount: true,
-        taxAmount: true,
-        netAmount: true,
-        paidAmount: true,
-        balanceAmount: true,
-      },
-    }),
-  ]),
-  );
-
-  let filteredLogs = auditLogs;
-  if (filterAction) {
-    filteredLogs = filteredLogs.filter((log) => log.action === filterAction);
-  }
-  if (filterEntityType) {
-    filteredLogs = filteredLogs.filter((log) => log.entityType === filterEntityType);
-  }
-
-  // 2. Discrepancy & Health Checker
-  let arithmeticMismatchCount = 0;
-  let balanceMismatchCount = 0;
-
-  for (const inv of allInvoices) {
-    const gross = parseFloat(inv.grossAmount || "0");
-    const disc = parseFloat(inv.discountAmount || "0");
-    const late = parseFloat(inv.lateFeeAmount || "0");
-    const tax = parseFloat(inv.taxAmount || "0");
-    const net = parseFloat(inv.netAmount || "0");
-    const paid = parseFloat(inv.paidAmount || "0");
-    const bal = parseFloat(inv.balanceAmount || "0");
-
-    const expectedNet = gross - disc + late + tax;
-    if (Math.abs(expectedNet - net) > 0.05) {
-      arithmeticMismatchCount++;
-    }
-
-    if (Math.abs(paid + bal - net) > 0.05) {
-      balanceMismatchCount++;
-    }
-  }
-
-  const totalInvoicesAudited = allInvoices.length;
+  const activeSchool = { name: data.schoolName };
+  const auditLogs = data.mappedLogs;
+  const totalInvoicesAudited = data.totalInvoicesAudited;
+  const arithmeticMismatchCount = data.arithmeticMismatchCount;
+  const balanceMismatchCount = data.balanceMismatchCount;
   const totalIssues = arithmeticMismatchCount + balanceMismatchCount;
   const integrityScore =
     totalInvoicesAudited > 0
       ? Math.round(((totalInvoicesAudited - totalIssues) / totalInvoicesAudited) * 100)
       : 100;
 
-  const mappedAuditLogs: AuditLogRow[] = filteredLogs.map((log) => ({
+  const mappedAuditLogs: AuditLogRow[] = data.mappedLogs.map((log) => ({
     id: log.id,
-    createdAt: log.createdAt ? new Date(log.createdAt).toISOString() : new Date().toISOString(),
+    createdAt: log.createdAt,
     action: log.action,
     entityType: log.entityType,
     entityId: log.entityId,
-    reason: log.reason,
+    reason: log.reason ?? null,
     previousData: log.previousData,
     newData: log.newData,
-    performerEmail: log.performedBy?.email || "System / Automated",
+    performerEmail: log.performedByName || "System / Automated",
   }));
 
   return (

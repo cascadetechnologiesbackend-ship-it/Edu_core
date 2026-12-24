@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import { ROLE_CONFIGS, type UserRole } from "@schoolmitra/validators/roleConfig";
 import {
   GraduationCap,
@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 
 export default function PublicLandingPage() {
-  const { data: session, status } = useSession();
+  const { data: session, status } = useAuthSession();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 

@@ -14,45 +14,32 @@ vi.mock("next/link", () => ({
 let mockDriverRecord: any = null;
 let mockAssignedRoute: any = null;
 
-vi.mock("@/lib/serverAuth", () => ({
-  getCachedSession: vi.fn(async () => ({
+vi.mock("@/lib/serverApiClient", () => ({
+  getBackendServerAuth: vi.fn(async () => ({
     user: {
       id: "user-driver-1",
       name: "Ramesh Kumar",
       role: "DRIVER",
       schoolId: "school-123",
     },
+    school: { id: "school-123", name: "Test School" },
+    impersonation: null,
   })),
-}));
-
-vi.mock("@/lib/serverTiming", () => ({
-  withDataPhaseTiming: vi.fn(async (_label: string, cb: any) => await cb()),
-}));
-
-vi.mock("@schoolmitra/database", () => ({
-  assertQueryBudget: vi.fn(async (cb: any) => await cb()),
-}));
-
-vi.mock("@/lib/encryption", () => ({
-  decryptData: vi.fn((val: string) => {
-    if (val === "enc_name") return "Ramesh Kumar";
-    if (val === "enc_licence") return "DL-04-2015-8888";
-    return val;
-  }),
-}));
-
-vi.mock("@/db", () => ({
-  assertQueryBudget: vi.fn(async (cb: any) => await cb()),
-  db: {
-    query: {
-      drivers: {
-        findFirst: vi.fn(async () => mockDriverRecord),
-      },
-      routes: {
-        findFirst: vi.fn(async () => mockAssignedRoute),
-      },
-    },
-  },
+  serverTrpcQuery: vi.fn(async () => ({
+    role: "DRIVER",
+    driverExists: Boolean(mockDriverRecord),
+    decryptedDriver: mockDriverRecord
+      ? {
+          id: mockDriverRecord.id,
+          name: mockDriverRecord.nameEncrypted === "enc_name" ? "Ramesh Kumar" : mockDriverRecord.nameEncrypted,
+          licence: mockDriverRecord.licenceEncrypted === "enc_licence" ? "DL-04-2015-8888" : mockDriverRecord.licenceEncrypted,
+          mobile: "9999999999",
+        }
+      : null,
+    assignedVehicle: mockDriverRecord?.vehicle ?? null,
+    assignedRoute: mockAssignedRoute,
+    stops: mockAssignedRoute?.stops ?? [],
+  })),
 }));
 
 vi.mock("../DriverDashboardClient", () => ({

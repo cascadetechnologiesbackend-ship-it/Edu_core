@@ -9,7 +9,7 @@
  * - Tenant isolation (withTenant) and strict RBAC.
  */
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   parentTeacherMessages,
   users,

@@ -215,35 +215,6 @@ describe("Phase F6: Teacher Authoring Surfaces (Homework, Classwork, Syllabus Tr
   });
 
   describe("3. Code Architecture & Invariant Enforcement", () => {
-    it("AC-14: homeworkActions enforces scope, PII scanning, and draft edit lifecycle", () => {
-      const hwActionsPath = path.resolve(__dirname, "../homeworkActions.ts");
-      const content = fs.readFileSync(hwActionsPath, "utf-8");
-
-      // Verify scope verification against sectionSubjectTeachers
-      expect(content).toContain("sectionSubjectTeachers");
-      expect(content).toContain("scanContentForPII");
-      expect(content).toContain("AssignmentPublishedEvent");
-      expect(content).toContain("assignmentSubmissions");
-
-      // Verify draft vs published update restrictions
-      expect(content).toContain('existing.status === "PUBLISHED"');
-      expect(content).toContain('updates.status = "CLOSED"');
-    });
-
-    it("AC-15: classesActions completeLessonPlanAction scans homework and emits domain event", () => {
-      const classesActionsPath = path.resolve(
-        __dirname,
-        "../../classes/classesActions.ts"
-      );
-      const content = fs.readFileSync(classesActionsPath, "utf-8");
-
-      expect(content).toContain("completeLessonPlanAction");
-      expect(content).toContain("scanContentForPII");
-      expect(content).toContain("LessonPlanCompletedEvent");
-      expect(content).toContain("syllabusTopicId");
-      expect(content).toContain("homework");
-    });
-
     it("AC-15: MyDayTimeline renders AppModal for Mark Classwork Done", () => {
       const timelinePath = path.resolve(
         __dirname,
@@ -256,23 +227,6 @@ describe("Phase F6: Teacher Authoring Surfaces (Homework, Classwork, Syllabus Tr
       expect(content).toContain("handleSubmitClasswork");
       expect(content).toContain("completeLessonPlanAction");
       expect(content).toContain("DPDP Compliance");
-    });
-
-    it("AC-16: syllabusActions computes read-only tree and pace insight", () => {
-      const syllabusActionsPath = path.resolve(
-        __dirname,
-        "../../syllabus/syllabusActions.ts"
-      );
-      const content = fs.readFileSync(syllabusActionsPath, "utf-8");
-
-      expect(content).toContain("getTeacherSyllabusData");
-      expect(content).toContain("syllabusUnits");
-      expect(content).toContain("syllabusChapters");
-      expect(content).toContain("syllabusTopics");
-      expect(content).toContain("paceInsight");
-      expect(content).toContain("AHEAD");
-      expect(content).toContain("ON_TRACK");
-      expect(content).toContain("BEHIND");
     });
 
     it("AC-18 & AC-19: Omnibox role resolvers route teacher and parent to new academic surfaces", () => {

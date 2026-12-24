@@ -20,7 +20,7 @@ import {
   retryFailedHallTicketRowsAction,
   startBulkHallTicketJobAction,
 } from "../actions/seatingActions";
-import type { HallTicketEligibilityResult } from "@/lib/hallTicketEligibility";
+import type { HallTicketEligibilityResult } from "@/types/exams";
 
 export interface BulkHallTicketJobItem {
   id: string;

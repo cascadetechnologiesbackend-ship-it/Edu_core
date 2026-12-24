@@ -1,5 +1,4 @@
 {
-  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "target": "ES2022",
     "lib": [
@@ -9,6 +8,21 @@
     ],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "exactOptionalPropertyTypes": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
     "jsx": "preserve",
     "incremental": true,
     "plugins": [
@@ -21,39 +35,8 @@
       "@/*": [
         "./src/*"
       ],
-      "@/db": [
-        "../database/src/index.ts"
-      ],
-      "@/db/*": [
-        "../database/src/*"
-      ],
       "@/lib/*": [
-        "./src/lib/*",
-        "../backend/src/lib/*"
-      ],
-      "@/server/*": [
-        "../backend/src/server/*"
-      ],
-      "@/workers/*": [
-        "../backend/src/workers/*"
-      ],
-      "@schoolmitra/database": [
-        "../database/src/index.ts"
-      ],
-      "@schoolmitra/database/*": [
-        "../database/src/*"
-      ],
-      "@schoolmitra/backend": [
-        "../backend/src/server/root.ts"
-      ],
-      "@schoolmitra/backend/*": [
-        "../backend/src/*"
-      ],
-      "@schoolmitra/entity-engine": [
-        "../packages/entity-engine/src/index.ts"
-      ],
-      "@schoolmitra/entity-engine/*": [
-        "../packages/entity-engine/src/*"
+        "./src/lib/*"
       ]
     },
     "allowJs": true,
@@ -64,16 +47,10 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     ".next/types/**/*.ts",
-    "../database/src/**/*.ts",
-    "../backend/src/**/*.ts",
-    "build/types/**/*.ts"
+    "build/types/**/*.ts",
+    ".next-verify/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules",
-    "../backend/src/**/__tests__/**",
-    "../backend/src/**/*.test.ts",
-    "../database/src/**/__tests__/**",
-    "../database/src/**/*.test.ts",
-    "../scripts/**"
+    "node_modules"
   ]
 }

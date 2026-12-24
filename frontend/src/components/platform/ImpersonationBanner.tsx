@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Eye, LogOut, Clock } from "lucide-react";
+import { authApi } from "@/lib/apiClient";
 import {
   clearClientRuntimeCaches,
   setEffectiveSessionScopeOverride,
@@ -42,10 +43,7 @@ export function ImpersonationBanner({
     const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
     try {
       setEffectiveSessionScopeOverride(null);
-      await fetch(`${basePath}/api/super-admin/impersonation/exit`, {
-        method: "POST",
-        credentials: "same-origin",
-      }).catch(() => {});
+      await authApi.exitImpersonation().catch(() => {});
       await clearClientRuntimeCaches({
         purgeServiceWorker: true,
         clearOfflineQueues: true,

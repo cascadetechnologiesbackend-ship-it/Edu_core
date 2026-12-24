@@ -1,4 +1,4 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   accountingVendors,
   costCentres,
@@ -8,7 +8,7 @@ import {
   vouchers,
   voucherLines,
   auditLogs,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { toPaise, fromPaise } from "./feeAssignmentEngine";
 import { generateBudgetVsActualReport } from "./financialReportsEngine";

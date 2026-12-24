@@ -1,8 +1,8 @@
-import { db } from "@/db";
-import { auditLogs } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { auditLogs } from "@schoolmitra/database/schema";
 import { withTenant } from "@/lib/tenant";
-import type { AuditLogEntry, AuditTableName } from "@schoolmitra/dpdp";
-import { redactPii } from "@schoolmitra/dpdp";
+import type { AuditLogEntry, AuditTableName } from "@/lib/dpdp";
+import { redactPii } from "@/lib/dpdp";
 
 // ─── Audit Log Writer ─────────────────────────────────────────────────────────
 // APPEND-ONLY — DO NOT add UPDATE or DELETE operations here.

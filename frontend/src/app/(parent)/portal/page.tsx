@@ -1,10 +1,4 @@
-import { db } from "@/db";
-import { feeInvoices, students, feePayments, auditLogs, notices, classes, sections } from "@/db/schema";
-import { eq, desc, isNotNull, inArray, and } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
-import { decryptData } from "@/lib/encryption";
-import { getClientRequestContext } from "@/lib/requestContext";
-import { getStudentAdvanceBalance } from "@/lib/advanceFeesEngine";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
 import { CheckoutButton } from "./CheckoutButton";
 import Link from "next/link";
@@ -23,14 +17,24 @@ import {
   GraduationCap,
 } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+
 export default async function ParentFeesPage({
   searchParams,
 }: {
   searchParams?: { tab?: string; invoiceId?: string; studentId?: string };
 }) {
-  const session = await auth();
+  let data: any;
+  try {
+    data = await serverTrpcQuery(
+      "parent.getPortalFeesPageData",
+      searchParams?.studentId ? { studentId: searchParams.studentId } : undefined,
+    );
+  } catch {
+    data = { unauthenticated: true };
+  }
 
-  if (!session?.user?.id) {
+  if (data.unauthenticated) {
     return (
       <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 text-center text-xs text-slate-400">
         Please log in to view fees.
@@ -38,17 +42,7 @@ export default async function ParentFeesPage({
     );
   }
 
-  const parentUserId = session.user.id;
-  const schoolId = (session.user as any).schoolId;
-
-  const { resolveParentWards } = await import("@schoolmitra/backend/parentEventEngine/resolveParentWards");
-  const myStudents = await resolveParentWards(
-    { role: session.user.role, userId: parentUserId },
-    schoolId,
-    searchParams?.studentId
-  );
-
-  if (myStudents.length === 0) {
+  if (data.restricted) {
     return (
       <div className="rounded-2xl border border-rose-900/40 bg-rose-950/20 p-6 text-center space-y-2">
         <h2 className="text-base font-bold text-rose-400">Access Restricted</h2>
@@ -59,101 +53,23 @@ export default async function ParentFeesPage({
     );
   }
 
-  // S13 Layer 8: Resolve student class/section and active welcome notices
-  const classIds = Array.from(new Set(myStudents.map((s) => s.currentClassId).filter(Boolean))) as string[];
-  const sectionIds = Array.from(new Set(myStudents.map((s) => s.currentSectionId).filter(Boolean))) as string[];
-
-  const [studentClasses, studentSections, parentNotices] = await Promise.all([
-    classIds.length > 0
-      ? db.query.classes.findMany({
-          where: inArray(classes.id, classIds),
-        })
-      : Promise.resolve([]),
-    sectionIds.length > 0
-      ? db.query.sections.findMany({
-          where: inArray(sections.id, sectionIds),
-        })
-      : Promise.resolve([]),
-    myStudents[0]?.schoolId
-      ? db.query.notices.findMany({
-          where: and(
-            eq(notices.schoolId, myStudents[0].schoolId),
-            eq(notices.isPublished, true),
-            eq(notices.audienceType, "PARENTS"),
-          ),
-          orderBy: [desc(notices.publishedAt)],
-          limit: 5,
-        })
-      : Promise.resolve([]),
-  ]);
-
-  const welcomeNotice = parentNotices.find((n) => {
-    const filter = n.audienceFilter as any;
-    return (
-      filter?.targetParentUserId === parentUserId ||
-      myStudents.some((s) => s.id === filter?.studentId) ||
-      !filter?.targetParentUserId
-    );
-  });
-
-  // Fetch dues and history
-  const allInvoices: any[] = [];
-  const allPayments: any[] = [];
-
-  const reqCtx = getClientRequestContext();
-  const { insertTenantAuditLogSafely } = await import("@/lib/auditLogger");
-  for (const student of myStudents) {
-    // DPDP AUDIT LOGGING (RLS-safe via withTenant)
-    await insertTenantAuditLogSafely({
-      schoolId: student.schoolId,
-      userId: parentUserId,
-      userEmail: session.user.email || "unknown@parent",
-      userRole: "PARENT",
-      action: "READ",
-      tableName: "fee_invoices",
-      recordId: student.id,
-      ipAddress: reqCtx.ipAddress,
-      userAgent: reqCtx.userAgent,
-      metadata: { note: "Parent viewed student fee ledger" },
-    });
-
-    const studentInvoices = await db.query.feeInvoices.findMany({
-      where: and(
-        eq(feeInvoices.schoolId, student.schoolId),
-        eq(feeInvoices.studentId, student.id),
-      ),
-      with: { feeStructure: { with: { feeHead: true } } },
-      orderBy: [desc(feeInvoices.dueDate)],
-    });
-
-    allInvoices.push(...studentInvoices.map((i) => ({ ...i, student })));
-
-    const studentPayments = await db.query.feePayments.findMany({
-      where: and(
-        eq(feePayments.schoolId, student.schoolId),
-        eq(feePayments.studentId, student.id),
-        eq(feePayments.isCancelled, false),
-      ),
-      orderBy: [desc(feePayments.paymentDate)],
-    });
-
-    allPayments.push(...studentPayments.map((p) => ({ ...p, student })));
-  }
-
-  let totalAdvanceBalancePaise = 0;
-  for (const student of myStudents) {
-    try {
-      const adv = await getStudentAdvanceBalance(student.schoolId, student.id, db);
-      totalAdvanceBalancePaise += Math.round((adv.creditBalance || 0) * 100);
-    } catch {
-      // ignore
-    }
-  }
-  const totalAdvanceBalance = totalAdvanceBalancePaise / 100;
-
-  const pendingInvoices = allInvoices.filter((i) =>
-    ["PENDING", "PARTIAL", "OVERDUE"].includes(i.status)
-  );
+  const {
+    myStudents,
+    studentClasses,
+    studentSections,
+    welcomeNotice,
+    allPayments,
+    pendingInvoices,
+    totalAdvanceBalance,
+  } = data as {
+    myStudents: any[];
+    studentClasses: any[];
+    studentSections: any[];
+    welcomeNotice: any;
+    allPayments: any[];
+    pendingInvoices: any[];
+    totalAdvanceBalance: number;
+  };
 
   return (
     <div className="space-y-6">
@@ -321,7 +237,7 @@ export default async function ParentFeesPage({
         ) : (
           <div className="space-y-3">
             {pendingInvoices.map((inv) => {
-              const fName = decryptData(inv.student.firstNameEncrypted) || "Student";
+              const fName = inv.student.firstName || inv.student.fullName || "Student";
               const feeHeadName = (inv.feeStructure?.feeHead as any)?.name || "Academic Fee";
               const balanceAmt = parseFloat(inv.balanceAmount || "0");
               const isTargeted = Boolean(searchParams?.invoiceId && searchParams.invoiceId === inv.id);
@@ -417,7 +333,7 @@ export default async function ParentFeesPage({
             {/* Mobile View: Clean Receipt Cards (<640px) */}
             <div className="space-y-2.5 sm:hidden">
               {allPayments.map((p) => {
-                const fName = decryptData(p.student.firstNameEncrypted) || "Student";
+                const fName = p.student.firstName || p.student.fullName || "Student";
                 return (
                   <div
                     key={p.id}
@@ -473,7 +389,7 @@ export default async function ParentFeesPage({
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
                   {allPayments.map((p) => {
-                    const fName = decryptData(p.student.firstNameEncrypted) || "Student";
+                    const fName = p.student.firstName || p.student.fullName || "Student";
                     return (
                       <tr key={p.id} className="hover:bg-slate-800/30 transition">
                         <td className="py-3 text-slate-300">

@@ -34,7 +34,7 @@ const {
   };
 });
 
-vi.mock("@/db", () => ({
+vi.mock("@schoolmitra/database", () => ({
   db: mockTx,
   withTenant: mockWithTenant,
 }));

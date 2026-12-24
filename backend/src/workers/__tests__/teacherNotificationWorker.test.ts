@@ -37,7 +37,7 @@ vi.mock("../../lib/webPushDispatcher", () => ({
   dispatchWebPush: (...args: any[]) => dispatchWebPushMock(...args),
 }));
 
-vi.mock("@/db", () => {
+vi.mock("@schoolmitra/database", () => {
   const platformTx = {
     select: () => ({
       from: () => ({

@@ -3,10 +3,9 @@ export const dynamic = "force-dynamic";
 import React from "react";
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/layout/AdminShell";
-import { getCachedSession } from "@/lib/serverAuth";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
-import { SessionProvider } from "next-auth/react";
-import { getCachedSchool } from "@/lib/schoolCache";
+import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
 
 export const metadata: Metadata = {
   title: {
@@ -21,7 +20,8 @@ export default async function LibrarianLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await getCachedSession();
+  const authState = await getBackendServerAuth();
+  const session = authState?.user ? { user: authState.user } : null;
 
   if (!session?.user) {
     redirect("/login?error=SessionExpired");
@@ -42,24 +42,14 @@ export default async function LibrarianLayout({
     redirect(access.redirectUrl || "/dashboard");
   }
 
-  let schoolName = "SchoolMitra ERP";
-  if (session.user.schoolId) {
-    const school = await getCachedSchool(session.user.schoolId);
-    if (school?.name) {
-      schoolName = school.name;
-    }
-  }
-
-  const authBasePath = process.env.NEXT_PUBLIC_BASE_PATH
-    ? `${process.env.NEXT_PUBLIC_BASE_PATH}/api/auth`
-    : "/api/auth";
+  const schoolName = authState?.school?.name || "SchoolMitra ERP";
 
   return (
-    <SessionProvider session={session} basePath={authBasePath}>
+    <AuthSessionProvider session={session}>
       <AdminShell
         currentUser={{
           id: session.user.id,
-          name: session.user.name,
+          name: session.user.name ?? null,
           email: session.user.email,
           role: session.user.role,
         }}
@@ -71,7 +61,7 @@ export default async function LibrarianLayout({
       >
         {children}
       </AdminShell>
-    </SessionProvider>
+    </AuthSessionProvider>
   );
 }
 

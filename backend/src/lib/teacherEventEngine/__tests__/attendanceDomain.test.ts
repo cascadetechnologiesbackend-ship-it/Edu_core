@@ -14,7 +14,7 @@ const mockUpdatedRows: any[] = [];
 const mockDomainEvents: any[] = [];
 const mockExistingRows: any[] = [];
 
-vi.mock("@/db", () => {
+vi.mock("@schoolmitra/database", () => {
   return {
     db: {
       execute: vi.fn().mockResolvedValue([{ school_id: "sch-101" }]),

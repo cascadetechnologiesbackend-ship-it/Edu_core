@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
-import { db, withTenant } from "@/db";
-import { exams, schools } from "@/db/schema";
+import { db, withTenant } from "@schoolmitra/database";
+import { exams, schools } from "@schoolmitra/database/schema";
 import { and, eq, inArray, lte, isNotNull } from "drizzle-orm";
 import { publishApprovedExamInternal } from "../lib/examTimetableGenerator";
 import { recordWorkerHeartbeat } from "./financeAutomation";

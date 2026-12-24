@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { superAdminUsers, users } from "@/db/schema/core";
+import { db } from "@schoolmitra/database";
+import { superAdminUsers, users } from "@schoolmitra/database/schema";
 import { and, eq } from "drizzle-orm";
 import { withTenant } from "@/lib/tenant";
 import { authenticator } from "otplib";

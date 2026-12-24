@@ -3,25 +3,14 @@ export const dynamic = "force-dynamic";
 import React from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { requireAuth } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
-import { db } from "@/db";
-import { pushNotificationLogs, smsLogs, schools } from "@/db/schema";
-import { eq, and, gte, desc } from "drizzle-orm";
-import { withTenant } from "@/lib/tenant";
-import { isWebPushConfigured } from "@schoolmitra/backend/lib/webPushDispatcher";
-import { isSmsConfigured } from "@schoolmitra/backend/lib/sms";
-import { isEmailConfigured } from "@schoolmitra/backend/lib/email";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import {
   Bell,
   MessageSquare,
   Mail,
   AlertTriangle,
   CheckCircle2,
-  Clock,
-  ShieldAlert,
   ArrowLeft,
-  RefreshCw,
 } from "lucide-react";
 
 export const metadata: Metadata = {
@@ -29,121 +18,57 @@ export const metadata: Metadata = {
   description: "Live, tenant-scoped delivery health and channel configuration status",
 };
 
+type DeliveryHealthResponse =
+  | { allowed: false; redirectUrl: string }
+  | {
+      allowed: true;
+      schoolInfo: { name: string; udiseCode: string | null } | null;
+      pushStats: {
+        total: number;
+        delivered: number;
+        failed: number;
+        deferred: number;
+        skipped: number;
+      };
+      smsStats: {
+        total: number;
+        sent: number;
+        failed: number;
+        queued: number;
+        todaySent: number;
+        dailyCap: number;
+        remainingCap: number;
+      };
+      recentLogs: {
+        push: Array<{
+          id: string;
+          title: string;
+          body: string;
+          status: string;
+          createdAt: string | Date;
+        }>;
+        sms: Array<Record<string, any>>;
+      };
+      webPushOk: boolean;
+      smsOk: boolean;
+      emailOk: boolean;
+    };
+
 export default async function NotificationDeliveryHealthPage() {
-  let ctx;
+  let data: DeliveryHealthResponse;
   try {
-    ctx = await requireAuth();
+    data = await serverTrpcQuery<DeliveryHealthResponse>(
+      "adminOps.getNotificationDeliveryHealth",
+    );
   } catch {
     redirect("/login");
   }
 
-  const role = ctx.role;
-  const access = assertRouteAccess(role, "/admin", { id: ctx.userId, email: ctx.email });
-  if (!access.allowed && role !== "SCHOOL_ADMIN" && role !== "SUPER_ADMIN" && role !== "PRINCIPAL") {
-    redirect(access.redirectUrl || "/login");
+  if (!data.allowed) {
+    redirect(data.redirectUrl || "/login");
   }
 
-  const schoolId = ctx.schoolId;
-  if (!schoolId) {
-    redirect("/login");
-  }
-
-  // 1. Resolve date boundaries for 7-day metrics
-  const now = new Date();
-  const sevenDaysAgo = new Date(now);
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-  sevenDaysAgo.setHours(0, 0, 0, 0);
-
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-
-  // 2. Query tenant-scoped notification logs inside withTenant
-  const { pushStats, smsStats, schoolInfo, recentLogs } = await withTenant(schoolId, async (tx) => {
-    // School info
-    const schoolRow = await tx.query.schools.findFirst({
-      where: eq(schools.id, schoolId),
-      columns: { name: true, udiseCode: true },
-    });
-
-    // 7-day push notification logs
-    const pushRows = await tx.query.pushNotificationLogs.findMany({
-      where: and(
-        eq(pushNotificationLogs.schoolId, schoolId),
-        gte(pushNotificationLogs.createdAt, sevenDaysAgo),
-      ),
-      orderBy: [desc(pushNotificationLogs.createdAt)],
-      limit: 100,
-    });
-
-    let pushDelivered = 0;
-    let pushFailed = 0;
-    let pushDeferred = 0;
-    let pushSkipped = 0;
-
-    for (const r of pushRows) {
-      if (r.status === "DELIVERED") pushDelivered++;
-      else if (r.status === "FAILED") pushFailed++;
-      else if (r.status === "DEFERRED_QUIET_HOURS" || r.status === "QUEUED_QUIET_HOURS") pushDeferred++;
-      else if (r.status === "SKIPPED_UNCONFIGURED" || r.status === "SKIPPED_NO_SUBSCRIPTION") pushSkipped++;
-    }
-
-    // 7-day SMS logs
-    const smsRows = await tx.query.smsLogs.findMany({
-      where: and(
-        eq(smsLogs.schoolId, schoolId),
-        gte(smsLogs.createdAt, sevenDaysAgo),
-      ),
-      orderBy: [desc(smsLogs.createdAt)],
-      limit: 100,
-    });
-
-    let smsSent = 0;
-    let smsFailed = 0;
-    let smsQueued = 0;
-    let smsTodaySent = 0;
-
-    for (const s of smsRows) {
-      if (s.status === "SENT") {
-        smsSent++;
-        if (s.createdAt >= startOfToday) {
-          smsTodaySent++;
-        }
-      } else if (s.status === "FAILED") {
-        smsFailed++;
-      } else if (s.status === "QUEUED") {
-        smsQueued++;
-      }
-    }
-
-    return {
-      schoolInfo: schoolRow,
-      pushStats: {
-        total: pushRows.length,
-        delivered: pushDelivered,
-        failed: pushFailed,
-        deferred: pushDeferred,
-        skipped: pushSkipped,
-      },
-      smsStats: {
-        total: smsRows.length,
-        sent: smsSent,
-        failed: smsFailed,
-        queued: smsQueued,
-        todaySent: smsTodaySent,
-        dailyCap: 500,
-        remainingCap: Math.max(0, 500 - smsTodaySent),
-      },
-      recentLogs: {
-        push: pushRows.slice(0, 5),
-        sms: smsRows.slice(0, 5),
-      },
-    };
-  });
-
-  // 3. Channel configuration states
-  const webPushOk = isWebPushConfigured();
-  const smsOk = isSmsConfigured();
-  const emailOk = isEmailConfigured();
+  const { schoolInfo, pushStats, smsStats, recentLogs, webPushOk, smsOk, emailOk } = data;
 
   return (
     <div className="w-full max-w-5xl mx-auto px-4 py-6 space-y-6 overflow-x-hidden text-foreground">
@@ -233,7 +158,6 @@ export default async function NotificationDeliveryHealthPage() {
 
       {/* Channel Status Overview Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Web Push Card */}
         <div className="bg-card border border-border p-4 sm:p-5 rounded-xl shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -277,7 +201,6 @@ export default async function NotificationDeliveryHealthPage() {
           </div>
         </div>
 
-        {/* SMS Card */}
         <div className="bg-card border border-border p-4 sm:p-5 rounded-xl shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -323,7 +246,6 @@ export default async function NotificationDeliveryHealthPage() {
           </div>
         </div>
 
-        {/* Email Card */}
         <div className="bg-card border border-border p-4 sm:p-5 rounded-xl shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -346,7 +268,7 @@ export default async function NotificationDeliveryHealthPage() {
           <div className="pt-2 border-t border-border text-xs space-y-2">
             <p className="text-muted-foreground">
               {emailOk
-                ? `Transporter ready on ${process.env.SMTP_HOST || "configured host"}.`
+                ? "Transporter ready on configured SMTP host."
                 : "No SMTP host configured. Outgoing emails fail closed safely without errors."}
             </p>
             <p className="text-muted-foreground font-medium">
@@ -381,7 +303,7 @@ export default async function NotificationDeliveryHealthPage() {
         </p>
       </div>
 
-      {/* Recent Telemetry Log Cards (Reflowed Vertically per Mobile Law) */}
+      {/* Recent Telemetry Log Cards */}
       <div className="bg-card border border-border p-4 sm:p-6 rounded-xl shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base sm:text-lg font-bold">Recent Dispatch Telemetry</h2>

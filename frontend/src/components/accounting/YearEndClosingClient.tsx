@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Calendar, CheckCircle2, Lock } from "lucide-react";
 import { executeYearEndClosingAction } from "./actions";
-import type { YearEndClosingPreview } from "@schoolmitra/backend/lib/yearEndClosingService";
+import type { YearEndClosingPreview } from "@/types/accounting";
 
 interface Props {
   preview: YearEndClosingPreview | null;

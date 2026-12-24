@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   feeInvoices,
   feeStructures,
@@ -8,7 +8,7 @@ import {
   bankAccounts,
   accountLedgerTransactions,
   workerHeartbeats,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, lt, lte, gt, inArray, sql, desc } from "drizzle-orm";
 import { Worker, Queue } from "bullmq";
 import { getBullMQValkeyConnection, getBullMQRedisConnection, getRedisUrl } from "../lib/redisConnection";

@@ -28,7 +28,7 @@ import {
   User,
 } from "lucide-react";
 import { ROLE_CONFIGS, type UserRole, type NavItem } from "../../lib/roleConfig";
-import { useSession } from "next-auth/react";
+import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import type { LucideIcon } from "lucide-react";
 
 export interface RecentStudentItem {
@@ -77,7 +77,7 @@ export function FinanceCommandPalette({
   onSelectStudent,
 }: FinanceCommandPaletteProps) {
   const router = useRouter();
-  const session = useSession();
+  const session = useAuthSession();
   const role = (userRole as UserRole) || (session?.data?.user?.role as UserRole) || "ACCOUNTANT";
 
   const [recentStudents, setRecentStudents] = useState<RecentStudentItem[]>([]);

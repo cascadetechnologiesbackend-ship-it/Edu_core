@@ -10,17 +10,16 @@ import {
 import { getScopeIdentityKey, queryKeys } from "@/lib/queryKeys";
 import { modulePrepCoordinator, resetModulePrepCache } from "@/lib/modulePrepEngine";
 
-const { signOutMock } = vi.hoisted(() => ({
-  signOutMock: vi.fn(async () => ({ url: "/login" })),
+const { logoutMock } = vi.hoisted(() => ({
+  logoutMock: vi.fn(async () => ({ ok: true, status: 200, data: { success: true } })),
 }));
 
-vi.mock("next-auth/react", async () => {
-  const React = await import("react");
-  return {
-    signOut: signOutMock,
-    SessionContext: React.createContext(null),
-  };
-});
+vi.mock("@/lib/apiClient", () => ({
+  authApi: {
+    logout: logoutMock,
+    me: vi.fn(async () => ({ ok: false, status: 401, data: null })),
+  },
+}));
 
 class MemoryStorage implements Storage {
   private store = new Map<string, string>();
@@ -55,7 +54,7 @@ describe("Phase P3: Tenant-Scoped Query Keys & Logout/Impersonation Cache Isolat
   const cachesDeleteMock = vi.fn(async () => true);
 
   beforeEach(() => {
-    signOutMock.mockClear();
+    logoutMock.mockClear();
     postMessageMock.mockClear();
     cachesDeleteMock.mockClear();
     localStorageMock = new MemoryStorage();
@@ -173,7 +172,7 @@ describe("Phase P3: Tenant-Scoped Query Keys & Logout/Impersonation Cache Isolat
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("executes runtime cache purge inside secureSignOut before next-auth signOut", async () => {
+  it("executes runtime cache purge inside secureSignOut before Fastify logout", async () => {
     const { secureSignOut } = await import("@/lib/authClient");
     const qc = new QueryClient();
     registerQueryClient(qc);
@@ -185,7 +184,7 @@ describe("Phase P3: Tenant-Scoped Query Keys & Logout/Impersonation Cache Isolat
     expect(qc.getQueryCache().getAll()).toHaveLength(0);
     expect(localStorageMock.getItem("edu_counter_recent_students")).toBeNull();
     expect(postMessageMock).toHaveBeenCalledWith({ type: "CLEAR_AUTH_CACHE" });
-    expect(signOutMock).toHaveBeenCalledWith({ callbackUrl: "/login" });
+    expect(logoutMock).toHaveBeenCalledTimes(1);
   });
 
   it("wires server-side HttpOnly cookie revocation and cache wipe into ImpersonationBanner", () => {
@@ -193,7 +192,7 @@ describe("Phase P3: Tenant-Scoped Query Keys & Logout/Impersonation Cache Isolat
       path.resolve(__dirname, "../../components/platform/ImpersonationBanner.tsx"),
       "utf8",
     );
-    expect(bannerSrc).toContain("/api/super-admin/impersonation/exit");
+    expect(bannerSrc).toContain("exitImpersonation");
     expect(bannerSrc).toContain("clearClientRuntimeCaches");
   });
 
@@ -216,7 +215,7 @@ describe("Phase P3: Tenant-Scoped Query Keys & Logout/Impersonation Cache Isolat
       path.resolve(__dirname, "../../app/(super-admin)/super-admin/schools/SchoolManagementClient.tsx"),
       "utf8",
     );
-    expect(schoolMgmtSrc).toContain("startImpersonationAction");
+    expect(schoolMgmtSrc).toContain("startImpersonation");
     expect(schoolMgmtSrc).toContain("purgeServiceWorker: true");
   });
 });

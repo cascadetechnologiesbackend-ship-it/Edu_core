@@ -30,24 +30,24 @@ const mockMetricsState = {
   } | null,
 };
 
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn(async () => ({
-    userId: "principal-user-1",
-    role: "PRINCIPAL",
-    schoolId: "school-123",
+vi.mock("@/lib/serverApiClient", () => ({
+  getBackendServerAuth: vi.fn(async () => ({
+    user: {
+      id: "principal-user-1",
+      role: "PRINCIPAL",
+      schoolId: "school-123",
+    },
+    school: {
+      id: "school-123",
+      name: "Delhi Public School",
+    },
+    impersonation: null,
   })),
-  requireSchool: vi.fn(async () => ({
-    id: "school-123",
-    name: "Delhi Public School",
+  serverTrpcQuery: vi.fn(async () => ({
+    success: true,
+    schoolName: "Delhi Public School",
+    metrics: mockMetricsState,
   })),
-}));
-
-vi.mock("@schoolmitra/database", () => ({
-  assertQueryBudget: vi.fn(async (cb: any) => await cb()),
-}));
-
-vi.mock("@/lib/roleConsoleEngine", () => ({
-  getPrincipalConsoleMetrics: vi.fn(async () => mockMetricsState),
 }));
 
 import PrincipalDashboardPage from "../page";

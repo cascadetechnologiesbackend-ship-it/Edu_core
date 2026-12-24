@@ -1,24 +1,32 @@
 export const dynamic = "force-dynamic";
 
-import { withTenant } from "@/db";
-import { feeHeads } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
-import { ListOrdered, Plus, CheckCircle2, XCircle, Tag, ShieldAlert } from "lucide-react";
+import { ListOrdered, Plus } from "lucide-react";
 import { createFeeHead, toggleFeeHeadStatus } from "./actions";
 
 export default async function FeeTypesPage() {
-  const session = await auth();
-  if (!session?.user?.schoolId) redirect("/login");
+  const session = await getBackendServerAuth();
+  const schoolId = session?.user?.schoolId;
+  if (!session?.user || !schoolId) redirect("/login");
 
-  const heads = await withTenant(session.user.schoolId, (tx) =>
-    tx.query.feeHeads.findMany({
-      where: eq(feeHeads.schoolId, session.user.schoolId),
-      orderBy: [desc(feeHeads.priority), desc(feeHeads.createdAt)],
-    }),
-  );
+  const { heads } = await serverTrpcQuery<{
+    userRole: string;
+    heads: Array<{
+      id: string;
+      name: string;
+      code: string | null;
+      headType: string;
+      priority: number;
+      category: string;
+      discountEligible: boolean;
+      lateFineEligible: boolean;
+      isTaxable: boolean;
+      gstPercentage: string | null;
+      isActive: boolean;
+    }>;
+  }>("fees.getFeeTypesPage");
 
   return (
     <div className="space-y-6">

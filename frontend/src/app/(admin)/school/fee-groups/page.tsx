@@ -1,9 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { withTenant } from "@/db";
-import { feeGroups, feeHeads, academicYears } from "@/db/schema";
-import { eq, desc, and, isNull } from "drizzle-orm";
-import { getCachedSession as auth } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
@@ -11,7 +8,7 @@ import { Layers, Plus, Trash2, Calendar, Tag } from "lucide-react";
 import { createFeeGroup, deleteFeeGroup } from "./actions";
 
 export default async function FeeGroupsPage() {
-  const session = await auth();
+  const session = await getBackendServerAuth();
   if (!session?.user?.schoolId) redirect("/login");
 
   const access = assertRouteAccess(session.user.role, "/school/fee-groups", {
@@ -23,36 +20,18 @@ export default async function FeeGroupsPage() {
     redirect(access.redirectUrl || "/login");
   }
 
-  const schoolId = session.user.schoolId;
-
-  const [groups, heads, years] = await withTenant(schoolId, (tx) =>
-    Promise.all([
-      tx.query.feeGroups.findMany({
-        where: and(
-          eq(feeGroups.schoolId, schoolId),
-          eq(feeGroups.isActive, true),
-          isNull(feeGroups.deletedAt),
-        ),
-        with: {
-          groupHeads: {
-            with: {
-              feeHead: true,
-            },
-          },
-          academicYear: true,
-        },
-        orderBy: [desc(feeGroups.createdAt)],
-      }),
-      tx.query.feeHeads.findMany({
-        where: eq(feeHeads.schoolId, schoolId),
-        orderBy: [desc(feeHeads.priority)],
-      }),
-      tx.query.academicYears.findMany({
-        where: eq(academicYears.schoolId, schoolId),
-        orderBy: [desc(academicYears.startDate)],
-      }),
-    ]),
-  );
+  const { groups, heads, years } = await serverTrpcQuery<{
+    userRole: string;
+    groups: Array<{
+      id: string;
+      name: string;
+      description?: string | null;
+      academicYear?: { label?: string } | null;
+      groupHeads: Array<{ id: string; feeHead: { name: string } }>;
+    }>;
+    heads: Array<{ id: string; name: string; headType: string }>;
+    years: Array<{ id: string; label: string; isActive: boolean }>;
+  }>("fees.getFeeGroupsPage");
 
   return (
     <div className="space-y-6">

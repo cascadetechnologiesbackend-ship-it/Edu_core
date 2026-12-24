@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { requireAuth } from "@/lib/serverAuth";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 
 interface PageProps {
   searchParams: {
@@ -8,9 +8,15 @@ interface PageProps {
 }
 
 export default async function BankReconciliationPage({ searchParams }: PageProps) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"] as const);
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id) {
+    redirect("/login");
+  }
+  if (!["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"].includes(authRes.user.role)) {
+    redirect("/dashboard");
+  }
   const base =
-    ctx.role === "ACCOUNTANT"
+    authRes.user.role === "ACCOUNTANT"
       ? "/accountant/bank-reconciliation"
       : "/school/accounting/bank-reconciliation";
   const qs = searchParams.bankAccountId

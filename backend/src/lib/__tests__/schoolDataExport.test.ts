@@ -29,7 +29,7 @@ import {
   purgeExpiredDataExports,
   runDataExportJob,
 } from "../../workers/dataExportWorker";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   academicYears,
   dataExportJobs,
@@ -37,7 +37,7 @@ import {
   rolloverRuns,
   schools,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { executeRolloverRun } from "../rolloverEngine";
 
 describe("Full-School Data Export, DPDP Governance, ZIP64 Streaming & Rollover Gate", () => {

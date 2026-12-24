@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   exams,
   examSchedules,
@@ -12,7 +12,7 @@ import {
   domainEvents,
   type AdmitCardHoldCategory,
   type AttendanceCondonationStatus,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { withTenant, type TenantTransaction } from "./tenant";
 import { canCondoneExamAttendance } from "./examPermissions";

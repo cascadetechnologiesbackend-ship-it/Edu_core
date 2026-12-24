@@ -1,24 +1,9 @@
-import { db, withTenant } from "@/db";
-import {
-  consentPurposes,
-  consentRecords,
-  vendorRegister,
-  students,
-  staff,
-  rightsRequests,
-  dpdpGrievances,
-  dataBreachLog,
-  auditLogs,
-  piiAuditTrails,
-} from "@/db/schema";
-import { eq, and, isNull, isNotNull, sql } from "drizzle-orm";
-import { getCachedSession } from "@/lib/serverAuth";
+export const dynamic = "force-dynamic";
+
 import { redirect } from "next/navigation";
-import { assertRouteAccess } from "@/lib/routeGuards";
+import { serverTrpcQuery } from "@/lib/serverApiClient";
 import DpdpDashboardClient from "./DpdpDashboardClient";
-import { withDataPhaseTiming } from "@/lib/serverTiming";
-import { assertQueryBudget } from "@schoolmitra/database";
-import { decryptData } from "@/lib/encryption";
+import type { PiiIncidentRow } from "./PiiIncidentsView";
 
 export const metadata = {
   title: "DPDP Compliance Centre | SchoolMitra ERP",
@@ -26,159 +11,110 @@ export const metadata = {
     "Administrative console for DPDP Act 2023 compliance audits, data purges, and consent coverage",
 };
 
+type DpdpPageResponse =
+  | { allowed: false; redirectUrl: string }
+  | {
+      allowed: true;
+      totalStudentsCount: number;
+      consentMetrics: Array<{
+        purposeId: string;
+        labelEn: string;
+        mandatory: boolean;
+        grantedCount: number;
+        percentage: number;
+      }>;
+      pendingRequests: Array<Record<string, any>>;
+      pendingGrievances: Array<Record<string, any>>;
+      softDeletedStudents: Array<Record<string, any>>;
+      softDeletedStaff: Array<Record<string, any>>;
+      vendors: Array<Record<string, any>>;
+      breaches: Array<Record<string, any>>;
+      logs: Array<Record<string, any>>;
+      piiIncidents: PiiIncidentRow[];
+    };
+
+function toDate(val: unknown): Date {
+  if (val instanceof Date) return val;
+  if (typeof val === "string" || typeof val === "number") return new Date(val);
+  return new Date();
+}
+
+function toNullableDate(val: unknown): Date | null {
+  if (!val) return null;
+  return toDate(val);
+}
+
 export default async function DpdpPage() {
-  const session = await getCachedSession();
-  if (!session?.user?.id) {
+  let data: DpdpPageResponse;
+  try {
+    data = await serverTrpcQuery<DpdpPageResponse>("adminOps.getDpdpDashboardData");
+  } catch {
     redirect("/login");
   }
 
-  const access = assertRouteAccess(session.user.role, "/dpdp", { id: session.user.id, email: session.user.email });
-  if (!access.allowed) {
-    redirect(access.redirectUrl || "/login");
+  if (!data.allowed) {
+    redirect(data.redirectUrl || "/login");
   }
 
-  const schoolId = session.user.schoolId;
-  if (!schoolId) {
-    redirect("/login");
-  }
+  const hydratedRequests = data.pendingRequests.map((r) => ({
+    id: String(r.id),
+    ticketNumber: String(r.ticketNumber),
+    studentId: String(r.studentId),
+    requestType: String(r.requestType),
+    description: String(r.description),
+    status: String(r.status),
+    dueAt: toDate(r.dueAt),
+    responseDetails: (r.responseDetails as string | null) ?? null,
+    createdAt: toDate(r.createdAt),
+  }));
 
-  const data = await withDataPhaseTiming("/dpdp", async () => {
-    return assertQueryBudget(
-      async () => {
-        return await withTenant(schoolId, async (tx: any) => {
-          // Execute queries sequentially inside the single withTenant transaction client (PF-R125)
-          const purposes = await tx.query.consentPurposes.findMany({
-            where: eq(consentPurposes.isActive, true),
-          });
-          const [studentCountRes] = await tx
-            .select({ count: sql<number>`count(*)::int` })
-            .from(students)
-            .where(
-              and(
-                eq(students.schoolId, schoolId),
-                eq(students.isActive, true),
-                isNull(students.deletedAt)
-              )
-            );
-          const consentCounts = await tx
-            .select({
-              purposeId: consentRecords.purposeId,
-              grantedCount: sql<number>`count(distinct ${consentRecords.studentId})::int`,
-            })
-            .from(consentRecords)
-            .where(
-              and(
-                eq(consentRecords.schoolId, schoolId),
-                eq(consentRecords.granted, true),
-                isNull(consentRecords.withdrawnAt)
-              )
-            )
-            .groupBy(consentRecords.purposeId);
-          const pendingRequests = await tx.query.rightsRequests.findMany({
-            where: eq(rightsRequests.schoolId, schoolId),
-            orderBy: (t: any, { asc }: any) => [asc(t.dueAt)],
-            limit: 50,
-          });
-          const pendingGrievances = await tx.query.dpdpGrievances.findMany({
-            where: eq(dpdpGrievances.schoolId, schoolId),
-            orderBy: (t: any, { asc }: any) => [asc(t.dueAt)],
-            limit: 50,
-          });
-          const softDeletedStudents = await tx.query.students.findMany({
-            where: and(eq(students.schoolId, schoolId), isNotNull(students.deletedAt)),
-            limit: 50,
-          });
-          const softDeletedStaff = await tx.query.staff.findMany({
-            where: and(eq(staff.schoolId, schoolId), isNotNull(staff.deletedAt)),
-            limit: 50,
-          });
-          const vendors = await tx.query.vendorRegister.findMany({
-            where: and(eq(vendorRegister.schoolId, schoolId), isNull(vendorRegister.deletedAt)),
-            orderBy: (t: any, { desc }: any) => [desc(t.createdAt)],
-            limit: 50,
-          });
-          const breaches = await tx.query.dataBreachLog.findMany({
-            where: eq(dataBreachLog.schoolId, schoolId),
-            orderBy: (t: any, { desc }: any) => [desc(t.detectedAt)],
-            limit: 50,
-          });
-          const logs = await tx.query.auditLogs.findMany({
-            where: eq(auditLogs.schoolId, schoolId),
-            orderBy: (t: any, { desc }: any) => [desc(t.createdAt)],
-            limit: 100,
-          });
-          const incidents = await tx.query.piiAuditTrails.findMany({
-            where: eq(piiAuditTrails.schoolId, schoolId),
-            orderBy: (t: any, { desc }: any) => [desc(t.createdAt)],
-            limit: 100,
-          });
+  const hydratedGrievances = data.pendingGrievances.map((g) => ({
+    id: String(g.id),
+    ticketNumber: String(g.ticketNumber),
+    subject: String(g.subject),
+    description: String(g.description),
+    status: String(g.status),
+    dueAt: toDate(g.dueAt),
+    resolutionDetails: (g.resolutionDetails as string | null) ?? null,
+    createdAt: toDate(g.createdAt),
+  }));
 
-          const totalStudentsCount = Number(studentCountRes?.count ?? 0);
-          const consentCountMap = new Map(
-            consentCounts.map((c: any) => [c.purposeId, Number(c.grantedCount)])
-          );
+  const hydratedVendors = data.vendors.map((v) => ({
+    id: String(v.id),
+    vendorName: String(v.vendorName),
+    vendorType: String(v.vendorType),
+    dataShared: v.dataShared,
+    purposeOfSharing: String(v.purposeOfSharing),
+    dpaStatus: String(v.dpaStatus),
+    dpaSignedAt: toNullableDate(v.dpaSignedAt),
+    dpaExpiresAt: toNullableDate(v.dpaExpiresAt),
+  }));
 
-          const consentMetrics = purposes.map((p: any) => {
-            const grantedCount: number = Number(consentCountMap.get(p.purposeId) ?? 0);
-            const percentage =
-              totalStudentsCount > 0
-                ? Math.round((grantedCount / totalStudentsCount) * 100)
-                : 0;
-            return {
-              purposeId: p.purposeId,
-              labelEn: p.labelEn,
-              mandatory: p.mandatory,
-              grantedCount,
-              percentage,
-            };
-          });
+  const hydratedBreaches = data.breaches.map((b) => ({
+    id: String(b.id),
+    incidentReference: String(b.incidentReference),
+    detectedAt: toDate(b.detectedAt),
+    severity: String(b.severity),
+    status: String(b.status),
+    description: String(b.description),
+    affectedRecordsCount: Number(b.affectedRecordsCount ?? 0),
+    affectedDataCategories: b.affectedDataCategories,
+    boardNotificationDeadline: toDate(b.boardNotificationDeadline),
+    boardNotifiedAt: toNullableDate(b.boardNotifiedAt),
+    parentsNotifiedAt: toNullableDate(b.parentsNotifiedAt),
+  }));
 
-          const mappedStudents = softDeletedStudents.map((s: any) => ({
-            ...s,
-            displayName: `${decryptData(s.firstNameEncrypted) || ""} ${
-              decryptData(s.lastNameEncrypted) || ""
-            }`.trim() || "Student",
-          }));
-
-          const mappedStaff = softDeletedStaff.map((st: any) => ({
-            ...st,
-            displayName: `${decryptData(st.firstNameEncrypted) || ""} ${
-              decryptData(st.lastNameEncrypted) || ""
-            }`.trim() || "Staff",
-          }));
-
-          const mappedIncidents = incidents.map((inc: any) => ({
-            id: inc.id,
-            sourceTable: inc.sourceTable,
-            sourceId: inc.sourceId,
-            surface: inc.surface,
-            detectedTypes: (inc.detectedTypes as string[]) || [],
-            riskLevel: inc.riskLevel,
-            matchCount: inc.matchCount,
-            decision: inc.decision,
-            redactionMode: inc.redactionMode,
-            actorUserId: inc.actorUserId,
-            contentHash: inc.contentHash,
-            createdAt: inc.createdAt,
-          }));
-
-          return {
-            totalStudentsCount,
-            consentMetrics,
-            pendingRequests,
-            pendingGrievances,
-            softDeletedStudents: mappedStudents,
-            softDeletedStaff: mappedStaff,
-            vendors,
-            breaches,
-            logs,
-            piiIncidents: mappedIncidents,
-          };
-        });
-      },
-      { maxQueries: 12, label: "DPDP Compliance Centre" }
-    );
-  });
+  const hydratedLogs = data.logs.map((l) => ({
+    id: String(l.id),
+    userEmail: String(l.userEmail),
+    userRole: String(l.userRole),
+    action: String(l.action),
+    tableName: String(l.tableName),
+    recordId: (l.recordId as string | null) ?? null,
+    createdAt: toDate(l.createdAt),
+    ipAddress: String(l.ipAddress),
+    userAgent: String(l.userAgent),
+  }));
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-8">
@@ -195,13 +131,13 @@ export default async function DpdpPage() {
       <DpdpDashboardClient
         totalStudentsCount={data.totalStudentsCount}
         consentMetrics={data.consentMetrics}
-        initialRequests={data.pendingRequests}
-        initialGrievances={data.pendingGrievances}
+        initialRequests={hydratedRequests}
+        initialGrievances={hydratedGrievances}
         softDeletedStudents={data.softDeletedStudents}
         softDeletedStaff={data.softDeletedStaff}
-        vendors={data.vendors}
-        breaches={data.breaches}
-        auditLogs={data.logs}
+        vendors={hydratedVendors}
+        breaches={hydratedBreaches}
+        auditLogs={hydratedLogs}
         initialPiiIncidents={data.piiIncidents}
       />
     </div>

@@ -32,7 +32,7 @@ const { mockTx, mockWithTenant, mockPostSystemVoucher } = vi.hoisted(() => {
   };
 });
 
-vi.mock("@/db", async (importOriginal) => {
+vi.mock("@schoolmitra/database", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,

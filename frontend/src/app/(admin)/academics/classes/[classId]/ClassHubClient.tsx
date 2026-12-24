@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useMemo, useEffect } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
@@ -41,7 +42,13 @@ import { saveAssessment } from "../../actions/assessment.actions";
 import { deleteClass } from "../../actions/class-setup.actions";
 import { AppModal } from "@/components/ui/AppModal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { QuickTimetable } from "@/components/academics/QuickTimetable";
+const QuickTimetable = dynamic(
+  () =>
+    import("@/components/academics/QuickTimetable").then(
+      (m) => m.QuickTimetable,
+    ),
+  { ssr: false },
+);
 import { groupTeachersForSelect, type SelectableTeacher } from "@/lib/timetableEngine";
 import { IdentityHeader } from "@/components/ui/IdentityHeader";
 import { SetupProgressBar } from "@/components/ui/SetupProgressBar";

@@ -1,14 +1,12 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import { getCachedSession } from "@/lib/serverAuth";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import { redirect } from "next/navigation";
 import BottomNav from "@/components/layout/BottomNav";
 import PwaHeader from "@/components/layout/PwaHeader";
 import { Users } from "lucide-react";
-import { getCachedSchool } from "@/lib/schoolCache";
-
-import { SessionProvider } from "next-auth/react";
+import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
 import DpdpOptInModal from "@/components/parent/DpdpOptInModal";
 
 export const metadata: Metadata = {
@@ -31,7 +29,8 @@ export default async function ParentLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await getCachedSession();
+  const authState = await getBackendServerAuth();
+  const session = authState?.user ? { user: authState.user } : null;
 
   if (!session?.user) {
     redirect("/login?error=SessionExpired");
@@ -49,21 +48,10 @@ export default async function ParentLayout({
     redirect(access.redirectUrl || "/dashboard");
   }
 
-  // Fetch school name if available
-  let schoolName = "SchoolMitra ERP";
-  if (session.user.schoolId) {
-    const school = await getCachedSchool(session.user.schoolId);
-    if (school?.name) {
-      schoolName = school.name;
-    }
-  }
-
-  const authBasePath = process.env.NEXT_PUBLIC_BASE_PATH
-    ? `${process.env.NEXT_PUBLIC_BASE_PATH}/api/auth`
-    : "/api/auth";
+  const schoolName = authState?.school?.name || "SchoolMitra ERP";
 
   return (
-    <SessionProvider session={session} basePath={authBasePath}>
+    <AuthSessionProvider session={session}>
       <div className="min-h-screen overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col font-sans pb-20 md:pb-6">
         {/* Mobile-First Parent PWA Top Bar */}
         <PwaHeader
@@ -84,6 +72,6 @@ export default async function ParentLayout({
         {/* Bottom Thumb-Zone Navigation */}
         <BottomNav items={PARENT_NAV_ITEMS} />
       </div>
-    </SessionProvider>
+    </AuthSessionProvider>
   );
 }

@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { teacherFeedCards } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { teacherFeedCards } from "@schoolmitra/database/schema";
 import { and, eq, lte, inArray } from "drizzle-orm";
 import { DerivedTeacherFeedCard } from "./types";
 

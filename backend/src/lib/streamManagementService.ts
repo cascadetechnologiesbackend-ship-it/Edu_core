@@ -1,10 +1,10 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   auditLogs,
   streamSubjects,
   streams,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, asc, eq } from "drizzle-orm";
 
 export interface StreamEligibilityRule {

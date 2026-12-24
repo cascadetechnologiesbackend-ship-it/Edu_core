@@ -1,11 +1,11 @@
 services:
   - type: web
-    name: educore-app
+    name: educore-backend
     runtime: node
     plan: starter
-    buildCommand: pnpm install --prod=false --ignore-scripts && pnpm exec turbo run build
+    buildCommand: pnpm install --prod=false --ignore-scripts && pnpm run build:packages && pnpm run build:data && pnpm run build:backend
     preDeployCommand: pnpm --filter @schoolmitra/database db:migrate && pnpm --filter @schoolmitra/database db:seed-coa
-    startCommand: pnpm -w run start
+    startCommand: pnpm --filter @schoolmitra/backend run start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
@@ -16,6 +16,10 @@ services:
         value: 10000
       - key: HOSTNAME
         value: 0.0.0.0
+      - key: START_HTTP_SERVER
+        value: "true"
+      - key: CORS_ORIGIN
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: MIGRATION_DATABASE_URL
@@ -75,8 +79,8 @@ services:
     name: educore-finance-worker
     runtime: node
     plan: starter
-    buildCommand: pnpm install --prod=false --ignore-scripts && pnpm exec turbo run build
-    startCommand: pnpm --filter @schoolmitra/backend run worker:finance
+    buildCommand: pnpm install --prod=false --ignore-scripts && pnpm run build:packages && pnpm run build:data && pnpm run build:backend
+    startCommand: pnpm --filter @schoolmitra/backend run start:worker
     envVars:
       - key: NODE_ENV
         value: production
@@ -104,11 +108,28 @@ services:
         sync: false
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
-      - key: AWS_S3_ENDPOINT
-        sync: false
 
-databases:
-  - name: educore-db
+  - type: web
+    name: educore-frontend
+    runtime: node
     plan: starter
-    databaseName: schoolmitra_erp
-    user: schoolmitra
+    buildCommand: pnpm install --prod=false --ignore-scripts && pnpm run build:packages && pnpm run build:frontend
+    startCommand: pnpm --filter @schoolmitra/frontend run start
+    healthCheckPath: /login
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 20.18.0
+      - key: PORT
+        value: 3002
+      - key: HOSTNAME
+        value: 0.0.0.0
+      - key: BACKEND_INTERNAL_URL
+        sync: false
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: AUTH_SECRET
+        sync: false

@@ -1,9 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import React from "react";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertQueryBudget } from "@schoolmitra/database";
-import { getTransportConsoleMetrics } from "@/lib/roleConsoleEngine";
+import { redirect } from "next/navigation";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import Link from "next/link";
 import {
   Bus,
@@ -22,13 +21,26 @@ export const metadata = {
 };
 
 export default async function TransportManagerDashboardPage() {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "TRANSPORT_MANAGER"] as const);
-  const school = await requireSchool(ctx);
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) {
+    redirect("/login");
+  }
+  if (
+    !["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "TRANSPORT_MANAGER"].includes(
+      authRes.user.role,
+    )
+  ) {
+    redirect("/login");
+  }
 
-  const metrics = await assertQueryBudget(
-    async () => getTransportConsoleMetrics(school.id),
-    { maxQueries: 6, label: "Transport Manager Dashboard" }
-  );
+  const { schoolName, metrics } = await serverTrpcQuery<{
+    schoolName: string;
+    metrics: any;
+  }>("transport.getDashboardMetrics");
+  const school = {
+    id: authRes.school.id,
+    name: schoolName || authRes.school.name,
+  };
 
   const isFreshFleet = metrics.activeVehiclesCount === 0 && metrics.activeRoutesCount === 0;
 

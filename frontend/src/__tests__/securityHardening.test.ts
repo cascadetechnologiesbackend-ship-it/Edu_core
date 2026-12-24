@@ -1,46 +1,19 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
+
+const mockProxyBackendRequest = vi.fn();
+
+vi.mock("@/lib/serverApiClient", () => ({
+  proxyBackendRequest: (req: Request, path: string) =>
+    mockProxyBackendRequest(req, path),
+}));
+
 import { GET as healthGet } from "@/app/api/health/route";
 import { POST as uploadPost } from "@/app/api/upload/route";
-import { db } from "@/db";
-import { redis } from "@/lib/rateLimiter";
-
-vi.mock("@/db", () => ({
-  db: {
-    execute: vi.fn(),
-  },
-}));
-
-const { mockPing } = vi.hoisted(() => ({
-  mockPing: vi.fn(),
-}));
-
-vi.mock("@/lib/rateLimiter", () => ({
-  valkey: { ping: mockPing },
-  redis: { ping: mockPing },
-  checkRateLimit: vi.fn().mockResolvedValue(true),
-  RATE_LIMITS: { LOGIN: { max: 10, windowMs: 60000 } },
-}));
-
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: vi.fn().mockResolvedValue({
-    userId: "u-1",
-    schoolId: "s-1",
-    role: "SCHOOL_ADMIN",
-  }),
-}));
-
-vi.mock("@/lib/storage", () => ({
-  getPresignedUploadUrl: vi.fn().mockResolvedValue("https://s3.example/presigned"),
-}));
 
 describe("Security Hardening Regression Suite", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
   });
 
   describe("Stored XSS Sanitization (sanitizeHtml)", () => {
@@ -66,67 +39,44 @@ describe("Security Hardening Regression Suite", () => {
     });
   });
 
-  describe("/api/health Production Redaction (OWASP A05)", () => {
-    it("redacts dbRole, commit, and raw DB errors in production for unauthenticated callers", async () => {
-      vi.stubEnv("NODE_ENV", "production");
-      vi.stubEnv("CRON_SECRET", "super-secret-cron-token");
-      vi.mocked(db.execute).mockRejectedValueOnce(
-        new Error("password authentication failed for postgresql://user:topsecret@neon.tech/db"),
+  describe("/api/health & /api/upload Proxy Boundary", () => {
+    it("forwards /api/health to Fastify and preserves production redaction statuses", async () => {
+      mockProxyBackendRequest.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "Database connectivity check failed" }), {
+          status: 503,
+        }),
       );
-      vi.mocked(redis.ping).mockResolvedValueOnce("PONG" as any);
-
-      const req = new Request("http://localhost:3000/api/health");
-      const res = await healthGet(req);
-      expect(res.status).toBe(503);
-
-      const data = await res.json();
-      expect(data.dbRole).toBeUndefined();
-      expect(data.activeRole).toBeUndefined();
-      expect(data.commit).toBeUndefined();
-      expect(data.error).toBe("Database connectivity check failed");
-      expect(JSON.stringify(data)).not.toContain("topsecret");
-    });
-
-    it("reveals diagnostics in production only when valid x-health-token is provided", async () => {
-      vi.stubEnv("NODE_ENV", "production");
-      vi.stubEnv("CRON_SECRET", "super-secret-cron-token");
-      vi.mocked(db.execute).mockResolvedValueOnce([{ db_user: "app_user", active_role: "schoolmitra_app" }] as any);
-      vi.mocked(redis.ping).mockResolvedValueOnce("PONG" as any);
-
       const req = new Request("http://localhost:3000/api/health", {
-        headers: { "x-health-token": "super-secret-cron-token" },
+        headers: { "x-health-token": "token" },
       });
       const res = await healthGet(req);
-      expect(res.status).toBe(200);
-
-      const data = await res.json();
-      expect(data.dbRole).toBe("app_user");
-      expect(data.activeRole).toBe("schoolmitra_app");
-    });
-  });
-
-  describe("POST /api/upload Extension Allowlist", () => {
-    it("rejects executable or HTML uploads before issuing presigned URLs", async () => {
-      for (const badFile of ["evil.html", "xss.svg", "payload.js", "malware.exe"]) {
-        const req = new Request("http://localhost:3000/api/upload", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filename: badFile, contentType: "text/html" }),
-        });
-        const res = await uploadPost(req);
-        expect(res.status).toBe(400);
-      }
+      expect(mockProxyBackendRequest).toHaveBeenCalledWith(req, "/api/health");
+      expect(res.status).toBe(503);
     });
 
-    it("permits valid school document extensions", async () => {
-      const req = new Request("http://localhost:3000/api/upload", {
+    it("forwards /api/upload to Fastify preserving extension block (400) and presigned allow (200)", async () => {
+      mockProxyBackendRequest.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "Disallowed extension" }), { status: 400 }),
+      );
+      const badReq = new Request("http://localhost:3000/api/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: "evil.html", contentType: "text/html" }),
+      });
+      const badRes = await uploadPost(badReq);
+      expect(mockProxyBackendRequest).toHaveBeenCalledWith(badReq, "/api/upload");
+      expect(badRes.status).toBe(400);
+
+      mockProxyBackendRequest.mockResolvedValueOnce(
+        new Response(JSON.stringify({ url: "https://s3.example/presigned" }), { status: 200 }),
+      );
+      const okReq = new Request("http://localhost:3000/api/upload", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filename: "marksheet.pdf", contentType: "application/pdf" }),
       });
-      const res = await uploadPost(req);
-      expect(res.status).toBe(200);
+      const okRes = await uploadPost(okReq);
+      expect(okRes.status).toBe(200);
     });
   });
 });
-

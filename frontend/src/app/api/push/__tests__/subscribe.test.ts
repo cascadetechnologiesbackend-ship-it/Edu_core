@@ -1,33 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { POST } from "../subscribe/route";
 import { NextRequest } from "next/server";
 
-// Mock dependencies
-const mockGetCachedSession = vi.fn();
-vi.mock("@/lib/serverAuth", () => ({
-  getCachedSession: () => mockGetCachedSession(),
+const mockProxyBackendRequest = vi.fn();
+
+vi.mock("@/lib/serverApiClient", () => ({
+  proxyBackendRequest: (req: Request, path: string) =>
+    mockProxyBackendRequest(req, path),
 }));
 
-const mockInsertValues = vi.fn();
-const mockOnConflictDoUpdate = vi.fn();
+import { POST } from "../subscribe/route";
 
-vi.mock("@/db", () => ({
-  db: {
-    insert: vi.fn(() => ({
-      values: (...args: any[]) => {
-        mockInsertValues(...args);
-        return {
-          onConflictDoUpdate: mockOnConflictDoUpdate,
-        };
-      },
-    })),
-  },
-}));
-
-describe("POST /api/push/subscribe", () => {
+describe("POST /api/push/subscribe Proxy", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockOnConflictDoUpdate.mockResolvedValue({});
   });
 
   const validPayload = {
@@ -38,98 +23,47 @@ describe("POST /api/push/subscribe", () => {
     },
   };
 
-  it("returns 401 Unauthorized when session is missing", async () => {
-    mockGetCachedSession.mockResolvedValue(null);
-
-    const req = new NextRequest("http://localhost:3002/api/push/subscribe", {
+  it("forwards POST /api/push/subscribe to Fastify and preserves 401/400/200 responses", async () => {
+    mockProxyBackendRequest.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 }),
+    );
+    const unauthReq = new NextRequest("http://localhost:3002/api/push/subscribe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(validPayload),
     });
+    const unauthRes = await POST(unauthReq);
+    expect(mockProxyBackendRequest).toHaveBeenCalledWith(
+      unauthReq,
+      "/api/push/subscribe",
+    );
+    expect(unauthRes.status).toBe(401);
 
-    const res = await POST(req);
-    expect(res.status).toBe(401);
-    const json = await res.json();
-    expect(json.error).toBe("Unauthorized");
-  });
-
-  it("returns 400 Bad Request when payload is malformed", async () => {
-    mockGetCachedSession.mockResolvedValue({
-      user: { id: "usr-123", role: "TEACHER", schoolId: "sch-456" },
-    });
-
-    const req = new NextRequest("http://localhost:3002/api/push/subscribe", {
+    mockProxyBackendRequest.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "Invalid subscription payload" }), {
+        status: 400,
+      }),
+    );
+    const badReq = new NextRequest("http://localhost:3002/api/push/subscribe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ endpoint: "not-a-valid-url" }),
     });
+    const badRes = await POST(badReq);
+    expect(badRes.status).toBe(400);
 
-    const res = await POST(req);
-    expect(res.status).toBe(400);
-    const json = await res.json();
-    expect(json.error).toBe("Invalid subscription payload");
-  });
-
-  it("successfully persists subscription for regular tenant user (with schoolId)", async () => {
-    mockGetCachedSession.mockResolvedValue({
-      user: { id: "usr-teacher-1", role: "TEACHER", schoolId: "sch-abc-123" },
-    });
-
-    const req = new NextRequest("http://localhost:3002/api/push/subscribe", {
+    mockProxyBackendRequest.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
+    const okReq = new NextRequest("http://localhost:3002/api/push/subscribe", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "user-agent": "Mozilla/5.0 TestBrowser",
+        cookie: "schoolmitra_session=jwt",
       },
       body: JSON.stringify(validPayload),
     });
-
-    const res = await POST(req);
-    expect(res.status).toBe(200);
-    const json = await res.json();
-    expect(json.success).toBe(true);
-
-    expect(mockInsertValues).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: "usr-teacher-1",
-        schoolId: "sch-abc-123",
-        endpoint: validPayload.endpoint,
-        p256dh: validPayload.keys.p256dh,
-        auth: validPayload.keys.auth,
-        userAgent: "Mozilla/5.0 TestBrowser",
-      })
-    );
-  });
-
-  it("successfully persists subscription for SUPER_ADMIN (with schoolId: null)", async () => {
-    // SUPER_ADMIN has no tenant schoolId
-    mockGetCachedSession.mockResolvedValue({
-      user: { id: "usr-superadmin-0", role: "SUPER_ADMIN", schoolId: null },
-    });
-
-    const req = new NextRequest("http://localhost:3002/api/push/subscribe", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "user-agent": "Mozilla/5.0 AdminDevice",
-      },
-      body: JSON.stringify(validPayload),
-    });
-
-    const res = await POST(req);
-    expect(res.status).toBe(200);
-    const json = await res.json();
-    expect(json.success).toBe(true);
-
-    expect(mockInsertValues).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: "usr-superadmin-0",
-        schoolId: null,
-        endpoint: validPayload.endpoint,
-        p256dh: validPayload.keys.p256dh,
-        auth: validPayload.keys.auth,
-        userAgent: "Mozilla/5.0 AdminDevice",
-      })
-    );
+    const okRes = await POST(okReq);
+    expect(okRes.status).toBe(200);
   });
 });

@@ -1,16 +1,8 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { assertRouteAccess } from "@/lib/routeGuards";
+import { trpcMutation } from "@/lib/apiClient";
 import {
   saveClassSubjectLanguageSchema,
   upsertCurriculumMappingSchema,
 } from "@schoolmitra/validators";
-import {
-  saveClassSubjectLanguageConfig,
-  upsertCurriculumMapping,
-} from "@schoolmitra/backend/lib/curriculumLanguageService";
 
 export async function upsertCurriculumMappingAction(input: {
   id?: string;
@@ -24,22 +16,8 @@ export async function upsertCurriculumMappingAction(input: {
   learningOutcomes?: string[];
   competencyTags?: string[];
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
-  const access = assertRouteAccess(ctx.role, "/academics/curriculum", {
-    id: ctx.userId,
-    email: ctx.email,
-  });
-  if (!access.allowed) throw new Error("FORBIDDEN");
-
   const parsed = upsertCurriculumMappingSchema.parse(input);
-  const school = await requireSchool(ctx);
-  const saved = await upsertCurriculumMapping(school.id, parsed, {
-    userId: ctx.userId,
-    email: ctx.email,
-    role: ctx.role,
-  });
-  revalidatePath("/academics/curriculum");
-  return saved;
+  return await trpcMutation<any>("academics.curriculum.upsertMapping", parsed);
 }
 
 export async function saveClassSubjectLanguageAction(input: {
@@ -48,20 +26,9 @@ export async function saveClassSubjectLanguageAction(input: {
   medium?: string | null;
   electiveBlockGroup?: string | null;
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
-  const access = assertRouteAccess(ctx.role, "/academics/curriculum", {
-    id: ctx.userId,
-    email: ctx.email,
-  });
-  if (!access.allowed) throw new Error("FORBIDDEN");
-
   const parsed = saveClassSubjectLanguageSchema.parse(input);
-  const school = await requireSchool(ctx);
-  const res = await saveClassSubjectLanguageConfig(school.id, parsed, {
-    userId: ctx.userId,
-    email: ctx.email,
-    role: ctx.role,
-  });
-  revalidatePath("/academics/curriculum");
-  return res;
+  return await trpcMutation<any>(
+    "academics.curriculum.saveSubjectLanguage",
+    parsed,
+  );
 }

@@ -8,7 +8,7 @@ import {
   saveClassSpecificGradeRule,
   loadBoardDefaultsForSchool,
 } from "../actions/setupActions";
-import { mapGradeLevelToClassGroup } from "@/lib/examBoardBlueprints";
+import { mapGradeLevelToClassGroup } from "@/types/exams";
 import {
   BookOpen,
   PlusCircle,

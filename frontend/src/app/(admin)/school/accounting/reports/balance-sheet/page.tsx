@@ -1,10 +1,11 @@
 import React from "react";
+import { redirect } from "next/navigation";
 import { FinanceTabs } from "@/components/finance/FinanceTabs";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { generateBalanceSheetReport } from "@schoolmitra/backend/lib/financialReportsEngine";
+import type { BalanceSheetReport } from "@/types/accounting";
 import { BalanceSheetClient } from "./BalanceSheetClient";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 
 interface BalanceSheetPageProps {
   searchParams: {
@@ -13,11 +14,18 @@ interface BalanceSheetPageProps {
 }
 
 export default async function BalanceSheetPage({ searchParams }: BalanceSheetPageProps) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
-  const school = await requireSchool(ctx);
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
+  if (!["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(authRes.user.role)) {
+    redirect("/login");
+  }
 
-  const report = await generateBalanceSheetReport(school.id, {
-    asOfDate: searchParams.asOfDate || null,
+  const { report, schoolName, userRole } = await serverTrpcQuery<{
+    userRole: string;
+    schoolName: string;
+    report: BalanceSheetReport;
+  }>("accounting.getBalanceSheet", {
+    ...(searchParams.asOfDate ? { asOfDate: searchParams.asOfDate } : {}),
   });
 
   return (
@@ -37,14 +45,14 @@ export default async function BalanceSheetPage({ searchParams }: BalanceSheetPag
             Balance Sheet Statement
           </h1>
           <p className="text-sm text-muted-foreground">
-            Statement of institutional financial position and equity reserves for {school.name}
+            Statement of institutional financial position and equity reserves for {schoolName}
           </p>
         </div>
       </div>
 
       <FinanceTabs activeSection="accounts" />
 
-      <BalanceSheetClient initialReport={report} userRole={ctx.role} />
+      <BalanceSheetClient initialReport={report} userRole={userRole} />
     </div>
   );
 }

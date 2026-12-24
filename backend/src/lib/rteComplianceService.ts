@@ -1,5 +1,5 @@
-import { withTenant } from "@/db";
-import { admissionApplications, auditLogs } from "@/db/schema";
+import { withTenant } from "@schoolmitra/database";
+import { admissionApplications, auditLogs } from "@schoolmitra/database/schema";
 import { and, eq } from "drizzle-orm";
 import { sanitizeForSpreadsheet } from "./exportService";
 import { decryptData } from "@/lib/encryption";

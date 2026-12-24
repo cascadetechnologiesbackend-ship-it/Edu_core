@@ -13,9 +13,9 @@ import {
 } from "lucide-react";
 import { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { requireAuth } from "@/lib/serverAuth";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
-import { getSchoolConfigurationHealthAction } from "./school-setup/actions";
+import type { ConfigurationHealthStats } from "./school-setup/actions";
 
 export const metadata: Metadata = {
   title: "Settings Dashboard | SchoolMitra ERP",
@@ -106,16 +106,23 @@ const SETTINGS_CARDS = [
 ] as const;
 
 export default async function SettingsDashboardPage() {
-  const ctx = await requireAuth();
-  const access = assertRouteAccess(ctx.role, "/settings", { id: ctx.userId, email: ctx.email });
+  const authData = await getBackendServerAuth();
+  if (!authData?.user?.id) {
+    redirect("/login");
+  }
+  const access = assertRouteAccess(authData.user.role, "/settings", {
+    id: authData.user.id,
+    email: authData.user.email,
+  });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  // Load health telemetry for Dual-Score Dashboard Banner (F14)
-  let healthStats = null;
+  let healthStats: ConfigurationHealthStats | null = null;
   try {
-    healthStats = await getSchoolConfigurationHealthAction();
+    healthStats = await serverTrpcQuery<ConfigurationHealthStats>(
+      "settings.schoolSetup.getConfigurationHealth",
+    );
   } catch (e) {
     console.error("Failed to load health stats for settings dashboard:", e);
   }

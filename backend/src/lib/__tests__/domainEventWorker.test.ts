@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import { domainEvents } from "@schoolmitra/database";
 import { eq, and } from "drizzle-orm";
 import { withTenant } from "../tenant";

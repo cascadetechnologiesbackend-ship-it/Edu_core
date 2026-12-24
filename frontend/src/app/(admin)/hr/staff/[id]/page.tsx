@@ -1,9 +1,10 @@
 import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { requireAuth, requireSchool } from "@/lib/serverAuth";
-import { getStaff360, getDepartments, getDesignations } from "../../actions";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import { assertRouteAccess } from "@/lib/routeGuards";
 import { Staff360Client } from "./Staff360Client";
-import { getSignedDownloadUrl } from "@/lib/s3";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Staff 360 | SchoolMitra ERP",
@@ -15,35 +16,44 @@ export default async function Staff360Page({
 }: {
   params: { id: string };
 }) {
-  const ctx = await requireAuth([
-    "SUPER_ADMIN",
-    "SCHOOL_ADMIN",
-    "HR_MANAGER",
-    "PRINCIPAL",
-  ] as const);
-  const school = await requireSchool(ctx);
+  const authData = await getBackendServerAuth();
+  if (!authData?.user?.id) redirect("/login");
+  if (!authData.user.schoolId) redirect("/super-admin/dashboard");
 
-  const res = await getStaff360(params.id);
-  if (!res.success || !res.profile) {
+  const access = assertRouteAccess(
+    authData.user.role,
+    `/hr/staff/${params.id}`,
+    {
+      id: authData.user.id,
+      email: authData.user.email,
+      schoolId: authData.user.schoolId,
+    },
+  );
+  if (!access.allowed) redirect(access.redirectUrl || "/login");
+
+  const data = await serverTrpcQuery<
+    | { found: false }
+    | {
+        found: true;
+        profile: any;
+        departments: any[];
+        designations: any[];
+        userRole: string;
+        schoolName: string;
+      }
+  >("hr.getStaff360PageData", { staffId: params.id });
+
+  if (!data?.found || !data.profile) {
     notFound();
   }
 
-  const [deptRes, desigRes] = await Promise.all([
-    getDepartments(),
-    getDesignations(),
-  ]);
-
-  const photoUrl = res.profile.photoS3Key
-    ? await getSignedDownloadUrl(res.profile.photoS3Key).catch(() => null)
-    : null;
-
   return (
     <Staff360Client
-      profile={{ ...res.profile, photoUrl }}
-      departments={deptRes.departments || []}
-      designations={desigRes.designations || []}
-      userRole={ctx.role}
-      schoolName={school.name}
+      profile={data.profile}
+      departments={data.departments || []}
+      designations={data.designations || []}
+      userRole={data.userRole}
+      schoolName={data.schoolName}
     />
   );
 }

@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { students, studentFamilyMembers } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { students, studentFamilyMembers } from "@schoolmitra/database/schema";
 import { eq } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { getSignedDownloadUrl } from "@/lib/s3";

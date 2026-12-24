@@ -1,20 +1,5 @@
-import { db } from "@/db";
-import {
-  exams,
-  academicYears,
-  examTypes,
-  examSchedules,
-  examMarksLocks,
-  resultSettings,
-  reportCardSetups,
-  schools,
-  studentAttendance,
-  classes,
-  subjects,
-} from "@/db/schema";
 import { BoardTermPlanCard } from "./BoardTermPlanCard";
 import { ExamAttendanceTrendCard, type ExamAttendanceMetricItem } from "./ExamAttendanceTrendCard";
-import { eq, and, sql, lte } from "drizzle-orm";
 import Link from "next/link";
 import {
   Calendar,
@@ -32,180 +17,45 @@ import {
   Activity,
 } from "lucide-react";
 import { Metadata } from "next";
-import { requireAuth } from "@/lib/serverAuth";
 import { redirect } from "next/navigation";
 import { assertRouteAccess } from "@/lib/routeGuards";
+import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { withDataPhaseTiming } from "@/lib/serverTiming";
-import { assertQueryBudget } from "@schoolmitra/database";
 
 export const metadata: Metadata = {
   title: "Exams Dashboard | SchoolMitra ERP",
   description: "Six-stage examination lifecycle operations command center",
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function ExamsDashboardPage() {
-  const ctx = await requireAuth();
-  const access = assertRouteAccess(ctx.role, "/exams", {
-    id: ctx.userId,
-    email: ctx.email,
+  const authRes = await getBackendServerAuth();
+  if (!authRes?.user?.id || !authRes?.school?.id) redirect("/login");
+
+  const access = assertRouteAccess(authRes.user.role, "/exams", {
+    id: authRes.user.id,
+    email: authRes.user.email ?? undefined,
+    schoolId: authRes.school.id,
   });
   if (!access.allowed) {
     redirect(access.redirectUrl || "/login");
   }
 
-  const schoolId = ctx.schoolId || "";
-
   const data = await withDataPhaseTiming("/exams/dashboard", async () => {
-    return assertQueryBudget(
-      async () => {
-        const activeYear = await db.query.academicYears.findFirst({
-          where: and(
-            eq(academicYears.schoolId, schoolId),
-            eq(academicYears.isActive, true),
-          ),
-        });
-
-        if (!activeYear) {
-          return {
-            activeYear: null,
-            board: "CBSE",
-            hasBoardDefaults: false,
-            examsList: [],
-            totalSchedules: 0,
-            lockedMarksCount: 0,
-            releasedResultsCount: 0,
-            attendanceTrendMetrics: [],
-            totalAbsents: 0,
-            totalLeaves: 0,
-            totalPresent: 0,
-          };
-        }
-
-        const [
-          examsList,
-          schedulesCountRes,
-          locksCountRes,
-          releasedRes,
-          schoolRow,
-          examTypesCountRes,
-          examAttendanceRes,
-        ] = await Promise.all([
-          db.query.exams.findMany({
-            where: and(
-              eq(exams.schoolId, schoolId),
-              eq(exams.academicYearId, activeYear.id),
-            ),
-            with: {
-              examType: true,
-              classScopes: {
-                with: {
-                  class: true,
-                },
-              },
-            },
-            orderBy: (t, { desc }) => [desc(t.startDate)],
-          }),
-          db
-            .select({ count: sql<number>`count(*)` })
-            .from(examSchedules)
-            .where(eq(examSchedules.schoolId, schoolId)),
-          db
-            .select({ count: sql<number>`count(*)` })
-            .from(examMarksLocks)
-            .where(
-              and(
-                eq(examMarksLocks.schoolId, schoolId),
-                eq(examMarksLocks.status, "LOCKED"),
-              ),
-            ),
-          db
-            .select({ count: sql<number>`count(*)` })
-            .from(resultSettings)
-            .where(
-              and(
-                eq(resultSettings.schoolId, schoolId),
-                lte(resultSettings.releaseAt, new Date()),
-              ),
-            ),
-          db.query.schools.findFirst({
-            where: eq(schools.id, schoolId),
-            columns: { board: true },
-          }),
-          db
-            .select({ count: sql<number>`count(*)` })
-            .from(examTypes)
-            .where(
-              and(eq(examTypes.schoolId, schoolId), eq(examTypes.isActive, true)),
-            ),
-          db
-            .select({
-              status: studentAttendance.status,
-              examName: exams.name,
-              className: classes.displayName,
-              subjectName: subjects.name,
-              examDate: examSchedules.examDate,
-            })
-            .from(studentAttendance)
-            .leftJoin(
-              examSchedules,
-              eq(studentAttendance.examScheduleId, examSchedules.id),
-            )
-            .leftJoin(exams, eq(examSchedules.examId, exams.id))
-            .leftJoin(classes, eq(examSchedules.classId, classes.id))
-            .leftJoin(subjects, eq(examSchedules.subjectId, subjects.id))
-            .where(
-              and(
-                eq(studentAttendance.schoolId, schoolId),
-                eq(studentAttendance.source, "EXAM"),
-              ),
-            )
-            .limit(100),
-        ]);
-
-        let totalAbsents = 0;
-        let totalLeaves = 0;
-        let totalPresent = 0;
-        const trendMap = new Map<string, ExamAttendanceMetricItem>();
-
-        for (const row of examAttendanceRes) {
-          if (row.status === "ABSENT") totalAbsents++;
-          else if (row.status === "LEAVE") totalLeaves++;
-          else if (row.status === "PRESENT") totalPresent++;
-
-          const key = `${row.examName || "Exam"}::${row.className || "Class"}::${row.subjectName || "Subject"}`;
-          const existing = trendMap.get(key) || {
-            examName: row.examName || "Exam",
-            className: row.className || "Class",
-            subjectName: row.subjectName || "Subject",
-            examDate: row.examDate ? String(row.examDate) : "Scheduled",
-            absentCount: 0,
-            leaveCount: 0,
-            presentCount: 0,
-          };
-
-          if (row.status === "ABSENT") existing.absentCount++;
-          else if (row.status === "LEAVE") existing.leaveCount++;
-          else if (row.status === "PRESENT") existing.presentCount++;
-
-          trendMap.set(key, existing);
-        }
-
-        return {
-          activeYear,
-          board: schoolRow?.board || "CBSE",
-          hasBoardDefaults: Number(examTypesCountRes[0]?.count || 0) > 0,
-          examsList,
-          totalSchedules: Number(schedulesCountRes[0]?.count || 0),
-          lockedMarksCount: Number(locksCountRes[0]?.count || 0),
-          releasedResultsCount: Number(releasedRes[0]?.count || 0),
-          attendanceTrendMetrics: Array.from(trendMap.values()),
-          totalAbsents,
-          totalLeaves,
-          totalPresent,
-        };
-      },
-      { maxQueries: 10, label: "Exams Dashboard KPIs" },
-    );
+    return await serverTrpcQuery<{
+      activeYear: { id: string; label: string } | null;
+      board: string;
+      hasBoardDefaults: boolean;
+      examsList: any[];
+      totalSchedules: number;
+      lockedMarksCount: number;
+      releasedResultsCount: number;
+      attendanceTrendMetrics: ExamAttendanceMetricItem[];
+      totalAbsents: number;
+      totalLeaves: number;
+      totalPresent: number;
+    }>("exams.getDashboardData");
   });
 
   const {

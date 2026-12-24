@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Download, Printer } from "lucide-react";
-import type { ReceiptsAndPaymentsReport } from "@schoolmitra/backend/lib/financialReportsEngine";
+import type { ReceiptsAndPaymentsReport } from "@/types/accounting";
 import { cn } from "@/lib/utils";
 
 interface Props {
