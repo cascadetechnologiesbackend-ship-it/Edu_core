@@ -1143,17 +1143,27 @@ export async function createHomeworkForActor(input: {
   const ctx = await requireAuth(TEACHER_ALLOWED_ROLES);
   const school = await requireSchool(ctx);
 
-  if (input.description) {
+  const createScanText = `${input.title || ""}\n${input.description || ""}`.trim();
+  if (createScanText) {
     const piiScan = await scanContentForPII({
       schoolId: school.id,
       actorUserId: ctx.userId,
       surface: "teacher.homework.create",
       sourceTable: "assignments",
-      text: input.description,
+      text: createScanText,
     });
-    if (piiScan.hasPII && (piiScan.decision === "BLOCKED" || piiScan.riskLevel === "CRITICAL" || piiScan.riskLevel === "HIGH")) {
+    const hasBlockedType = piiScan.detectedTypes.some((t) =>
+      ["INDIAN_PHONE", "EMAIL", "AADHAAR", "PAN", "BANK_ACCOUNT"].includes(t),
+    );
+    if (
+      piiScan.hasPII &&
+      (hasBlockedType ||
+        piiScan.decision === "BLOCKED" ||
+        piiScan.riskLevel === "CRITICAL" ||
+        piiScan.riskLevel === "HIGH")
+    ) {
       throw new Error(
-        `DPDP Privacy Guard: Remove sensitive personal data (${piiScan.detectedTypes.join(", ")}) from homework instructions before publishing.`,
+        `DPDP Privacy Guard: Remove sensitive personal data (${piiScan.detectedTypes.join(", ")}) from homework title or instructions before publishing.`,
       );
     }
   }
@@ -1258,17 +1268,30 @@ export async function updateHomeworkForActor(input: {
   const ctx = await requireAuth(TEACHER_ALLOWED_ROLES);
   const school = await requireSchool(ctx);
 
-  if (input.description) {
-    try {
-      await scanContentForPII({
-        schoolId: school.id,
-        actorUserId: ctx.userId,
-        surface: "teacher.homework.update",
-        sourceTable: "assignments",
-        sourceId: input.id,
-        text: input.description,
-      });
-    } catch {}
+  const updateScanText = `${input.title || ""}\n${input.description || ""}`.trim();
+  if (updateScanText) {
+    const piiScan = await scanContentForPII({
+      schoolId: school.id,
+      actorUserId: ctx.userId,
+      surface: "teacher.homework.update",
+      sourceTable: "assignments",
+      sourceId: input.id,
+      text: updateScanText,
+    });
+    const hasBlockedType = piiScan.detectedTypes.some((t) =>
+      ["INDIAN_PHONE", "EMAIL", "AADHAAR", "PAN", "BANK_ACCOUNT"].includes(t),
+    );
+    if (
+      piiScan.hasPII &&
+      (hasBlockedType ||
+        piiScan.decision === "BLOCKED" ||
+        piiScan.riskLevel === "CRITICAL" ||
+        piiScan.riskLevel === "HIGH")
+    ) {
+      throw new Error(
+        `DPDP Privacy Guard: Remove sensitive personal data (${piiScan.detectedTypes.join(", ")}) from homework title or instructions before updating.`,
+      );
+    }
   }
 
   return await withTenant(school.id, async (tx) => {
