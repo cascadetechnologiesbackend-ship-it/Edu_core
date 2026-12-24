@@ -51,7 +51,7 @@ export async function verifySessionJwt(
 
   try {
     const { payload } = await jwtVerify(token, getEdgeJwtSecret(), {
-      algorithms: ["HS256"],
+      algorithms: ["HS512", "HS256"],
     });
 
     const userId =
