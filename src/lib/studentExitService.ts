@@ -41,13 +41,20 @@ const INITIATE_ROLES = new Set(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
 const PRINCIPAL_ROLES = new Set(["PRINCIPAL", "SUPER_ADMIN"]);
 
 function getTcHmacSecret(): string {
-  return (
-    process.env.TC_VERIFICATION_HMAC_SECRET ||
-    process.env.ENCRYPTION_KEY ||
-    "schoolmitra-tc-verification-dev-secret-v1"
-  );
+  const secret = process.env.TC_VERIFICATION_HMAC_SECRET || process.env.ENCRYPTION_KEY;
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "CRITICAL: TC_VERIFICATION_HMAC_SECRET (or ENCRYPTION_KEY) is missing in production.",
+    );
+  }
+  return "dev-only-schoolmitra-tc-verification-secret-v1";
 }
 
+/**
+ * Full 256-bit HMAC-SHA256 TC verification digest (quantum-safe symmetric MAC).
+ * Use verifyTcVerificationHash() to verify both new 64-hex and legacy 32-hex hashes.
+ */
 export function computeTcVerificationHash(
   schoolId: string,
   tcNumber: string,
@@ -56,8 +63,25 @@ export function computeTcVerificationHash(
   return crypto
     .createHmac("sha256", getTcHmacSecret())
     .update(`${schoolId}:${tcNumber}:${studentId}`)
-    .digest("hex")
-    .slice(0, 32);
+    .digest("hex");
+}
+
+export function verifyTcVerificationHash(
+  schoolId: string,
+  tcNumber: string,
+  studentId: string,
+  providedHash: string,
+): boolean {
+  if (!providedHash) return false;
+  const full = computeTcVerificationHash(schoolId, tcNumber, studentId);
+  const candidate = providedHash.trim().toLowerCase();
+  const expected = candidate.length === 32 ? full.slice(0, 32) : full;
+  if (candidate.length !== expected.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(candidate, "hex"), Buffer.from(expected, "hex"));
+  } catch {
+    return false;
+  }
 }
 
 function safeDecrypt(val: string | null | undefined): string {

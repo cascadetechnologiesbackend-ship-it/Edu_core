@@ -285,7 +285,8 @@ export async function getMidYearAdmissionWizardData(school: {
 
 export async function dispatchConsentOtpService(mobile: string) {
   try {
-    const mockOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpBytes = globalThis.crypto.getRandomValues(new Uint32Array(1));
+    const mockOtp = (100000 + (otpBytes[0]! % 900000)).toString();
     const sent = await sendSMS(
       `+91${mobile}`,
       `Your OTP for Admission DPDP consent is: ${mockOtp}. Valid for 5 mins.`,

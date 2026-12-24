@@ -21,6 +21,9 @@ export interface AuthSession {
 export const SESSION_COOKIE_NAME = "schoolmitra_session";
 const SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
 
+export const SESSION_JWT_ALG = "HS512" as const;
+const SESSION_ALLOWED_ALGS = ["HS512", "HS256"];
+
 export async function signSessionToken(
   user: SessionUser,
   ttlSeconds = SESSION_TTL_SECONDS,
@@ -35,7 +38,7 @@ export async function signSessionToken(
     sessionVersion: user.sessionVersion ?? 1,
     isDemo: Boolean(user.isDemo),
   })
-    .setProtectedHeader({ alg: "HS256" })
+    .setProtectedHeader({ alg: SESSION_JWT_ALG })
     .setIssuedAt()
     .setExpirationTime(`${ttlSeconds}s`)
     .sign(getJwtSecret());
@@ -47,7 +50,7 @@ export async function verifySessionToken(
   if (!token || typeof token !== "string") return null;
   try {
     const { payload } = await jwtVerify(token, getJwtSecret(), {
-      algorithms: ["HS256"],
+      algorithms: SESSION_ALLOWED_ALGS,
     });
     const id = typeof payload.sub === "string" ? payload.sub : "";
     const email = typeof payload.email === "string" ? payload.email : "";
