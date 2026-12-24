@@ -167,21 +167,7 @@ const LAST_NAMES = [
   "Choudhury",
 ];
 
-// AES-256 Encryption Mock
-const ENCRYPTION_KEY =
-  process.env.ENCRYPTION_KEY || crypto.randomBytes(32).toString("hex");
-
-function encryptData(text: string) {
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv(
-    "aes-256-cbc",
-    Buffer.from(ENCRYPTION_KEY, "hex"),
-    iv,
-  );
-  let encrypted = cipher.update(text);
-  encrypted = Buffer.concat([encrypted, cipher.final()]);
-  return iv.toString("hex") + ":" + encrypted.toString("hex");
-}
+import { encryptData } from "./crypto/gcmEncryption";
 
 function getRandomItem<T>(arr: T[] | readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)] as T;
