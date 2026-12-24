@@ -143,10 +143,14 @@ export function PlatformSidebar({
       {/* Operator Profile Footer */}
       <div className="p-3 border-t border-slate-800/80 bg-slate-950/40">
         <div className="flex items-center justify-between p-2 rounded-lg bg-slate-900/60 border border-slate-800/80">
-          <div className="min-w-0 pr-2">
+          <Link
+            href="/super-admin/profile"
+            className="min-w-0 pr-2 flex-1 hover:opacity-90 transition-opacity"
+            title="Open Administrator Profile"
+          >
             <div className="text-xs font-semibold text-white truncate">{userName}</div>
             <div className="text-[10px] text-slate-400 font-mono truncate">{userEmail}</div>
-          </div>
+          </Link>
           <button
             onClick={() => secureSignOut({ callbackUrl: "/login" })}
             title="Sign Out"

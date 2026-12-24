@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import dynamic from "next/dynamic";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { SidebarIcon } from "./SidebarIcon";
 import {
   GraduationCap,
   ChevronLeft,
@@ -18,20 +18,14 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuthSession } from "@/components/providers/AuthSessionProvider";
 import { secureSignOut } from "@/lib/authClient";
+import { getRoleProfileHref } from "@schoolmitra/validators";
 import { getRoleConfig, type UserRole, type NavItem } from "../../lib/roleConfig";
 import {
   modulePrepCoordinator,
   createIntentPrefetchHandlers,
 } from "@/lib/modulePrepEngine";
 
-// Split heavy navigation icon map into dynamic chunk for shell leanliness (<= 100KB gzip)
-const SidebarIcon = dynamic(
-  () => import("./SidebarIcon").then((m) => m.SidebarIcon),
-  {
-    ssr: true,
-    loading: () => <span className="w-4 h-4 flex-shrink-0 inline-block bg-white/10 rounded" />,
-  }
-);
+// Static import avoids Next.js LoadableComponent webpack chunk hydration crashes on route transitions
 
 export interface SidebarCurrentUser {
   id?: string;
@@ -58,6 +52,7 @@ export function Sidebar({
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const [currentSearch, setCurrentSearch] = useState("");
   const pathname = usePathname();
   const router = useRouter();
 
@@ -118,18 +113,7 @@ export function Sidebar({
   }, [role, activeSchoolId, pathname, router]);
 
   // Compute profile destination per role
-  const profileHref =
-    role === "TEACHER"
-      ? "/teacher/profile"
-      : role === "PARENT"
-        ? "/parent/profile"
-        : role === "STUDENT"
-          ? "/student/profile"
-          : role === "DRIVER"
-            ? "/driver/profile"
-            : role === "SUPER_ADMIN"
-              ? "/super-admin/profile"
-              : "/profile";
+  const profileHref = getRoleProfileHref(role);
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
@@ -307,21 +291,67 @@ export function Sidebar({
         </div>
 
         {/* Grouped Nav Items */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-4" role="navigation">
-          {groupOrder.map((groupName) => {
+        <Suspense fallback={null}>
+          <SidebarSearchSync onChange={setCurrentSearch} />
+        </Suspense>
+        <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-5" role="navigation">
+          {groupOrder.map((groupName, groupIdx) => {
             const items = groupsRecord[groupName] || [];
+            const normalizedGroup = groupName.trim().toLowerCase();
+            const groupDotClass = normalizedGroup.includes("core")
+              ? "bg-blue-500"
+              : normalizedGroup.includes("academic")
+                ? "bg-indigo-500"
+                : normalizedGroup.includes("finance") || normalizedGroup.includes("account")
+                  ? "bg-emerald-500"
+                  : normalizedGroup.includes("admin") || normalizedGroup.includes("hr")
+                    ? "bg-amber-500"
+                    : normalizedGroup.includes("insight") || normalizedGroup.includes("compliance")
+                      ? "bg-violet-500"
+                      : "bg-sky-500";
+
             return (
-              <div key={groupName} className="space-y-1">
-                <p className={cn("text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-2.5 mb-1", collapsed && "md:hidden")}>
-                  {groupName}
-                </p>
+              <div
+                key={groupName}
+                className={cn(
+                  "space-y-1.5",
+                  groupIdx > 0 && "pt-3 border-t border-border/35",
+                )}
+              >
+                <div
+                  className={cn(
+                    "flex items-center gap-2 px-2.5 py-1 rounded-lg bg-foreground/[0.04] dark:bg-white/[0.04] border border-border/30 mx-0.5 mb-1.5",
+                    collapsed && "md:hidden",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "w-1.5 h-1.5 rounded-full shrink-0",
+                      groupDotClass,
+                    )}
+                    aria-hidden="true"
+                  />
+                  <p className="text-[10.5px] font-bold text-foreground/80 dark:text-foreground/85 uppercase tracking-[0.08em] leading-none">
+                    {groupName}
+                  </p>
+                </div>
                 <ul className="space-y-0.5" role="list">
                   {items.map((item) => {
-                    const isActive =
-                      pathname === item.href ||
-                      (item.href !== "/dashboard" &&
-                        item.href !== "/school/fees-dashboard" &&
-                        pathname.startsWith(item.href));
+                    const [itemPath = "", itemQuery = ""] = item.href.split("?");
+                    const isActive = itemQuery
+                      ? pathname === itemPath && currentSearch === `?${itemQuery}`
+                      : pathname === itemPath &&
+                        (!currentSearch ||
+                          !items.some(
+                            (other) =>
+                              other.href !== item.href &&
+                              other.href.startsWith(`${itemPath}?`) &&
+                              currentSearch === `?${other.href.split("?")[1] || ""}`,
+                          )) ||
+                        (!itemQuery &&
+                          itemPath !== "/dashboard" &&
+                          itemPath !== "/school/fees-dashboard" &&
+                          pathname.startsWith(`${itemPath}/`));
                     const isPending = pendingHref === item.href;
 
                     return (
@@ -535,4 +565,13 @@ export function Sidebar({
       </aside>
     </>
   );
+}
+
+function SidebarSearchSync({ onChange }: { onChange: (search: string) => void }) {
+  const searchParams = useSearchParams();
+  const qs = searchParams?.toString() ? `?${searchParams.toString()}` : "";
+  useEffect(() => {
+    onChange(qs);
+  }, [qs, onChange]);
+  return null;
 }

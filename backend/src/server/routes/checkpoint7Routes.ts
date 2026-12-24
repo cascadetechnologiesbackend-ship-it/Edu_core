@@ -24,6 +24,7 @@ import {
 } from "@schoolmitra/database/schema";
 import type { AuthSession } from "@/lib/auth/sessionToken";
 import {
+  deleteAvatarForActor,
   lookupPublicResultsPublic,
   uploadAvatarBufferForActor,
 } from "@/lib/account/accountService";
@@ -283,6 +284,20 @@ export async function registerCheckpoint7Routes(
           return reply.code(res.success ? 200 : 400).send(res);
         } catch (err: any) {
           return reply.code(500).send({ success: false, error: err?.message || "Avatar upload failed" });
+        }
+      });
+    });
+
+    scope.delete("/api/profile/avatar", async (req, reply) => {
+      return await withAuthCtx(req, async (session) => {
+        if (!session?.user?.id) {
+          return reply.code(401).send({ success: false, error: "Unauthorized" });
+        }
+        try {
+          const res = await deleteAvatarForActor();
+          return reply.code(res.success ? 200 : 400).send(res);
+        } catch (err: any) {
+          return reply.code(500).send({ success: false, error: err?.message || "Avatar delete failed" });
         }
       });
     });

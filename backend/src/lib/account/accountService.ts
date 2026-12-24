@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, ne, sql } from "drizzle-orm";
 import {
   withAuthContext,
   withPlatformContext,
@@ -11,26 +11,39 @@ import {
   academicYears,
   auditLogs,
   bellSchedule,
+  boardProfiles,
   classSubjects,
   classTeacherAssignments,
   classes,
+  consentPurposes,
+  consentRecords,
   departments,
   designations,
   drivers,
   feeHeads,
   feeInvoices,
+  leaveBalances,
+  parentNotificationPreferences,
   persons,
+  platformAuditLogs,
   publicResultLookups,
   reportCardSetups,
   resultHolds,
   resultSettings,
   resultSnapshots,
   roles,
+  routes,
+  routeStops,
   salaryTemplates,
+  schoolStewardships,
   schools,
   sections,
+  sessions,
   staff,
   staffDocuments,
+  studentBusPasses,
+  studentDocuments,
+  studentFamilyMembers,
   students,
   subjects,
   superAdminUsers,
@@ -55,17 +68,23 @@ import {
   type SchoolBoard,
 } from "../examBoardBlueprints";
 import { normalizeProfessionalTaxState } from "../reference/indiaReferenceData";
+import { validateStrongPassword } from "@schoolmitra/validators/passwordPolicy";
 import { recordJourneyCompletion } from "../northStarTelemetry";
 import { checkRateLimit } from "../rateLimiter";
 import { generateEmployeeCode } from "../sequenceGenerator";
-import { getPresignedDownloadUrl, uploadBufferToS3 } from "../storage";
+import { deleteStorageObject, getPresignedDownloadUrl, uploadBufferToS3 } from "../storage";
+import { invalidateTeachingStaffCache } from "../hr/teachingStaffService";
 import {
   calculateUserProfileCompleteness,
   type CompletenessResult,
 } from "../profileCompleteness";
 import {
+  normalizeBloodGroupToEnum,
   selfProfileUpdateSchema,
+  updateNotificationPreferencesSchema,
+  validateMagicBytes,
   type SelfProfileUpdateInput,
+  type UpdateNotificationPreferencesInput,
 } from "@schoolmitra/validators";
 
 // ─── Force Password Change & Self TOTP ────────────────────────────────────────
@@ -77,14 +96,9 @@ export async function forceChangePasswordForActor(
   try {
     const ctx = await requireAuth();
 
-    if (!newPassword || newPassword.length < 8) {
-      return { success: false, message: "Password must be at least 8 characters long." };
-    }
-    if (!/[A-Z]/.test(newPassword)) {
-      return { success: false, message: "Password must contain at least one uppercase letter." };
-    }
-    if (!/[0-9]/.test(newPassword)) {
-      return { success: false, message: "Password must contain at least one number." };
+    const pwCheck = validateStrongPassword(newPassword);
+    if (!pwCheck.valid) {
+      return { success: false, message: pwCheck.message || "Password does not meet security requirements." };
     }
     if (newPassword !== confirmPassword) {
       return { success: false, message: "Passwords do not match." };
@@ -94,14 +108,23 @@ export async function forceChangePasswordForActor(
     const runScoped = <T>(cb: (tx: any) => Promise<T>) =>
       ctx.schoolId ? withTenant(ctx.schoolId, cb) : withAuthContext(cb);
 
-    const sameAsCurrent = await runScoped(async (tx) => {
+    const checkResult = await runScoped(async (tx) => {
       const [u] = await tx
-        .select({ passwordHash: users.passwordHash })
+        .select({
+          passwordHash: users.passwordHash,
+          mustChangePassword: users.mustChangePassword,
+        })
         .from(users)
         .where(eq(users.id, ctx.userId))
         .limit(1);
-      if (u?.passwordHash && (await bcrypt.compare(newPassword, u.passwordHash))) {
-        return true;
+      if (!u) {
+        return "not_found" as const;
+      }
+      if (!u.mustChangePassword) {
+        return "not_required" as const;
+      }
+      if (u.passwordHash && (await bcrypt.compare(newPassword, u.passwordHash))) {
+        return "same_as_current" as const;
       }
       await tx
         .update(users)
@@ -113,10 +136,20 @@ export async function forceChangePasswordForActor(
           updatedAt: new Date(),
         })
         .where(eq(users.id, ctx.userId));
-      return false;
+      return "ok" as const;
     });
 
-    if (sameAsCurrent) {
+    if (checkResult === "not_found") {
+      return { success: false, code: "NOT_FOUND" as const, message: "Account not found." };
+    }
+    if (checkResult === "not_required") {
+      return {
+        success: false,
+        code: "FORBIDDEN" as const,
+        message: "Use the Change Password form in your Profile Security tab to update your password.",
+      };
+    }
+    if (checkResult === "same_as_current") {
       return {
         success: false,
         message: "New password cannot be the same as your temporary password.",
@@ -172,6 +205,341 @@ export async function initiateMyTotpForActor() {
   return { success: true as const, ...setup };
 }
 
+export async function changePasswordForActor(input: {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+  currentSessionTokenHash?: string | null;
+}) {
+  try {
+    const ctx = await requireAuth();
+
+    const pwCheck = validateStrongPassword(input.newPassword);
+    if (!pwCheck.valid) {
+      return {
+        success: false as const,
+        code: "BAD_REQUEST" as const,
+        message: pwCheck.message || "Password does not meet security requirements.",
+      };
+    }
+    if (input.newPassword !== input.confirmPassword) {
+      return {
+        success: false as const,
+        code: "BAD_REQUEST" as const,
+        message: "Passwords do not match.",
+      };
+    }
+    if (input.newPassword === input.currentPassword) {
+      return {
+        success: false as const,
+        code: "BAD_REQUEST" as const,
+        message: "New password must be different from your current password.",
+      };
+    }
+
+    const isSuperAdmin = ctx.role === "SUPER_ADMIN" && !ctx.schoolId;
+    let nextSessionVersion = 1;
+
+    if (isSuperAdmin) {
+      const outcome = await withPlatformContext(async (tx) => {
+        const [admin] = await tx
+          .select({ id: superAdminUsers.id, passwordHash: superAdminUsers.passwordHash })
+          .from(superAdminUsers)
+          .where(eq(superAdminUsers.id, ctx.userId))
+          .limit(1);
+        if (!admin?.passwordHash) return "not_found" as const;
+        const ok = await bcrypt.compare(input.currentPassword, admin.passwordHash);
+        if (!ok) return "wrong_password" as const;
+
+        const passwordHash = await bcrypt.hash(input.newPassword, 12);
+        await tx
+          .update(superAdminUsers)
+          .set({ passwordHash, updatedAt: new Date() })
+          .where(eq(superAdminUsers.id, ctx.userId));
+        return "ok" as const;
+      });
+      if (outcome !== "ok") {
+        return {
+          success: false as const,
+          code: outcome === "wrong_password" ? ("FORBIDDEN" as const) : ("NOT_FOUND" as const),
+          message:
+            outcome === "wrong_password"
+              ? "Current password is incorrect."
+              : "Account not found.",
+        };
+      }
+      const reqCtx = getClientRequestContext();
+      await withPlatformContext((tx) =>
+        tx.insert(platformAuditLogs).values({
+          superAdminId: ctx.userId,
+          superAdminEmail: ctx.email,
+          action: "SUPER_ADMIN_PASSWORD_CHANGED",
+          ipAddress: reqCtx.ipAddress,
+          afterSnapshot: { userId: ctx.userId },
+        }),
+      ).catch(() => {});
+    } else {
+      const runScoped = <T>(cb: (tx: any) => Promise<T>) =>
+        ctx.schoolId ? withTenant(ctx.schoolId, cb) : withAuthContext(cb);
+
+      const outcome = await runScoped(async (tx) => {
+        const [u] = await tx
+          .select({
+            id: users.id,
+            passwordHash: users.passwordHash,
+            sessionVersion: users.sessionVersion,
+          })
+          .from(users)
+          .where(eq(users.id, ctx.userId))
+          .limit(1);
+        if (!u?.passwordHash) return { status: "not_found" as const };
+        const ok = await bcrypt.compare(input.currentPassword, u.passwordHash);
+        if (!ok) return { status: "wrong_password" as const };
+
+        const passwordHash = await bcrypt.hash(input.newPassword, 12);
+        const [updated] = await tx
+          .update(users)
+          .set({
+            passwordHash,
+            mustChangePassword: false,
+            passwordChangedAt: new Date(),
+            sessionVersion: sql`${users.sessionVersion} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, ctx.userId))
+          .returning({ sessionVersion: users.sessionVersion });
+
+        if (input.currentSessionTokenHash) {
+          await tx
+            .update(sessions)
+            .set({ revokedAt: new Date() })
+            .where(
+              and(
+                eq(sessions.userId, ctx.userId),
+                isNull(sessions.revokedAt),
+                ne(sessions.sessionToken, input.currentSessionTokenHash),
+              ),
+            );
+        }
+
+        return {
+          status: "ok" as const,
+          sessionVersion: updated?.sessionVersion ?? (u.sessionVersion || 0) + 1,
+        };
+      });
+
+      if (outcome.status !== "ok") {
+        return {
+          success: false as const,
+          code: outcome.status === "wrong_password" ? ("FORBIDDEN" as const) : ("NOT_FOUND" as const),
+          message:
+            outcome.status === "wrong_password"
+              ? "Current password is incorrect."
+              : "Account not found.",
+        };
+      }
+      nextSessionVersion = outcome.sessionVersion;
+
+      if (ctx.schoolId) {
+        await insertTenantAuditLogSafely({
+          schoolId: ctx.schoolId,
+          userId: ctx.userId,
+          userEmail: "[audit-redacted]",
+          userRole: ctx.role,
+          action: "WRITE",
+          tableName: "users",
+          recordId: ctx.userId,
+          purposeId: "self_password_change",
+          metadata: { event: "PASSWORD_CHANGED", revokedOtherSessions: true },
+        });
+      }
+    }
+
+    return {
+      success: true as const,
+      sessionVersion: nextSessionVersion,
+      message: "Password updated successfully. All other devices have been signed out.",
+    };
+  } catch (err: any) {
+    return {
+      success: false as const,
+      code: "INTERNAL_SERVER_ERROR" as const,
+      message: err?.message || "Failed to update password.",
+    };
+  }
+}
+
+export async function listMySessionsForActor(currentTokenHash?: string | null) {
+  const ctx = await requireAuth();
+  const now = new Date();
+  const rows = await db
+    .select({
+      id: sessions.id,
+      ipAddress: sessions.ipAddress,
+      userAgent: sessions.userAgent,
+      createdAt: sessions.createdAt,
+      expiresAt: sessions.expiresAt,
+      sessionToken: sessions.sessionToken,
+    })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.userId, ctx.userId),
+        isNull(sessions.revokedAt),
+        gt(sessions.expiresAt, now),
+      ),
+    )
+    .orderBy(desc(sessions.createdAt))
+    .limit(20);
+
+  return rows.map((r) => ({
+    id: r.id,
+    ipAddress: r.ipAddress || "Unknown",
+    userAgent: r.userAgent || "Unknown device",
+    createdAt: r.createdAt.toISOString(),
+    expiresAt: r.expiresAt.toISOString(),
+    isCurrentSession: Boolean(currentTokenHash && r.sessionToken === currentTokenHash),
+  }));
+}
+
+export async function revokeMySessionForActor(
+  sessionId: string,
+  currentTokenHash?: string | null,
+) {
+  const ctx = await requireAuth();
+  const [target] = await db
+    .select({ id: sessions.id, sessionToken: sessions.sessionToken })
+    .from(sessions)
+    .where(and(eq(sessions.id, sessionId), eq(sessions.userId, ctx.userId), isNull(sessions.revokedAt)))
+    .limit(1);
+
+  if (!target) {
+    return { success: false as const, error: "Session not found." };
+  }
+  if (currentTokenHash && target.sessionToken === currentTokenHash) {
+    return {
+      success: false as const,
+      error: "Cannot revoke your current active session. Use Sign Out instead.",
+    };
+  }
+  await db
+    .update(sessions)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(sessions.id, sessionId), eq(sessions.userId, ctx.userId)));
+
+  return { success: true as const };
+}
+
+export async function revokeAllOtherSessionsForActor(currentTokenHash?: string | null) {
+  const ctx = await requireAuth();
+  if (currentTokenHash) {
+    await db
+      .update(sessions)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(sessions.userId, ctx.userId),
+          isNull(sessions.revokedAt),
+          ne(sessions.sessionToken, currentTokenHash),
+        ),
+      );
+  } else {
+    await revokeAllUserSessions(ctx.userId);
+  }
+  return { success: true as const };
+}
+
+export async function getMySecurityEventsForActor() {
+  const ctx = await requireAuth();
+  if (ctx.role === "SUPER_ADMIN" && !ctx.schoolId) {
+    const rows = await withPlatformContext((tx) =>
+      tx
+        .select({
+          id: platformAuditLogs.id,
+          action: platformAuditLogs.action,
+          ipAddress: platformAuditLogs.ipAddress,
+          createdAt: platformAuditLogs.createdAt,
+        })
+        .from(platformAuditLogs)
+        .where(eq(platformAuditLogs.superAdminId, ctx.userId))
+        .orderBy(desc(platformAuditLogs.createdAt))
+        .limit(15),
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      action: r.action,
+      ipAddress: r.ipAddress || "—",
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+  if (!ctx.schoolId) return [];
+  const rows = await withTenant(ctx.schoolId, (tx) =>
+    tx
+      .select({
+        id: auditLogs.id,
+        action: auditLogs.action,
+        tableName: auditLogs.tableName,
+        purposeId: auditLogs.purposeId,
+        ipAddress: auditLogs.ipAddress,
+        createdAt: auditLogs.createdAt,
+      })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.schoolId, ctx.schoolId!), eq(auditLogs.userId, ctx.userId)))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(15),
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    action: r.purposeId || `${r.action} (${r.tableName})`,
+    ipAddress: r.ipAddress || "—",
+    createdAt: r.createdAt.toISOString(),
+  }));
+}
+
+export async function updateMyNotificationPreferencesForActor(
+  input: UpdateNotificationPreferencesInput,
+) {
+  const ctx = await requireAuth();
+  if (ctx.role !== "PARENT" || !ctx.schoolId) {
+    return { success: false as const, error: "Notification preferences are available for Parent accounts." };
+  }
+  const validated = updateNotificationPreferencesSchema.parse(input);
+  await withTenant(ctx.schoolId, async (tx) => {
+    const existing = await tx.query.parentNotificationPreferences.findFirst({
+      where: and(
+        eq(parentNotificationPreferences.schoolId, ctx.schoolId!),
+        eq(parentNotificationPreferences.parentUserId, ctx.userId),
+      ),
+    });
+    if (existing) {
+      await tx
+        .update(parentNotificationPreferences)
+        .set({
+          tierOptOuts: validated.tierOptOuts ?? existing.tierOptOuts,
+          quietHoursStart:
+            validated.quietHoursStart !== undefined && validated.quietHoursStart !== null
+              ? validated.quietHoursStart
+              : existing.quietHoursStart,
+          quietHoursEnd:
+            validated.quietHoursEnd !== undefined && validated.quietHoursEnd !== null
+              ? validated.quietHoursEnd
+              : existing.quietHoursEnd,
+          updatedAt: new Date(),
+        })
+        .where(eq(parentNotificationPreferences.id, existing.id));
+    } else {
+      await tx.insert(parentNotificationPreferences).values({
+        schoolId: ctx.schoolId!,
+        parentUserId: ctx.userId,
+        tierOptOuts: validated.tierOptOuts ?? [],
+        quietHoursStart: validated.quietHoursStart ?? "21:00",
+        quietHoursEnd: validated.quietHoursEnd ?? "07:00",
+      });
+    }
+  });
+  return { success: true as const };
+}
+
 export async function confirmMyTotpForActor(code: string) {
   const ctx = await requireAuth();
   if (!ctx.schoolId) {
@@ -212,14 +580,9 @@ export async function claimParentAccountPublic(data: {
     if (!token || !token.trim()) {
       return { success: false, message: "Claim token is missing. Please use the valid claim link." };
     }
-    if (!newPassword || newPassword.length < 8) {
-      return { success: false, message: "Password must be at least 8 characters long." };
-    }
-    if (!/[A-Z]/.test(newPassword)) {
-      return { success: false, message: "Password must contain at least one uppercase letter." };
-    }
-    if (!/[0-9]/.test(newPassword)) {
-      return { success: false, message: "Password must contain at least one number." };
+    const pwCheck = validateStrongPassword(newPassword);
+    if (!pwCheck.valid) {
+      return { success: false, message: pwCheck.message || "Password does not meet security requirements." };
     }
     if (newPassword !== confirmPassword) {
       return { success: false, message: "Passwords do not match." };
@@ -265,14 +628,9 @@ export async function claimStudentAccountPublic(data: {
     if (!dateOfBirth) {
       return { success: false, message: "Date of birth is required for verification." };
     }
-    if (!newPassword || newPassword.length < 8) {
-      return { success: false, message: "Password must be at least 8 characters long." };
-    }
-    if (!/[A-Z]/.test(newPassword)) {
-      return { success: false, message: "Password must contain at least one uppercase letter." };
-    }
-    if (!/[0-9]/.test(newPassword)) {
-      return { success: false, message: "Password must contain at least one number." };
+    const pwCheck = validateStrongPassword(newPassword);
+    if (!pwCheck.valid) {
+      return { success: false, message: pwCheck.message || "Password does not meet security requirements." };
     }
     if (newPassword !== confirmPassword) {
       return { success: false, message: "Passwords do not match." };
@@ -341,6 +699,8 @@ export interface ComprehensiveOnboardPayload {
   endDate: string;
   schoolName: string;
   board: "CBSE" | "ICSE" | "STATE_BOARD" | "IGCSE" | "IB";
+  stateCode?: string | undefined;
+  selectedStreams?: string[] | undefined;
   udiseCode: string;
   address: string;
   city: string;
@@ -384,6 +744,8 @@ export async function registerSchoolTenantPublic(payload: ComprehensiveOnboardPa
       endDate = "2027-03-31",
       schoolName,
       board = "CBSE",
+      stateCode,
+      selectedStreams,
       udiseCode,
       address,
       city,
@@ -410,6 +772,10 @@ export async function registerSchoolTenantPublic(payload: ComprehensiveOnboardPa
 
     if (!schoolName || !udiseCode || !adminEmail || !adminPassword) {
       return { success: false, message: "Required fields missing." };
+    }
+    const adminPwCheck = validateStrongPassword(adminPassword);
+    if (!adminPwCheck.valid) {
+      return { success: false, message: adminPwCheck.message || "Admin password does not meet security requirements." };
     }
 
     const existingSchool = await withPlatformContext(async (tx) => {
@@ -459,6 +825,23 @@ export async function registerSchoolTenantPublic(payload: ComprehensiveOnboardPa
         .returning();
 
       if (!newYear) throw new Error("Failed to provision academic year.");
+
+      const normalizedUdise = /^\d{11}$/.test(udiseCode) ? udiseCode : null;
+      await tx
+        .insert(boardProfiles)
+        .values({
+          schoolId: newSchool.id,
+          board: resolvedBoard,
+          udiseCode: normalizedUdise,
+          statePortalCode: stateCode || null,
+          isActive: true,
+          settings: {
+            stateCode: stateCode || null,
+            selectedStreams: selectedStreams || [],
+            seededFromOnboarding: true,
+          },
+        })
+        .onConflictDoNothing();
 
       const rawClasses: ClassSetupItem[] =
         classesSetup.length > 0
@@ -944,18 +1327,130 @@ export interface DecryptedSelfProfile {
   isMobileVerified: boolean;
 }
 
+export interface SecurityProfileSummary {
+  totpEnabled: boolean;
+  lastLoginAt: string | null;
+  passwordChangedAt: string | null;
+  createdAt: string | null;
+  activeSessionCount: number;
+}
+
+export interface SchoolProfileSummary {
+  id: string;
+  name: string;
+  slug: string;
+  board: string;
+  city?: string | undefined;
+  state?: string | undefined;
+  logoUrl?: string | null | undefined;
+}
+
 export interface ReadOnlyProfileDetails {
   designationName?: string | undefined;
   departmentName?: string | undefined;
   employeeCode?: string | undefined;
   joiningDate?: string | undefined;
+  confirmationDate?: string | undefined;
   contractType?: string | undefined;
+  qualification?: string | undefined;
+  experience?: string | undefined;
+  isTeaching?: boolean | undefined;
+  isHod?: boolean | undefined;
+  state?: string | undefined;
+  district?: string | undefined;
+  pincode?: string | undefined;
+  panMasked?: string | undefined;
+  bankNameMasked?: string | undefined;
+  bankIfscMasked?: string | undefined;
+  bankAccountLast4?: string | undefined;
+  hasStaffRecord?: boolean | undefined;
+  leaveBalances?: Array<{
+    leaveType: string;
+    allocated: number;
+    used: number;
+    carriedForward: number;
+  }> | undefined;
+  stewardships?: Array<{
+    role: string;
+    isActing: boolean;
+    status: string;
+  }> | undefined;
   admissionNumber?: string | undefined;
+  studentIdentifier?: string | undefined;
   className?: string | undefined;
   sectionName?: string | undefined;
   rollNumber?: string | undefined;
+  rollNumberStatus?: string | undefined;
+  admissionDate?: string | undefined;
+  previousSchool?: string | undefined;
+  category?: string | undefined;
+  motherTongue?: string | undefined;
+  religion?: string | undefined;
+  nationality?: string | undefined;
+  penNumber?: string | undefined;
+  penStatus?: string | undefined;
+  apaarMasked?: string | undefined;
+  apaarStatus?: string | undefined;
+  boardRollNumber?: string | undefined;
+  optInTransport?: boolean | undefined;
+  optInHostel?: boolean | undefined;
+  rteApplicant?: boolean | undefined;
+  isCwsn?: boolean | undefined;
+  busPass?: {
+    passNumber?: string | undefined;
+    routeName?: string | undefined;
+    stopName?: string | undefined;
+  } | null | undefined;
+  guardians?: Array<{
+    name: string;
+    relation: string;
+    mobile?: string | undefined;
+    isPrimary: boolean;
+    isEmergency: boolean;
+  }> | undefined;
   licenceNumber?: string | undefined;
+  driverIsActive?: boolean | undefined;
+  driverStaffLinked?: boolean | undefined;
   assignedVehicle?: string | undefined;
+  vehicleDetails?: {
+    busNumber: string;
+    registrationNumber: string;
+    make?: string | undefined;
+    model?: string | undefined;
+    yearOfManufacture?: number | undefined;
+    capacity?: number | undefined;
+    fitnessCertExpiryDate?: string | undefined;
+    insuranceExpiryDate?: string | undefined;
+    conductorName?: string | undefined;
+    conductorMobile?: string | undefined;
+  } | null | undefined;
+  assignedRoute?: {
+    routeName: string;
+    routeCode?: string | undefined;
+    stopCount: number;
+  } | null | undefined;
+  relation?: string | undefined;
+  occupation?: string | undefined;
+  isPrimaryContact?: boolean | undefined;
+  isEmergencyContact?: boolean | undefined;
+  hasConsentAuthority?: boolean | undefined;
+  linkedWards?: Array<{
+    id: string;
+    fullName: string;
+    admissionNumber: string;
+    className?: string | undefined;
+    sectionName?: string | undefined;
+    rollNumber?: string | undefined;
+  }> | undefined;
+  notificationPreferences?: {
+    tierOptOuts: string[];
+    quietHoursStart: string | null;
+    quietHoursEnd: string | null;
+  } | undefined;
+  activeConsents?: Array<{
+    purpose: string;
+    grantedAt: string;
+  }> | undefined;
   classTeacherName?: string | undefined;
   classTeacherDesignation?: string | undefined;
 }
@@ -965,7 +1460,26 @@ export interface SelfProfileResult {
   profile?: DecryptedSelfProfile | undefined;
   completeness?: CompletenessResult | undefined;
   readOnlyDetails?: ReadOnlyProfileDetails | undefined;
+  security?: SecurityProfileSummary | undefined;
+  schoolSummary?: SchoolProfileSummary | null | undefined;
   error?: string | undefined;
+}
+
+function maskLast4(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length <= 4) return `••••${trimmed}`;
+  return `•••• ${trimmed.slice(-4)}`;
+}
+
+function safeDecryptStr(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    return decryptData(raw) || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function getSelfProfileForActor(): Promise<SelfProfileResult> {
@@ -1018,50 +1532,21 @@ export async function getSelfProfileForActor(): Promise<SelfProfileResult> {
       return { success: false, error: "User account not found" };
     }
 
-    let person = await runScoped((tx) =>
+    const person = await runScoped((tx) =>
       tx.query.persons.findFirst({
         where: and(eq(persons.userId, userId), isNull(persons.deletedAt)),
       }),
     );
 
-    if (!person) {
-      const defaultType =
-        ctx.role === "STUDENT"
-          ? "STUDENT"
-          : ctx.role === "PARENT"
-            ? "PARENT"
-            : ctx.role === "DRIVER"
-              ? "DRIVER"
-              : "STAFF";
+    const sessionNameParts = (session?.user?.name || "User").trim().split(/\s+/);
+    const fallbackFirstName = sessionNameParts[0] || "User";
+    const fallbackLastName = sessionNameParts.slice(1).join(" ") || "";
 
-      const nameParts = (session?.user?.name || "User").split(" ");
-      const firstName = nameParts[0] || "User";
-      const lastName = nameParts.slice(1).join(" ") || "Member";
-
-      const personValues = {
-        schoolId: schoolId || null,
-        userId: user.id,
-        primaryType: defaultType as any,
-        firstNameEncrypted: encryptData(firstName),
-        lastNameEncrypted: encryptData(lastName),
-        firstNameSearchHash: computeSearchHash(firstName),
-        lastNameSearchHash: computeSearchHash(lastName),
-        gender: "OTHER" as const,
-        primaryEmailEncrypted: encryptData(user.email),
-        primaryMobileEncrypted: user.mobileEncrypted,
-      };
-
-      const createdRows = await runScoped((tx) =>
-        tx.insert(persons).values(personValues).returning(),
-      );
-      person = createdRows[0];
-    }
-
-    const decryptedFirstName = person ? decryptData(person.firstNameEncrypted) || "" : "";
+    const decryptedFirstName = person ? decryptData(person.firstNameEncrypted) || "" : fallbackFirstName;
     const decryptedMiddleName = person?.middleNameEncrypted
       ? decryptData(person.middleNameEncrypted)
       : null;
-    const decryptedLastName = person ? decryptData(person.lastNameEncrypted) || "" : "";
+    const decryptedLastName = person ? decryptData(person.lastNameEncrypted) || "" : fallbackLastName;
     const decryptedMobile =
       (person?.primaryMobileEncrypted && decryptData(person.primaryMobileEncrypted)) ||
       (user.mobileEncrypted && decryptData(user.mobileEncrypted)) ||
@@ -1071,12 +1556,48 @@ export async function getSelfProfileForActor(): Promise<SelfProfileResult> {
     let decryptedEmergencyContact: string | null = null;
     let bloodGroup: string | null = null;
     const readOnlyDetails: ReadOnlyProfileDetails = {};
+    let schoolSummary: SchoolProfileSummary | null = null;
+
+    if (schoolId) {
+      const schoolRow = await withPlatformContext((tx) =>
+        tx.query.schools.findFirst({
+          where: eq(schools.id, schoolId),
+          columns: {
+            id: true,
+            name: true,
+            slug: true,
+            board: true,
+            city: true,
+            state: true,
+            logoS3Key: true,
+          },
+        }),
+      );
+      if (schoolRow) {
+        let logoUrl: string | null = null;
+        if (schoolRow.logoS3Key) {
+          try {
+            logoUrl = await getPresignedDownloadUrl(schoolRow.logoS3Key, 900);
+          } catch {}
+        }
+        schoolSummary = {
+          id: schoolRow.id,
+          name: schoolRow.name,
+          slug: schoolRow.slug ?? "",
+          board: schoolRow.board ?? "CBSE",
+          city: schoolRow.city || undefined,
+          state: schoolRow.state || undefined,
+          logoUrl,
+        };
+      }
+    }
 
     const isStaffRole = [
       "SUPER_ADMIN",
       "SCHOOL_ADMIN",
       "PRINCIPAL",
       "HR_MANAGER",
+      "EXAM_COORDINATOR",
       "TEACHER",
       "ACCOUNTANT",
       "LIBRARIAN",
@@ -1096,6 +1617,7 @@ export async function getSelfProfileForActor(): Promise<SelfProfileResult> {
       );
 
       if (staffRecord) {
+        readOnlyDetails.hasStaffRecord = true;
         decryptedAddress = staffRecord.addressEncrypted
           ? decryptData(staffRecord.addressEncrypted)
           : null;
@@ -1106,11 +1628,64 @@ export async function getSelfProfileForActor(): Promise<SelfProfileResult> {
         readOnlyDetails.departmentName = staffRecord.department?.name || undefined;
         readOnlyDetails.designationName =
           staffRecord.designation?.title || staffRecord.designation?.name || undefined;
+        readOnlyDetails.isTeaching = Boolean(staffRecord.designation?.isTeaching);
+        readOnlyDetails.isHod = Boolean(
+          staffRecord.department?.hodUserId && staffRecord.department.hodUserId === userId,
+        );
         readOnlyDetails.employeeCode = staffRecord.employeeCode || undefined;
         readOnlyDetails.joiningDate = staffRecord.joiningDate
           ? new Date(staffRecord.joiningDate).toISOString().split("T")[0]
           : undefined;
+        readOnlyDetails.confirmationDate = staffRecord.confirmationDate
+          ? new Date(staffRecord.confirmationDate).toISOString().split("T")[0]
+          : undefined;
         readOnlyDetails.contractType = staffRecord.contractType || undefined;
+        readOnlyDetails.qualification = staffRecord.qualification || undefined;
+        readOnlyDetails.experience = staffRecord.experience || undefined;
+        readOnlyDetails.state = staffRecord.state || undefined;
+        readOnlyDetails.district = staffRecord.district || undefined;
+        readOnlyDetails.pincode = staffRecord.pincode || undefined;
+        readOnlyDetails.panMasked = maskLast4(safeDecryptStr(staffRecord.panEncrypted));
+        readOnlyDetails.bankNameMasked = safeDecryptStr(staffRecord.bankNameEncrypted);
+        readOnlyDetails.bankIfscMasked = maskLast4(safeDecryptStr(staffRecord.bankIfscEncrypted));
+        const rawAcct = safeDecryptStr(staffRecord.bankAccountEncrypted);
+        readOnlyDetails.bankAccountLast4 = rawAcct ? rawAcct.slice(-4) : undefined;
+
+        const [balances, stewardRows] = await withTenant(schoolId, async (tx) => {
+          const lb = await tx
+            .select({
+              leaveType: leaveBalances.leaveType,
+              allocatedDays: leaveBalances.allocatedDays,
+              usedDays: leaveBalances.usedDays,
+              carriedForwardDays: leaveBalances.carriedForwardDays,
+            })
+            .from(leaveBalances)
+            .where(and(eq(leaveBalances.schoolId, schoolId), eq(leaveBalances.staffId, staffRecord.id)))
+            .limit(10);
+          const sw = await tx
+            .select({
+              seatRole: schoolStewardships.seatRole,
+              isActive: schoolStewardships.isActive,
+              isActing: schoolStewardships.isActing,
+            })
+            .from(schoolStewardships)
+            .where(and(eq(schoolStewardships.schoolId, schoolId), eq(schoolStewardships.userId, userId)))
+            .limit(10)
+            .catch(() => [] as any[]);
+          return [lb, sw];
+        });
+
+        readOnlyDetails.leaveBalances = balances.map((b: any) => ({
+          leaveType: String(b.leaveType),
+          allocated: Number(b.allocatedDays) || 0,
+          used: Number(b.usedDays) || 0,
+          carriedForward: Number(b.carriedForwardDays) || 0,
+        }));
+        readOnlyDetails.stewardships = stewardRows.map((s: any) => ({
+          role: String(s.seatRole),
+          isActing: Boolean(s.isActing),
+          status: s.isActive ? "ACTIVE" : "INACTIVE",
+        }));
       }
     } else if (ctx.role === "STUDENT" && schoolId) {
       studentRecord = await withTenant(schoolId, async (tx) => {
@@ -1121,7 +1696,29 @@ export async function getSelfProfileForActor(): Promise<SelfProfileResult> {
 
         bloodGroup = rec.bloodGroup || null;
         readOnlyDetails.admissionNumber = rec.admissionNumber || undefined;
+        readOnlyDetails.studentIdentifier = rec.studentIdentifier || undefined;
         readOnlyDetails.rollNumber = rec.rollNumber || undefined;
+        readOnlyDetails.rollNumberStatus = rec.rollNumberStatus || undefined;
+        readOnlyDetails.admissionDate = rec.admissionDate
+          ? new Date(rec.admissionDate).toISOString().split("T")[0]
+          : undefined;
+        readOnlyDetails.previousSchool = rec.previousSchool || undefined;
+        readOnlyDetails.category = rec.category || undefined;
+        readOnlyDetails.motherTongue = rec.motherTongue || undefined;
+        readOnlyDetails.religion = rec.religion || undefined;
+        readOnlyDetails.nationality = rec.nationality || undefined;
+        readOnlyDetails.state = rec.state || undefined;
+        readOnlyDetails.district = rec.district || undefined;
+        readOnlyDetails.pincode = rec.pincode || undefined;
+        readOnlyDetails.penNumber = rec.penNumber || undefined;
+        readOnlyDetails.penStatus = rec.penStatus || undefined;
+        readOnlyDetails.apaarMasked = maskLast4(rec.apaarId);
+        readOnlyDetails.apaarStatus = rec.apaarIdStatus || undefined;
+        readOnlyDetails.boardRollNumber = rec.boardRollNumber || undefined;
+        readOnlyDetails.optInTransport = Boolean(rec.optInTransport);
+        readOnlyDetails.optInHostel = Boolean(rec.optInHostel);
+        readOnlyDetails.rteApplicant = Boolean(rec.rteApplicant);
+        readOnlyDetails.isCwsn = Boolean(rec.isCwsn);
 
         if (rec.currentClassId) {
           const cls = await tx.query.classes.findFirst({
@@ -1162,26 +1759,245 @@ export async function getSelfProfileForActor(): Promise<SelfProfileResult> {
             }
           }
         }
+
+        const familyRows = await tx
+          .select({
+            nameEncrypted: studentFamilyMembers.nameEncrypted,
+            relation: studentFamilyMembers.relation,
+            mobileEncrypted: studentFamilyMembers.mobileEncrypted,
+            isPrimaryContact: studentFamilyMembers.isPrimaryContact,
+            isEmergencyContact: studentFamilyMembers.isEmergencyContact,
+          })
+          .from(studentFamilyMembers)
+          .where(
+            and(
+              eq(studentFamilyMembers.schoolId, schoolId),
+              eq(studentFamilyMembers.studentId, rec.id),
+              isNull(studentFamilyMembers.deletedAt),
+            ),
+          )
+          .limit(5);
+
+        readOnlyDetails.guardians = familyRows.map((g) => ({
+          name: safeDecryptStr(g.nameEncrypted) || "Guardian",
+          relation: String(g.relation),
+          mobile: maskLast4(safeDecryptStr(g.mobileEncrypted)),
+          isPrimary: Boolean(g.isPrimaryContact),
+          isEmergency: Boolean(g.isEmergencyContact),
+        }));
+
+        const passRow = await tx.query.studentBusPasses.findFirst({
+          where: and(
+            eq(studentBusPasses.schoolId, schoolId),
+            eq(studentBusPasses.studentId, rec.id),
+            eq(studentBusPasses.isActive, true),
+          ),
+        });
+        if (passRow) {
+          const [routeRow, stopRow] = await Promise.all([
+            passRow.routeId
+              ? tx.query.routes.findFirst({
+                  where: eq(routes.id, passRow.routeId),
+                  columns: { routeName: true },
+                })
+              : Promise.resolve(null),
+            passRow.routeStopId
+              ? tx.query.routeStops.findFirst({
+                  where: eq(routeStops.id, passRow.routeStopId),
+                  columns: { stopName: true },
+                })
+              : Promise.resolve(null),
+          ]);
+          readOnlyDetails.busPass = {
+            passNumber: (passRow as any).passNumber || undefined,
+            routeName: routeRow?.routeName || undefined,
+            stopName: stopRow?.stopName || undefined,
+          };
+        }
+
         return rec;
       });
     } else if (ctx.role === "DRIVER" && schoolId) {
-      driverRecord = await withTenant(schoolId, (tx) =>
-        tx.query.drivers.findFirst({
+      driverRecord = await withTenant(schoolId, async (tx) => {
+        const drv = await tx.query.drivers.findFirst({
           where: and(eq(drivers.userId, userId), isNull(drivers.deletedAt)),
           with: { vehicle: true },
-        }),
-      );
+        });
+        if (!drv) return null;
 
-      if (driverRecord) {
-        const decryptedLicence = driverRecord.licenceEncrypted
-          ? decryptData(driverRecord.licenceEncrypted) || undefined
+        const decryptedLicence = drv.licenceEncrypted
+          ? decryptData(drv.licenceEncrypted) || undefined
           : undefined;
         readOnlyDetails.licenceNumber = decryptedLicence;
-        readOnlyDetails.assignedVehicle = driverRecord.vehicle
-          ? `${driverRecord.vehicle.busNumber} (${driverRecord.vehicle.registrationNumber})`
-          : "Not assigned";
-      }
+        readOnlyDetails.driverIsActive = Boolean(drv.isActive);
+        readOnlyDetails.driverStaffLinked = Boolean(drv.staffId);
+        readOnlyDetails.hasStaffRecord = Boolean(drv.staffId);
+
+        if (drv.vehicle) {
+          const v = drv.vehicle as any;
+          readOnlyDetails.assignedVehicle = `${v.busNumber} (${v.registrationNumber})`;
+          readOnlyDetails.vehicleDetails = {
+            busNumber: v.busNumber,
+            registrationNumber: v.registrationNumber,
+            make: v.make || undefined,
+            model: v.model || undefined,
+            yearOfManufacture: v.yearOfManufacture || undefined,
+            capacity: v.capacity || undefined,
+            fitnessCertExpiryDate: v.fitnessCertExpiryDate
+              ? new Date(v.fitnessCertExpiryDate).toISOString().split("T")[0]
+              : undefined,
+            insuranceExpiryDate: v.insuranceExpiryDate
+              ? new Date(v.insuranceExpiryDate).toISOString().split("T")[0]
+              : undefined,
+            conductorName: safeDecryptStr(v.conductorNameEncrypted),
+            conductorMobile: safeDecryptStr(v.conductorMobileEncrypted),
+          };
+          const routeRow = await tx.query.routes.findFirst({
+            where: and(eq(routes.schoolId, schoolId), eq(routes.vehicleId, v.id)),
+          });
+          if (routeRow) {
+            const stopRows = await tx
+              .select({ id: routeStops.id })
+              .from(routeStops)
+              .where(eq(routeStops.routeId, routeRow.id));
+            readOnlyDetails.assignedRoute = {
+              routeName: (routeRow as any).name || (routeRow as any).routeName || "Assigned Route",
+              routeCode: (routeRow as any).code || undefined,
+              stopCount: stopRows.length,
+            };
+          }
+        } else {
+          readOnlyDetails.assignedVehicle = "Not assigned";
+          readOnlyDetails.vehicleDetails = null;
+        }
+        return drv;
+      });
+    } else if (ctx.role === "PARENT" && schoolId) {
+      await withTenant(schoolId, async (tx) => {
+        const famRows = await tx
+          .select({
+            id: studentFamilyMembers.id,
+            studentId: studentFamilyMembers.studentId,
+            relation: studentFamilyMembers.relation,
+            occupationEncrypted: studentFamilyMembers.occupationEncrypted,
+            aadhaarLast4: studentFamilyMembers.aadhaarLast4,
+            isPrimaryContact: studentFamilyMembers.isPrimaryContact,
+            isEmergencyContact: studentFamilyMembers.isEmergencyContact,
+            hasConsentAuthority: studentFamilyMembers.hasConsentAuthority,
+          })
+          .from(studentFamilyMembers)
+          .where(
+            and(
+              eq(studentFamilyMembers.schoolId, schoolId),
+              eq(studentFamilyMembers.userId, userId),
+              isNull(studentFamilyMembers.deletedAt),
+            ),
+          );
+
+        const firstFam = famRows[0];
+        if (firstFam) {
+          readOnlyDetails.relation = String(firstFam.relation);
+          readOnlyDetails.occupation = safeDecryptStr(firstFam.occupationEncrypted);
+          readOnlyDetails.isPrimaryContact = Boolean(firstFam.isPrimaryContact);
+          readOnlyDetails.isEmergencyContact = Boolean(firstFam.isEmergencyContact);
+          readOnlyDetails.hasConsentAuthority = Boolean(firstFam.hasConsentAuthority);
+        }
+
+        const wards = await tx
+          .select({
+            id: students.id,
+            firstNameEncrypted: students.firstNameEncrypted,
+            lastNameEncrypted: students.lastNameEncrypted,
+            admissionNumber: students.admissionNumber,
+            rollNumber: students.rollNumber,
+            currentClassId: students.currentClassId,
+            currentSectionId: students.currentSectionId,
+          })
+          .from(students)
+          .where(
+            and(
+              eq(students.schoolId, schoolId),
+              eq(students.primaryParentUserId, userId),
+              isNull(students.deletedAt),
+            ),
+          )
+          .limit(10);
+
+        const wardList = [];
+        for (const w of wards) {
+          const [cls, sec] = await Promise.all([
+            w.currentClassId
+              ? tx.query.classes.findFirst({ where: eq(classes.id, w.currentClassId), columns: { displayName: true } })
+              : Promise.resolve(null),
+            w.currentSectionId
+              ? tx.query.sections.findFirst({ where: eq(sections.id, w.currentSectionId), columns: { name: true } })
+              : Promise.resolve(null),
+          ]);
+          const fn = safeDecryptStr(w.firstNameEncrypted) || "";
+          const ln = safeDecryptStr(w.lastNameEncrypted) || "";
+          wardList.push({
+            id: w.id,
+            fullName: `${fn} ${ln}`.trim() || "Student",
+            admissionNumber: w.admissionNumber,
+            className: cls?.displayName || undefined,
+            sectionName: sec?.name || undefined,
+            rollNumber: w.rollNumber || undefined,
+          });
+        }
+        readOnlyDetails.linkedWards = wardList;
+
+        const prefRow = await tx.query.parentNotificationPreferences.findFirst({
+          where: and(
+            eq(parentNotificationPreferences.schoolId, schoolId),
+            eq(parentNotificationPreferences.parentUserId, userId),
+          ),
+        });
+        readOnlyDetails.notificationPreferences = {
+          tierOptOuts: (prefRow?.tierOptOuts as string[] | null) ?? [],
+          quietHoursStart: prefRow?.quietHoursStart ?? null,
+          quietHoursEnd: prefRow?.quietHoursEnd ?? null,
+        };
+
+        const consents = await tx
+          .select({
+            purposeId: consentRecords.purposeId,
+            grantedAt: consentRecords.grantedAt,
+          })
+          .from(consentRecords)
+          .where(and(eq(consentRecords.schoolId, schoolId), eq(consentRecords.parentUserId, userId)))
+          .orderBy(desc(consentRecords.grantedAt))
+          .limit(10)
+          .catch(() => [] as any[]);
+
+        readOnlyDetails.activeConsents = consents.map((c: any) => ({
+          purpose: String(c.purposeId),
+          grantedAt: c.grantedAt ? new Date(c.grantedAt).toISOString() : new Date().toISOString(),
+        }));
+      });
     }
+
+    const activeSessions = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.userId, userId),
+          isNull(sessions.revokedAt),
+          gt(sessions.expiresAt, new Date()),
+        ),
+      )
+      .limit(50)
+      .catch(() => []);
+
+    const security: SecurityProfileSummary = {
+      totpEnabled: Boolean(user.totpEnabled),
+      lastLoginAt: user.lastLoginAt ? new Date(user.lastLoginAt).toISOString() : null,
+      passwordChangedAt: user.passwordChangedAt
+        ? new Date(user.passwordChangedAt).toISOString()
+        : null,
+      createdAt: user.createdAt ? new Date(user.createdAt).toISOString() : null,
+      activeSessionCount: activeSessions.length,
+    };
 
     const photoKey =
       person?.photoS3Key || staffRecord?.photoS3Key || studentRecord?.photoS3Key || null;
@@ -1247,6 +2063,8 @@ export async function getSelfProfileForActor(): Promise<SelfProfileResult> {
       },
       completeness,
       readOnlyDetails,
+      security,
+      schoolSummary,
     };
   } catch (err: any) {
     console.error("[PROFILE SERVICE] getSelfProfileForActor error:", err);
@@ -1280,6 +2098,29 @@ export async function updateSelfProfileForActor(
 
   const validated = selfProfileUpdateSchema.parse(data);
 
+  if (ctx.role === "STUDENT") {
+    const minorBlocked = [
+      "firstName",
+      "middleName",
+      "lastName",
+      "mobile",
+      "email",
+      "address",
+      "emergencyContact",
+      "bloodGroup",
+      "occupation",
+      "hasGivenDpdpConsent",
+    ] as const;
+    for (const key of minorBlocked) {
+      if (validated[key] !== undefined) {
+        return {
+          success: false,
+          error: "FORBIDDEN: Student accounts can only update display preferences (theme and language).",
+        };
+      }
+    }
+  }
+
   if (
     (validated.emergencyContact || validated.address || validated.bloodGroup) &&
     !validated.hasGivenDpdpConsent
@@ -1291,10 +2132,45 @@ export async function updateSelfProfileForActor(
     };
   }
 
+  const normalizedBloodGroup =
+    validated.bloodGroup !== undefined
+      ? normalizeBloodGroupToEnum(validated.bloodGroup)
+      : undefined;
+  void normalizedBloodGroup;
+
+  const isSuperAdmin = ctx.role === "SUPER_ADMIN" && !ctx.schoolId;
   const runScoped = <T>(cb: (tx: any) => Promise<T>) =>
-    ctx.schoolId ? withTenant(ctx.schoolId, cb) : withAuthContext(cb);
+    ctx.schoolId ? withTenant(ctx.schoolId, cb) : isSuperAdmin ? withPlatformContext(cb) : withAuthContext(cb);
 
   await runScoped(async (tx) => {
+    const reqCtx = getClientRequestContext();
+    const updatedKeys = Object.keys(validated).filter(
+      (k) => k !== "hasGivenDpdpConsent" && validated[k as keyof typeof validated] !== undefined,
+    );
+
+    if (isSuperAdmin) {
+      if (validated.firstName || validated.lastName) {
+        const nextName = [validated.firstName, validated.middleName, validated.lastName]
+          .filter(Boolean)
+          .join(" ")
+          .trim();
+        if (nextName) {
+          await tx
+            .update(superAdminUsers)
+            .set({ fullName: nextName, updatedAt: new Date() })
+            .where(eq(superAdminUsers.id, userId));
+        }
+      }
+      await tx.insert(platformAuditLogs).values({
+        actorId: userId,
+        actorEmail: ctx.email,
+        action: "SUPER_ADMIN_PROFILE_UPDATED",
+        ipAddress: reqCtx.ipAddress,
+        metadata: { updatedKeys },
+      });
+      return;
+    }
+
     const person = await tx.query.persons.findFirst({
       where: and(eq(persons.userId, userId), isNull(persons.deletedAt)),
     });
@@ -1347,6 +2223,12 @@ export async function updateSelfProfileForActor(
       const staffUpdates: Partial<typeof staff.$inferInsert> = {
         updatedAt: new Date(),
       };
+      if (validated.firstName) {
+        staffUpdates.firstNameEncrypted = encryptData(validated.firstName);
+      }
+      if (validated.lastName) {
+        staffUpdates.lastNameEncrypted = encryptData(validated.lastName);
+      }
       if (validated.address !== undefined) {
         staffUpdates.addressEncrypted = validated.address
           ? encryptData(validated.address)
@@ -1366,20 +2248,78 @@ export async function updateSelfProfileForActor(
       await tx.update(staff).set(staffUpdates).where(eq(staff.id, staffRow.id));
     }
 
-    const studentRow = await tx.query.students.findFirst({
-      where: and(eq(students.userId, userId), isNull(students.deletedAt)),
-    });
-    if (studentRow) {
-      const studentUpdates: Partial<typeof students.$inferInsert> = {
-        updatedAt: new Date(),
-      };
-      if (validated.bloodGroup !== undefined) {
-        studentUpdates.bloodGroup = validated.bloodGroup as any;
+    if (ctx.role === "DRIVER" && ctx.schoolId) {
+      const drvRow = await tx.query.drivers.findFirst({
+        where: and(eq(drivers.userId, userId), isNull(drivers.deletedAt)),
+      });
+      if (drvRow && (validated.mobile || validated.firstName || validated.lastName)) {
+        const drvUpdates: Partial<typeof drivers.$inferInsert> = {
+          updatedAt: new Date(),
+        };
+        if (validated.mobile) {
+          drvUpdates.mobileEncrypted = encryptData(validated.mobile);
+        }
+        if (validated.firstName || validated.lastName) {
+          const nextName = [validated.firstName, validated.lastName].filter(Boolean).join(" ").trim();
+          if (nextName) drvUpdates.nameEncrypted = encryptData(nextName);
+        }
+        await tx.update(drivers).set(drvUpdates).where(eq(drivers.id, drvRow.id));
       }
-      await tx.update(students).set(studentUpdates).where(eq(students.id, studentRow.id));
     }
 
-    const reqCtx = getClientRequestContext();
+    if (ctx.role === "PARENT" && ctx.schoolId) {
+      const famRows = await tx
+        .select({ id: studentFamilyMembers.id })
+        .from(studentFamilyMembers)
+        .where(
+          and(
+            eq(studentFamilyMembers.schoolId, ctx.schoolId),
+            eq(studentFamilyMembers.userId, userId),
+            isNull(studentFamilyMembers.deletedAt),
+          ),
+        );
+      if (famRows.length > 0 && (validated.mobile || validated.occupation !== undefined)) {
+        const famUpdates: Partial<typeof studentFamilyMembers.$inferInsert> = {
+          updatedAt: new Date(),
+        };
+        if (validated.mobile) {
+          famUpdates.mobileEncrypted = encryptData(validated.mobile);
+          famUpdates.mobileSearchHash = computeSearchHash(validated.mobile);
+        }
+        if (validated.occupation !== undefined) {
+          famUpdates.occupationEncrypted = validated.occupation
+            ? encryptData(validated.occupation)
+            : null;
+        }
+        for (const row of famRows) {
+          await tx
+            .update(studentFamilyMembers)
+            .set(famUpdates)
+            .where(eq(studentFamilyMembers.id, row.id));
+        }
+      }
+    }
+
+    if (validated.hasGivenDpdpConsent && ctx.schoolId) {
+      try {
+        const purpose = await tx.query.consentPurposes.findFirst({
+          where: eq(consentPurposes.schoolId, ctx.schoolId),
+          columns: { id: true },
+        });
+        if (purpose?.id) {
+          await tx.insert(consentRecords).values({
+            schoolId: ctx.schoolId,
+            dataPrincipalId: userId,
+            purposeId: purpose.id,
+            status: "GRANTED" as any,
+            grantedAt: new Date(),
+            ipAddress: reqCtx.ipAddress,
+            userAgent: reqCtx.userAgent,
+          } as any);
+        }
+      } catch {}
+    }
+
     if (ctx.schoolId) {
       await tx.insert(auditLogs).values({
         userId,
@@ -1393,14 +2333,16 @@ export async function updateSelfProfileForActor(
         ipAddress: reqCtx.ipAddress,
         userAgent: reqCtx.userAgent,
         metadata: {
-          updatedKeys: Object.keys(validated).filter(
-            (k) => k !== "hasGivenDpdpConsent" && validated[k as keyof typeof validated] !== undefined,
-          ),
+          updatedKeys,
           dpdpConsentGranted: validated.hasGivenDpdpConsent ?? false,
         },
       });
     }
   });
+
+  if (ctx.schoolId) {
+    await invalidateTeachingStaffCache(ctx.schoolId).catch(() => {});
+  }
 
   return { success: true };
 }
@@ -1419,6 +2361,9 @@ export async function uploadAvatarBufferForActor(input: {
   if (input.sizeBytes > 2 * 1024 * 1024) {
     return { success: false, error: "Image file exceeds the 2MB size limit." };
   }
+  if (!validateMagicBytes(input.mimeType, new Uint8Array(input.buffer))) {
+    return { success: false, error: "Invalid image file signature (magic bytes mismatch)." };
+  }
 
   const userId = ctx.userId;
   const schoolId = ctx.schoolId || "platform";
@@ -1433,6 +2378,7 @@ export async function uploadAvatarBufferForActor(input: {
     }),
   );
 
+  const previousPhotoKey = person?.photoS3Key || null;
   const personId = person?.id || userId;
   const s3Key = `${schoolId}/persons/${personId}/avatar-${Date.now()}.${ext}`;
 
@@ -1458,7 +2404,21 @@ export async function uploadAvatarBufferForActor(input: {
         .set({ photoS3Key: s3Key, updatedAt: new Date() })
         .where(eq(staff.id, staffRow.id));
     }
+
+    const studentRow = await tx.query.students.findFirst({
+      where: and(eq(students.userId, userId), isNull(students.deletedAt)),
+    });
+    if (studentRow) {
+      await tx
+        .update(students)
+        .set({ photoS3Key: s3Key, updatedAt: new Date() })
+        .where(eq(students.id, studentRow.id));
+    }
   });
+
+  if (previousPhotoKey && previousPhotoKey !== s3Key) {
+    await deleteStorageObject(previousPhotoKey).catch(() => {});
+  }
 
   const reqCtx = getClientRequestContext();
   await insertTenantAuditLogSafely({
@@ -1477,6 +2437,53 @@ export async function uploadAvatarBufferForActor(input: {
 
   const signedUrl = await getPresignedDownloadUrl(s3Key, 900);
   return { success: true, avatarUrl: signedUrl, s3Key };
+}
+
+export async function deleteAvatarForActor(): Promise<{ success: boolean; error?: string }> {
+  const ctx = await requireAuth();
+  const userId = ctx.userId;
+  const runScoped = <T>(cb: (tx: TenantTransaction) => Promise<T>): Promise<T> =>
+    ctx.schoolId ? withTenant(ctx.schoolId, cb) : withPlatformContext(cb);
+
+  const keysToDelete: string[] = [];
+  await runScoped(async (tx) => {
+    const person = await tx.query.persons.findFirst({
+      where: and(eq(persons.userId, userId), isNull(persons.deletedAt)),
+    });
+    if (person?.photoS3Key) {
+      keysToDelete.push(person.photoS3Key);
+      await tx
+        .update(persons)
+        .set({ photoS3Key: null, updatedAt: new Date() })
+        .where(eq(persons.id, person.id));
+    }
+    const staffRow = await tx.query.staff.findFirst({
+      where: and(eq(staff.userId, userId), isNull(staff.deletedAt)),
+    });
+    if (staffRow?.photoS3Key) {
+      keysToDelete.push(staffRow.photoS3Key);
+      await tx
+        .update(staff)
+        .set({ photoS3Key: null, updatedAt: new Date() })
+        .where(eq(staff.id, staffRow.id));
+    }
+    const studentRow = await tx.query.students.findFirst({
+      where: and(eq(students.userId, userId), isNull(students.deletedAt)),
+    });
+    if (studentRow?.photoS3Key) {
+      keysToDelete.push(studentRow.photoS3Key);
+      await tx
+        .update(students)
+        .set({ photoS3Key: null, updatedAt: new Date() })
+        .where(eq(students.id, studentRow.id));
+    }
+  });
+
+  for (const key of new Set(keysToDelete)) {
+    await deleteStorageObject(key).catch(() => {});
+  }
+
+  return { success: true };
 }
 
 const MANDATORY_ONBOARDING_DOC_TYPES = [
@@ -1620,6 +2627,36 @@ export async function saveMyStaffDocumentForActor(input: {
       return { success: false as const, error: "Staff profile not found for your account." };
     }
 
+    // Strict ownership scoping: uploaded key must belong to this school and either this staffId
+    // or a generic staff onboarding prefix scoped by this staffId.
+    const allowedPrefix = `${schoolId}/staff/${staffRow.id}/`;
+    const legacyPrefix = `${schoolId}/`;
+    if (fileS3Key.includes("/staff/") && !fileS3Key.startsWith(allowedPrefix)) {
+      return {
+        success: false as const,
+        code: "FORBIDDEN" as const,
+        error: "Storage key does not belong to your staff profile.",
+      };
+    }
+    if (!fileS3Key.startsWith(legacyPrefix)) {
+      return { success: false as const, error: "Invalid document storage key for this school." };
+    }
+
+    // Capture superseded doc S3 key so we clean it up AFTER the DB transaction commits.
+    const existingSameType = await tx
+      .select({ id: staffDocuments.id, fileS3Key: staffDocuments.fileS3Key })
+      .from(staffDocuments)
+      .where(
+        and(
+          eq(staffDocuments.schoolId, schoolId),
+          eq(staffDocuments.staffId, staffRow.id),
+          eq(staffDocuments.documentType, docType),
+        ),
+      );
+    const oldKeys = existingSameType
+      .map((d) => d.fileS3Key)
+      .filter((k) => k && k !== fileS3Key);
+
     await tx
       .delete(staffDocuments)
       .where(
@@ -1652,11 +2689,24 @@ export async function saveMyStaffDocumentForActor(input: {
       return { success: false as const, error: "Failed to save document." };
     }
 
-    return { success: true as const, staffId: staffRow.id, document: inserted };
+    return { success: true as const, staffId: staffRow.id, document: inserted, oldKeys };
+  }).catch(async (err: any) => {
+    // Prevent orphaned S3 objects if PostgreSQL persistence fails.
+    await deleteStorageObject(fileS3Key).catch(() => {});
+    return {
+      success: false as const,
+      error: err?.message || "Database error while saving document record.",
+    };
   });
 
   if (!result.success) {
     return result;
+  }
+
+  if ("oldKeys" in result && Array.isArray(result.oldKeys)) {
+    for (const oldKey of result.oldKeys) {
+      await deleteStorageObject(oldKey).catch(() => {});
+    }
   }
 
   const reqCtx = getClientRequestContext();

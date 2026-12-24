@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apaarIdSchema, penNumberSchema } from "./studentIdentity";
+import { strongPasswordSchema } from "./passwordPolicy";
 
 // ─── Common primitives ────────────────────────────────────────────────────────
 
@@ -85,13 +86,8 @@ export const roleSchema = z.enum(ROLES);
 
 export const loginSchema = z.object({
   email: z.string().email(),
-  password: z
-    .string()
-    .min(10, "Minimum 10 characters")
-    .regex(/[A-Z]/, "Must contain at least one uppercase letter")
-    .regex(/[a-z]/, "Must contain at least one lowercase letter")
-    .regex(/\d/, "Must contain at least one digit")
-    .regex(/[^A-Za-z0-9]/, "Must contain at least one special character"),
+  // Keep login non-restrictive so legacy passwords and first-time temp passwords can authenticate
+  password: z.string().min(1, "Password is required"),
 });
 
 export const otpLoginSchema = z.object({
@@ -181,7 +177,7 @@ export const createSchoolWithAdminSchema = createSchoolSchema.extend({
   adminFirstName: z.string().min(1).max(100),
   adminLastName: z.string().min(1).max(100),
   adminEmail: z.string().email(),
-  adminPassword: z.string().min(8),
+  adminPassword: strongPasswordSchema,
   adminMobile: indianMobileSchema.optional(),
   adminGender: z.enum(["MALE", "FEMALE", "OTHER"]).default("OTHER"),
 });
@@ -214,6 +210,70 @@ export const createDriverInputSchema = z.object({
   vehicleId: uuidSchema.optional(),
 });
 
+export const BLOOD_GROUP_LABELS = [
+  "A+",
+  "A-",
+  "B+",
+  "B-",
+  "AB+",
+  "AB-",
+  "O+",
+  "O-",
+] as const;
+
+export const bloodGroupInputSchema = z.enum([
+  "A_POSITIVE",
+  "A_NEGATIVE",
+  "B_POSITIVE",
+  "B_NEGATIVE",
+  "AB_POSITIVE",
+  "AB_NEGATIVE",
+  "O_POSITIVE",
+  "O_NEGATIVE",
+  "A+",
+  "A-",
+  "B+",
+  "B-",
+  "AB+",
+  "AB-",
+  "O+",
+  "O-",
+]);
+
+export function normalizeBloodGroupToEnum(
+  value: string | null | undefined,
+):
+  | "A_POSITIVE"
+  | "A_NEGATIVE"
+  | "B_POSITIVE"
+  | "B_NEGATIVE"
+  | "AB_POSITIVE"
+  | "AB_NEGATIVE"
+  | "O_POSITIVE"
+  | "O_NEGATIVE"
+  | null {
+  if (!value) return null;
+  const map: Record<string, any> = {
+    "A+": "A_POSITIVE",
+    "A-": "A_NEGATIVE",
+    "B+": "B_POSITIVE",
+    "B-": "B_NEGATIVE",
+    "AB+": "AB_POSITIVE",
+    "AB-": "AB_NEGATIVE",
+    "O+": "O_POSITIVE",
+    "O-": "O_NEGATIVE",
+    A_POSITIVE: "A_POSITIVE",
+    A_NEGATIVE: "A_NEGATIVE",
+    B_POSITIVE: "B_POSITIVE",
+    B_NEGATIVE: "B_NEGATIVE",
+    AB_POSITIVE: "AB_POSITIVE",
+    AB_NEGATIVE: "AB_NEGATIVE",
+    O_POSITIVE: "O_POSITIVE",
+    O_NEGATIVE: "O_NEGATIVE",
+  };
+  return map[value] ?? null;
+}
+
 export const selfProfileUpdateSchema = z.object({
   firstName: z.string().min(1).max(100).optional(),
   middleName: z.string().max(100).nullable().optional(),
@@ -224,10 +284,57 @@ export const selfProfileUpdateSchema = z.object({
   email: z.string().email().optional(),
   address: z.string().max(500).nullable().optional(),
   emergencyContact: indianMobileSchema.nullable().optional(),
-  bloodGroup: z.string().max(10).nullable().optional(),
+  bloodGroup: bloodGroupInputSchema.nullable().optional(),
+  occupation: z.string().max(120).nullable().optional(),
   hasGivenDpdpConsent: z.boolean().optional(),
 });
 export type SelfProfileUpdateInput = z.infer<typeof selfProfileUpdateSchema>;
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Current password is required"),
+    newPassword: strongPasswordSchema,
+    confirmPassword: z.string().min(1, "Please confirm your new password"),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "Passwords do not match.",
+    path: ["confirmPassword"],
+  });
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+export const updateNotificationPreferencesSchema = z.object({
+  tierOptOuts: z.array(z.string().max(64)).max(32).optional(),
+  quietHoursStart: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, "Use HH:MM format")
+    .nullable()
+    .optional(),
+  quietHoursEnd: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, "Use HH:MM format")
+    .nullable()
+    .optional(),
+});
+export type UpdateNotificationPreferencesInput = z.infer<
+  typeof updateNotificationPreferencesSchema
+>;
+
+export function getRoleProfileHref(role?: string | null): string {
+  switch (role) {
+    case "SUPER_ADMIN":
+      return "/super-admin/profile";
+    case "TEACHER":
+      return "/teacher/profile";
+    case "PARENT":
+      return "/parent/profile?view=guardian";
+    case "STUDENT":
+      return "/student/profile";
+    case "DRIVER":
+      return "/driver/profile";
+    default:
+      return "/profile";
+  }
+}
 
 // ─── Academic Year ────────────────────────────────────────────────────────────
 
@@ -289,6 +396,55 @@ export const BLOOD_GROUPS = [
   "O_POSITIVE",
   "O_NEGATIVE",
 ] as const;
+
+export const updateStudentProfileSchema = z.object({
+  studentId: uuidSchema,
+  firstName: z.string().trim().min(1, "First name is required").max(100),
+  middleName: z.string().trim().max(100).optional().nullable(),
+  lastName: z.string().trim().min(1, "Last name is required").max(100),
+  dateOfBirth: dateSchema,
+  gender: z.enum(GENDERS),
+  category: z.enum(CATEGORIES),
+  bloodGroup: z.enum(BLOOD_GROUPS).optional().nullable(),
+  state: z.string().trim().max(100).optional().nullable(),
+  district: z.string().trim().max(100).optional().nullable(),
+  pincode: z
+    .union([pincodeSchema, z.literal("")])
+    .transform((v) => (v === "" ? null : v))
+    .optional()
+    .nullable(),
+  aadhaarLast4: z
+    .union([aadhaarLast4Schema, z.literal("")])
+    .transform((v) => (v === "" ? null : v))
+    .optional()
+    .nullable(),
+  penNumber: z
+    .union([penNumberSchema, z.literal("")])
+    .transform((v) => (v === "" ? null : v))
+    .optional()
+    .nullable(),
+  stateStudentCode: z.string().trim().max(40).optional().nullable(),
+  apaarId: z
+    .union([apaarIdSchema, z.literal("")])
+    .transform((v) => (v === "" ? null : v))
+    .optional()
+    .nullable(),
+  guardianName: z.string().trim().max(160).optional().nullable(),
+  guardianMobile: z
+    .union([indianMobileSchema, z.literal("")])
+    .transform((v) => (v === "" ? null : v))
+    .optional()
+    .nullable(),
+  guardianEmail: z
+    .union([z.string().trim().email("Invalid guardian email"), z.literal("")])
+    .transform((v) => (v === "" ? null : v))
+    .optional()
+    .nullable(),
+  editReason: z.string().trim().max(300).optional().nullable(),
+});
+export type UpdateStudentProfileInput = z.infer<
+  typeof updateStudentProfileSchema
+>;
 
 export const createAdmissionApplicationSchema = z.object({
   schoolId: uuidSchema.optional(),
@@ -1019,3 +1175,5 @@ export * from "./boardRegistration";
 export * from "./wp12cCurriculum";
 export * from "./wp13Admissions";
 export * from "./wp11Rollover";
+export * from "./hrDepartmentPresets";
+export * from "./passwordPolicy";

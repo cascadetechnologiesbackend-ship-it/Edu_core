@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getSelfProfileAction } from "@/app/actions/profile";
 import { UserProfileView } from "@/components/profile/UserProfileView";
@@ -21,11 +22,15 @@ export default async function SuperAdminProfilePage() {
 
   return (
     <div className="p-6 md:p-8">
-      <UserProfileView
-        initialProfile={result.profile}
-        initialCompleteness={result.completeness!}
-        initialReadOnlyDetails={result.readOnlyDetails}
-      />
+      <Suspense fallback={<div className="py-12 text-center text-xs text-muted-foreground">Loading profile…</div>}>
+        <UserProfileView
+          initialProfile={result.profile}
+          initialCompleteness={result.completeness!}
+          initialReadOnlyDetails={result.readOnlyDetails}
+          initialSecurity={result.security}
+          initialSchoolSummary={result.schoolSummary}
+        />
+      </Suspense>
     </div>
   );
 }

@@ -47,18 +47,130 @@ export interface DecryptedSelfProfile {
   isMobileVerified: boolean;
 }
 
+export interface SecurityProfileSummary {
+  totpEnabled: boolean;
+  lastLoginAt: string | null;
+  passwordChangedAt: string | null;
+  createdAt: string | null;
+  activeSessionCount: number;
+}
+
+export interface SchoolProfileSummary {
+  id: string;
+  name: string;
+  slug: string;
+  board: string;
+  city?: string | undefined;
+  state?: string | undefined;
+  logoUrl?: string | null | undefined;
+}
+
 export interface ReadOnlyProfileDetails {
   designationName?: string | undefined;
   departmentName?: string | undefined;
   employeeCode?: string | undefined;
   joiningDate?: string | undefined;
+  confirmationDate?: string | undefined;
   contractType?: string | undefined;
+  qualification?: string | undefined;
+  experience?: string | undefined;
+  isTeaching?: boolean | undefined;
+  isHod?: boolean | undefined;
+  state?: string | undefined;
+  district?: string | undefined;
+  pincode?: string | undefined;
+  panMasked?: string | undefined;
+  bankNameMasked?: string | undefined;
+  bankIfscMasked?: string | undefined;
+  bankAccountLast4?: string | undefined;
+  hasStaffRecord?: boolean | undefined;
+  leaveBalances?: Array<{
+    leaveType: string;
+    allocated: number;
+    used: number;
+    carriedForward: number;
+  }> | undefined;
+  stewardships?: Array<{
+    role: string;
+    isActing: boolean;
+    status: string;
+  }> | undefined;
   admissionNumber?: string | undefined;
+  studentIdentifier?: string | undefined;
   className?: string | undefined;
   sectionName?: string | undefined;
   rollNumber?: string | undefined;
+  rollNumberStatus?: string | undefined;
+  admissionDate?: string | undefined;
+  previousSchool?: string | undefined;
+  category?: string | undefined;
+  motherTongue?: string | undefined;
+  religion?: string | undefined;
+  nationality?: string | undefined;
+  penNumber?: string | undefined;
+  penStatus?: string | undefined;
+  apaarMasked?: string | undefined;
+  apaarStatus?: string | undefined;
+  boardRollNumber?: string | undefined;
+  optInTransport?: boolean | undefined;
+  optInHostel?: boolean | undefined;
+  rteApplicant?: boolean | undefined;
+  isCwsn?: boolean | undefined;
+  busPass?: {
+    passNumber?: string | undefined;
+    routeName?: string | undefined;
+    stopName?: string | undefined;
+  } | null | undefined;
+  guardians?: Array<{
+    name: string;
+    relation: string;
+    mobile?: string | undefined;
+    isPrimary: boolean;
+    isEmergency: boolean;
+  }> | undefined;
   licenceNumber?: string | undefined;
+  driverIsActive?: boolean | undefined;
+  driverStaffLinked?: boolean | undefined;
   assignedVehicle?: string | undefined;
+  vehicleDetails?: {
+    busNumber: string;
+    registrationNumber: string;
+    make?: string | undefined;
+    model?: string | undefined;
+    yearOfManufacture?: number | undefined;
+    capacity?: number | undefined;
+    fitnessCertExpiryDate?: string | undefined;
+    insuranceExpiryDate?: string | undefined;
+    conductorName?: string | undefined;
+    conductorMobile?: string | undefined;
+  } | null | undefined;
+  assignedRoute?: {
+    routeName: string;
+    routeCode?: string | undefined;
+    stopCount: number;
+  } | null | undefined;
+  relation?: string | undefined;
+  occupation?: string | undefined;
+  isPrimaryContact?: boolean | undefined;
+  isEmergencyContact?: boolean | undefined;
+  hasConsentAuthority?: boolean | undefined;
+  linkedWards?: Array<{
+    id: string;
+    fullName: string;
+    admissionNumber: string;
+    className?: string | undefined;
+    sectionName?: string | undefined;
+    rollNumber?: string | undefined;
+  }> | undefined;
+  notificationPreferences?: {
+    tierOptOuts: string[];
+    quietHoursStart: string | null;
+    quietHoursEnd: string | null;
+  } | undefined;
+  activeConsents?: Array<{
+    purpose: string;
+    grantedAt: string;
+  }> | undefined;
   classTeacherName?: string | undefined;
   classTeacherDesignation?: string | undefined;
 }
@@ -68,6 +180,8 @@ export interface SelfProfileResult {
   profile?: DecryptedSelfProfile | undefined;
   completeness?: CompletenessResult | undefined;
   readOnlyDetails?: ReadOnlyProfileDetails | undefined;
+  security?: SecurityProfileSummary | undefined;
+  schoolSummary?: SchoolProfileSummary | null | undefined;
   error?: string | undefined;
 }
 
@@ -105,6 +219,53 @@ export async function updateSelfProfileAction(
     "account.updateSelfProfile",
     data,
   );
+}
+
+export async function changePasswordAction(input: {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{ success: boolean; message?: string; code?: string }> {
+  return await serverTrpcMutation("account.changePassword", input);
+}
+
+export async function deleteAvatarAction(): Promise<{ success: boolean; error?: string }> {
+  return await serverTrpcMutation("account.deleteAvatar");
+}
+
+export async function listMySessionsAction(): Promise<
+  Array<{
+    id: string;
+    ipAddress: string;
+    userAgent: string;
+    createdAt: string;
+    expiresAt: string;
+    isCurrentSession: boolean;
+  }>
+> {
+  return await serverTrpcQuery("account.listMySessions");
+}
+
+export async function revokeMySessionAction(sessionId: string): Promise<{ success: boolean; error?: string }> {
+  return await serverTrpcMutation("account.revokeMySession", { sessionId });
+}
+
+export async function revokeAllOtherSessionsAction(): Promise<{ success: boolean }> {
+  return await serverTrpcMutation("account.revokeAllOtherSessions");
+}
+
+export async function getMySecurityEventsAction(): Promise<
+  Array<{ id: string; action: string; ipAddress: string; createdAt: string }>
+> {
+  return await serverTrpcQuery("account.getMySecurityEvents");
+}
+
+export async function updateMyNotificationPreferencesAction(input: {
+  tierOptOuts?: string[];
+  quietHoursStart?: string | null;
+  quietHoursEnd?: string | null;
+}): Promise<{ success: boolean; error?: string }> {
+  return await serverTrpcMutation("account.updateMyNotificationPreferences", input);
 }
 
 export async function uploadAvatarAction(
