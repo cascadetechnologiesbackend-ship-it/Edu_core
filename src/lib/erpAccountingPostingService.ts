@@ -44,7 +44,7 @@ export interface SchoolAccountingSettings {
 }
 
 const DEFAULT_SETTINGS: SchoolAccountingSettings = {
-  feeAccountingMode: "RECEIPT_BASIS",
+  feeAccountingMode: "ACCRUAL_ON_INVOICE",
   autoPostErpVouchers: true,
 };
 
@@ -83,9 +83,9 @@ export async function getSchoolAccountingSettings(
 
   return {
     feeAccountingMode:
-      acc.feeAccountingMode === "ACCRUAL_ON_INVOICE"
-        ? "ACCRUAL_ON_INVOICE"
-        : "RECEIPT_BASIS",
+      acc.feeAccountingMode === "RECEIPT_BASIS"
+        ? "RECEIPT_BASIS"
+        : "ACCRUAL_ON_INVOICE",
     autoPostErpVouchers: acc.autoPostErpVouchers !== false,
   };
 }
@@ -103,9 +103,9 @@ export async function updateSchoolAccountingSettings(
 
   const normalized: SchoolAccountingSettings = {
     feeAccountingMode:
-      input.feeAccountingMode === "ACCRUAL_ON_INVOICE"
-        ? "ACCRUAL_ON_INVOICE"
-        : "RECEIPT_BASIS",
+      input.feeAccountingMode === "RECEIPT_BASIS"
+        ? "RECEIPT_BASIS"
+        : "ACCRUAL_ON_INVOICE",
     autoPostErpVouchers: Boolean(input.autoPostErpVouchers),
   };
 

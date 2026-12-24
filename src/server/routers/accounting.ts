@@ -227,7 +227,7 @@ export const accountingRouter = createTRPCRouter({
 
   getIncomesPage: accountantProcedure.query(() => getIncomesPageDataForActor()),
 
-  getTrialBalance: principalProcedure
+  getTrialBalance: accountantProcedure
     .input(
       z
         .object({ startDate: z.string().optional(), endDate: z.string().optional() })
@@ -235,7 +235,7 @@ export const accountingRouter = createTRPCRouter({
     )
     .query(({ input }) => getTrialBalanceForActor(input)),
 
-  getIncomeExpenditure: principalProcedure
+  getIncomeExpenditure: accountantProcedure
     .input(
       z
         .object({ startDate: z.string().optional(), endDate: z.string().optional() })
@@ -243,7 +243,7 @@ export const accountingRouter = createTRPCRouter({
     )
     .query(({ input }) => getIncomeExpenditureForActor(input)),
 
-  getBalanceSheet: principalProcedure
+  getBalanceSheet: accountantProcedure
     .input(z.object({ asOfDate: z.string().optional() }).optional())
     .query(({ input }) => getBalanceSheetForActor(input)),
 

@@ -1105,7 +1105,7 @@ export async function getTrialBalanceForActor(filters?: {
   startDate?: string | undefined;
   endDate?: string | undefined;
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT"] as const);
   const school = await requireSchool(ctx);
   const report = await generateTrialBalanceReport(school.id, {
     startDate: filters?.startDate || null,
@@ -1122,7 +1122,7 @@ export async function getIncomeExpenditureForActor(filters?: {
   startDate?: string | undefined;
   endDate?: string | undefined;
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT"] as const);
   const school = await requireSchool(ctx);
   const report = await generateIncomeExpenditureReport(school.id, {
     startDate: filters?.startDate || null,
@@ -1138,7 +1138,7 @@ export async function getIncomeExpenditureForActor(filters?: {
 export async function getBalanceSheetForActor(filters?: {
   asOfDate?: string | undefined;
 }) {
-  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+  const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT"] as const);
   const school = await requireSchool(ctx);
   const report = await generateBalanceSheetReport(school.id, {
     asOfDate: filters?.asOfDate || null,
