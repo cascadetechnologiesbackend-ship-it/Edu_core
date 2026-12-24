@@ -295,7 +295,7 @@ export function PwaManager() {
         !pathname?.startsWith("/driver") && (
         <button
           onClick={() => setShowInstallModal(true)}
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[99990] flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900/95 border border-indigo-500/40 text-white shadow-xl shadow-black/50 text-xs font-semibold backdrop-blur-md active:scale-95 transition hover:border-indigo-400 hover:bg-slate-800"
+          className="fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-[99990] flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900/95 border border-indigo-500/40 text-white shadow-xl shadow-black/50 text-xs font-semibold backdrop-blur-md active:scale-95 transition hover:border-indigo-400 hover:bg-slate-800"
         >
           <Download className="w-3.5 h-3.5 text-indigo-400" />
           <span>Install App</span>

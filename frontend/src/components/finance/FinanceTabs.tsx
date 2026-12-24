@@ -76,7 +76,7 @@ export const DEFAULT_ACCOUNTS_OVERFLOW_TABS: FinanceTabItem[] = [
 
 export const ACCOUNTANT_FINANCE_PRIMARY_TABS: FinanceTabItem[] = [
   { id: "hub", label: "Finance Hub", href: "/school/fees-dashboard" },
-  { id: "accountant-desk", label: "Accountant Desk", href: "/accountant/dashboard" },
+  { id: "accountant-desk", label: "Accountant Desk", href: "/school/accounting/dashboard" },
   { id: "collect", label: "Collect Fee", href: "/school/collect-fees" },
   { id: "dues", label: "Dues Work List", href: "/school/due-fees" },
   { id: "daybook", label: "Fee Receipts Book", href: "/school/transactions" },
