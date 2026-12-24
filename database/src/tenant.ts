@@ -1,8 +1,17 @@
 import { sql } from "drizzle-orm";
 import { db, type Db } from "./client";
 import crypto from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 export type TenantTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+interface ActiveTenantTxStore {
+  mode: "tenant" | "auth" | "platform";
+  schoolId?: string;
+  tx: TenantTransaction;
+}
+
+const activeTxStorage = new AsyncLocalStorage<ActiveTenantTxStore>();
 
 export interface TenantCapability {
   schoolId: string;
@@ -107,6 +116,13 @@ export async function withTenant<T>(
   txCallback: (tx: TenantTransaction) => Promise<T>,
   options?: { actorId?: string; sessionId?: string },
 ): Promise<T> {
+  // Reuse active transaction ONLY when scoped to the exact same schoolId
+  // to eliminate nested pg.Pool self-deadlocks under high concurrency.
+  const current = activeTxStorage.getStore();
+  if (current?.mode === "tenant" && current.schoolId === schoolId) {
+    return await txCallback(current.tx);
+  }
+
   const actorId = options?.actorId || "system-actor";
   const sessionId = options?.sessionId || "default-session";
   const capability = TenantSecurityService.generateTenantCapability(schoolId, actorId, sessionId);
@@ -157,7 +173,7 @@ export async function withTenant<T>(
         }
       }
     }
-    return await txCallback(tx);
+    return await activeTxStorage.run({ mode: "tenant", schoolId, tx }, () => txCallback(tx));
   });
 }
 
@@ -197,6 +213,10 @@ export async function withAuthContext<T>(
 export async function withPlatformContext<T>(
   txCallback: (tx: TenantTransaction) => Promise<T>,
 ): Promise<T> {
+  const current = activeTxStorage.getStore();
+  if (current?.mode === "platform") {
+    return await txCallback(current.tx);
+  }
   const enforceAppRole = !shouldSkipTransactionAppRole();
   return await db.transaction(async (tx) => {
     if (typeof (tx as any)?.execute === "function") {
@@ -210,6 +230,6 @@ export async function withPlatformContext<T>(
         );
       }
     }
-    return await txCallback(tx);
+    return await activeTxStorage.run({ mode: "platform", tx }, () => txCallback(tx));
   });
 }

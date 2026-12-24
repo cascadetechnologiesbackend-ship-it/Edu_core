@@ -5,22 +5,44 @@ import {
   verifySessionJwt,
 } from "@/lib/authSessionEdge";
 
-// Edge-safe per-IP sliding window guard for public abuse targets (DDoS/brute-force defense)
+// Edge-safe per-IP sliding window guard with bounded LRU/FIFO eviction (no full-map wipe)
 const edgeRateMap = new Map<string, number[]>();
 const EDGE_WINDOW_MS = 60_000;
 const EDGE_SENSITIVE_LIMIT = 40;
+const EDGE_MAX_ENTRIES = 10_000;
 
 function isEdgeRateLimited(ip: string, bucket: string, limit: number): boolean {
   const now = Date.now();
+  const cutoff = now - EDGE_WINDOW_MS;
   const key = `${bucket}:${ip}`;
-  const valid = (edgeRateMap.get(key) || []).filter((t) => t > now - EDGE_WINDOW_MS);
+  const existing = edgeRateMap.get(key);
+  const valid = existing ? existing.filter((t) => t > cutoff) : [];
+
   if (valid.length >= limit) {
+    // Refresh recency for active abusers so they are not evicted first
+    edgeRateMap.delete(key);
+    edgeRateMap.set(key, valid);
     return true;
   }
+
   valid.push(now);
+  edgeRateMap.delete(key);
   edgeRateMap.set(key, valid);
-  if (edgeRateMap.size > 10_000) {
-    edgeRateMap.clear();
+
+  if (edgeRateMap.size > EDGE_MAX_ENTRIES) {
+    // First pass: drop fully expired keys
+    for (const [k, timestamps] of edgeRateMap) {
+      if (timestamps.length === 0 || timestamps[timestamps.length - 1]! <= cutoff) {
+        edgeRateMap.delete(k);
+      }
+      if (edgeRateMap.size <= EDGE_MAX_ENTRIES) break;
+    }
+    // Second pass: evict oldest keys only if still above capacity
+    while (edgeRateMap.size > EDGE_MAX_ENTRIES) {
+      const oldestKey = edgeRateMap.keys().next().value;
+      if (oldestKey === undefined) break;
+      edgeRateMap.delete(oldestKey);
+    }
   }
   return false;
 }

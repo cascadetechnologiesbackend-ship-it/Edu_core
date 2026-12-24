@@ -780,6 +780,16 @@
     "needsRemediation": false
   },
   {
+    "tableName": "school_stewardships",
+    "exportName": "schoolStewardships",
+    "file": "core.ts",
+    "category": "TENANT_OWNED",
+    "hasSchoolId": true,
+    "rlsEnabled": true,
+    "forceRlsEnabled": true,
+    "needsRemediation": false
+  },
+  {
     "tableName": "sessions",
     "exportName": "sessions",
     "file": "core.ts",

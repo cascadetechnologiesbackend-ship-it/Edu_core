@@ -488,12 +488,14 @@ export async function deleteStudentCompletelyService(
       const rows = (tablesRes.rows || tablesRes) as Array<{
         table_name: string;
       }>;
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(studentId);
+      if (!isUuid) {
+        throw new Error("Invalid student ID format.");
+      }
       for (const { table_name } of rows) {
         if (!/^[a-zA-Z0-9_]+$/.test(table_name)) continue;
         await tx.execute(
-          sql.raw(
-            `DELETE FROM "${table_name}" WHERE student_id = '${studentId.replace(/'/g, "''")}'`,
-          ),
+          sql`DELETE FROM ${sql.identifier(table_name)} WHERE student_id = ${studentId}`,
         );
       }
       await tx.execute(
