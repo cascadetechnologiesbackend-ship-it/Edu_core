@@ -113,10 +113,10 @@ export function Header({
       )}
 
       {/* Breadcrumbs */}
-      <nav aria-label="Breadcrumb" className="flex-1 min-w-0">
-        <ol className="flex items-center gap-1.5 text-sm" role="list">
+      <nav aria-label="Breadcrumb" className="flex-1 min-w-0 overflow-hidden">
+        <ol className="flex items-center gap-1.5 text-sm min-w-0 overflow-hidden" role="list">
           {breadcrumbs.map((crumb, idx) => (
-            <li key={crumb.label} className="flex items-center gap-1.5">
+            <li key={crumb.label} className="flex items-center gap-1.5 min-w-0 overflow-hidden">
               {idx > 0 && (
                 <ChevronRight
                   className="w-3.5 h-3.5 text-muted-foreground/60 flex-shrink-0"

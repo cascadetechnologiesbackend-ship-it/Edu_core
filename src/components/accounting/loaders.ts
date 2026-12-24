@@ -24,13 +24,25 @@ export async function requireAccountingPage(
   }
   const user = authRes.user;
   if (!allowedRoles.includes(user.role)) {
-    redirect("/login");
+    const fallback =
+      user.role === "ACCOUNTANT"
+        ? "/school/fees-dashboard"
+        : user.role === "TEACHER"
+          ? "/teacher/dashboard"
+          : user.role === "PARENT"
+            ? "/parent/dashboard"
+            : user.role === "STUDENT"
+              ? "/student/dashboard"
+              : user.role === "DRIVER"
+                ? "/driver/dashboard"
+                : "/dashboard";
+    redirect(fallback);
   }
   const access = assertRouteAccess(user.role, routePath, {
     id: user.id,
     email: user.email,
   });
-  if (!access.allowed) redirect(access.redirectUrl || "/login");
+  if (!access.allowed) redirect(access.redirectUrl || "/school/fees-dashboard");
   return {
     ctx: {
       userId: user.id,
