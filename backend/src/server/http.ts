@@ -108,12 +108,37 @@ function parseTargetRoles(raw: string | undefined): string[] {
   return parsed.length > 0 ? parsed : ["ALL"];
 }
 
-function getClientIp(req: FastifyRequest): string {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (typeof forwarded === "string" && forwarded.trim()) {
-    return forwarded.split(",")[0]?.trim() || req.ip || "0.0.0.0";
+function parseTrustProxyConfig():
+  | boolean
+  | string[]
+  | ((address: string, hop: number) => boolean) {
+  const raw = process.env.TRUST_PROXY_HOPS?.trim();
+  if (!raw) {
+    // Default to 1 proxy hop in production (ALB/Nginx/Cloudflare), disabled locally
+    return process.env.NODE_ENV === "production"
+      ? (_address, hop) => hop <= 1
+      : false;
   }
-  return req.ip || "0.0.0.0";
+  const lower = raw.toLowerCase();
+  if (lower === "false" || lower === "0" || lower === "none") return false;
+  if (lower === "true") {
+    // Never allow unbounded trustProxy: true; coerce to single trusted hop
+    return (_address, hop) => hop <= 1;
+  }
+  if (/^\d+$/.test(raw)) {
+    const hops = Number.parseInt(raw, 10);
+    return hops > 0 ? (_address, hop) => hop <= hops : false;
+  }
+  const cidrs = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return cidrs.length > 0 ? cidrs : false;
+}
+
+function getClientIp(req: FastifyRequest): string {
+  // Rely strictly on Fastify's bounded trustProxy resolution (never parse raw X-Forwarded-For directly)
+  return req.ip || req.socket?.remoteAddress || "0.0.0.0";
 }
 
 function extractRequestTokens(req: FastifyRequest): {
@@ -171,7 +196,7 @@ function clearAuthCookies(reply: FastifyReply) {
 export async function buildBackendApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: process.env.NODE_ENV !== "test",
-    trustProxy: true,
+    trustProxy: parseTrustProxyConfig(),
     bodyLimit: 2 * 1024 * 1024, // 2 MiB default cap to mitigate oversized payload DoS
     connectionTimeout: 30_000,
     requestTimeout: 30_000,
