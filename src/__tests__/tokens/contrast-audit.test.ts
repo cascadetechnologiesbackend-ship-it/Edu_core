@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import { getLuminance, getContrastRatio, runContrastAudit, checkTokenTruth, checkStrictSurfaces } from "../../../../scripts/audit-design-tokens.mjs";
+import { getLuminance, getContrastRatio, runContrastAudit, checkTokenTruth, checkStrictSurfaces } from "../../../scripts/audit-design-tokens.mjs";
 
 describe("AD-L6: Mechanical Enforcement & Contrast Audit", () => {
   describe("Relative Luminance Calculation (WCAG 2.1 AA)", () => {
@@ -32,7 +32,7 @@ describe("AD-L6: Mechanical Enforcement & Contrast Audit", () => {
   describe("WCAG 2.1 AA Semantic Token Contrast Ratios", () => {
     it("satisfies contrast thresholds across all light and dark appearance pairings", () => {
       const results = runContrastAudit();
-      const failed = results.filter(r => !r.passed);
+      const failed = results.filter((r: { passed: boolean }) => !r.passed);
       expect(failed).toHaveLength(0);
     });
 
