@@ -63,16 +63,22 @@ export function generateRandomTempPassword(): string {
   const digits = "23456789";
   const specials = "!@#$%";
   const chars = uppers + lowers + digits + specials;
+  const pick = (pool: string, byteVal: number) => pool[byteVal % pool.length]!;
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const pwd = [
-    uppers[Math.floor(Math.random() * uppers.length)],
-    lowers[Math.floor(Math.random() * lowers.length)],
-    digits[Math.floor(Math.random() * digits.length)],
-    specials[Math.floor(Math.random() * specials.length)],
+    pick(uppers, bytes[0]!),
+    pick(lowers, bytes[1]!),
+    pick(digits, bytes[2]!),
+    pick(specials, bytes[3]!),
   ];
-  for (let i = 0; i < 4; i++) {
-    pwd.push(chars[Math.floor(Math.random() * chars.length)]);
+  for (let i = 4; i < 8; i++) {
+    pwd.push(pick(chars, bytes[i]!));
   }
-  return pwd.sort(() => Math.random() - 0.5).join("");
+  for (let i = pwd.length - 1; i > 0; i--) {
+    const j = bytes[i % bytes.length]! % (i + 1);
+    [pwd[i], pwd[j]] = [pwd[j]!, pwd[i]!];
+  }
+  return pwd.join("");
 }
 
 /**

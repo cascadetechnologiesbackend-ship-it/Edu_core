@@ -35,6 +35,8 @@
     "audit:lifecycle": "node scripts/audit-lifecycle-hygiene.mjs",
     "audit:d1-honesty": "node scripts/d1-honesty-scanner.mjs",
     "audit:tx-concurrency": "node scripts/audit-tx-concurrency.mjs",
+    "security:cbom": "node scripts/generate-cbom.mjs",
+    "security:audit-crypto": "node scripts/audit-crypto-policy.mjs",
     "db:bootstrap-app-role": "node scripts/bootstrap-app-role.mjs",
     "rehearse:exams": "tsx scripts/rehearse-offline-exams-e2e.ts",
     "version:auto": "node scripts/bump-version.mjs auto",

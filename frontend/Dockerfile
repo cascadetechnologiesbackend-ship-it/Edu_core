@@ -5,7 +5,7 @@
 #   - Ensure @schoolmitra/validators and @schoolmitra/entity-engine are resolvable
 #     via .npmrc (GitHub Packages / private npm) or ./vendor/*.tgz before `pnpm install`.
 
-FROM node:20-alpine AS base
+FROM node:22-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable && corepack prepare pnpm@9.7.0 --activate
@@ -28,7 +28,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV AUTH_SECRET="build-time-dummy-secret-at-least-32-chars-long"
 RUN pnpm run build
 
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

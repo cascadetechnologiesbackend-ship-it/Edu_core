@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +35,13 @@ for (const pkg of packages) {
 }
 
 console.log("\n✅ Compiled shared packages packed cleanly in dist-packages/:");
-for (const file of fs.readdirSync(outDir)) {
+const checksums = [];
+for (const file of fs.readdirSync(outDir).sort()) {
+  const full = path.join(outDir, file);
+  if (!fs.statSync(full).isFile()) continue;
+  const hash = crypto.createHash("sha512").update(fs.readFileSync(full)).digest("hex");
+  checksums.push(`${hash}  ${file}`);
   console.log(`  - dist-packages/${file}`);
 }
+fs.writeFileSync(path.join(outDir, "SHA512SUMS.txt"), checksums.join("\n") + "\n", "utf8");
+console.log("  - dist-packages/SHA512SUMS.txt");

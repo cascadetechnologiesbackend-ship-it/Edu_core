@@ -1,11 +1,14 @@
 import crypto from "crypto";
 
 function getDemoSigningSecret(): string {
-  return (
-    process.env.AUTH_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    "default-schoolmitra-auth-secret-key-32chars-min-len"
-  );
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "CRITICAL: AUTH_SECRET is missing in production. Refusing to sign demo launch tokens with fallback key.",
+    );
+  }
+  return "dev-only-schoolmitra-demo-token-secret-32b";
 }
 
 export interface DemoLaunchPayload {

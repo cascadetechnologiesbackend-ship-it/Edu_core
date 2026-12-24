@@ -1785,7 +1785,7 @@ async function handleImport(payload: ImportExportJobPayload): Promise<{
                     roleRaw === "TEACHER" || roleRaw === "ACCOUNTANT" ? roleRaw : "STAFF",
                     cleanPhone
                   );
-                  const passwordHash = await bcrypt.hash(tempPw, 10);
+                  const passwordHash = await bcrypt.hash(tempPw, 12);
                   const [createdUser] = await sp
                     .insert(users)
                     .values({

@@ -4,10 +4,13 @@ import fastifyCors from "@fastify/cors";
 import fastifyHelmet from "@fastify/helmet";
 import fastifyRateLimit from "@fastify/rate-limit";
 import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
-import { sql, eq } from "drizzle-orm";
+import { sql, eq, and, isNull } from "drizzle-orm";
 import { db } from "@schoolmitra/database";
-import { schools, users, userRoles, roles, superAdminUsers } from "@schoolmitra/database/schema";
+import { schools, users, userRoles, roles, superAdminUsers, persons, students } from "@schoolmitra/database/schema";
 import { staff, designations } from "@schoolmitra/database/schema";
+import { getPresignedDownloadUrl } from "@/lib/storage";
+import { changePasswordForActor } from "@/lib/account/accountService";
+import { hashToken } from "@/lib/auth/refreshToken";
 import { appRouter } from "./root";
 import { createTRPCContext } from "./trpc";
 import {
@@ -58,6 +61,11 @@ import {
 } from "../lib/dataExportService";
 import { exportPfEcrText } from "../lib/hr/hrService";
 import { getEligibleTeachers } from "../lib/academics/academicsCoreService";
+import {
+  getPublicPqcManifest,
+  verifyDocumentHybrid,
+  type HybridSignatureBundle,
+} from "../lib/pqc/pqcSuite";
 import { registerCheckpoint7Routes } from "./routes/checkpoint7Routes";
 import { generateAccountingExportForActor } from "../lib/accounting/accountingExportService";
 import {
@@ -472,6 +480,128 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
     }
   });
 
+  // Rate-limited, strictly non-enumerating password reset instructions endpoint
+  app.post(
+    "/api/auth/reset-password",
+    {
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "1 minute",
+        },
+      },
+    },
+    async (_req, reply) => {
+      return reply.code(200).send({
+        success: true,
+        message:
+          "If an account matches those details, please contact your School Administrator or HR Manager to issue a secure one-time password reset. For your security, we do not disclose whether an account exists.",
+      });
+    },
+  );
+
+  // ─── Post-Quantum Cryptography Public Verification Endpoints ─────────────────
+  app.get("/api/security/pqc-manifest", async (_req, reply) => {
+    return reply.code(200).send(getPublicPqcManifest());
+  });
+
+  app.post(
+    "/api/security/verify-proof",
+    {
+      bodyLimit: 32 * 1024, // 32 KiB cap prevents unauthenticated ML-DSA-65 CPU DoS
+      config: {
+        rateLimit: { max: 30, timeWindow: "1 minute" },
+      },
+    },
+    async (req, reply) => {
+      const body = (req.body || {}) as {
+        payload?: unknown;
+        proof?: HybridSignatureBundle;
+      };
+      if (
+        typeof body.payload !== "string" ||
+        body.payload.length === 0 ||
+        body.payload.length > 16 * 1024 ||
+        !body.proof ||
+        typeof body.proof !== "object" ||
+        body.proof.v !== "pqc-sig-v1" ||
+        typeof body.proof.digestHex !== "string" ||
+        typeof body.proof.ed25519SignatureB64 !== "string" ||
+        typeof body.proof.mlDsa65SignatureB64 !== "string"
+      ) {
+        return reply
+          .code(400)
+          .send({ valid: false, error: "Valid payload and pqc-sig-v1 proof are required." });
+      }
+      const manifest = getPublicPqcManifest();
+      if (!manifest.configured || !manifest.signingPublicKeys) {
+        return reply.code(503).send({
+          valid: false,
+          configured: false,
+          error: "PQC signing keys are not configured on this server.",
+        });
+      }
+      const valid = verifyDocumentHybrid(
+        body.payload,
+        body.proof,
+        manifest.signingPublicKeys,
+      );
+      return reply.code(200).send({
+        valid,
+        configured: true,
+        suite: manifest.suite.signature,
+        keyId: manifest.activeKeyId,
+      });
+    },
+  );
+
+  app.post("/api/profile/change-password", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    if (!session?.user?.id) {
+      return reply.code(401).send({ success: false, message: "Unauthorized" });
+    }
+    const body = (req.body || {}) as {
+      currentPassword?: string;
+      newPassword?: string;
+      confirmPassword?: string;
+    };
+    const cookies = (req.cookies || {}) as Record<string, string | undefined>;
+    const currentRefreshToken = cookies.schoolmitra_refresh || null;
+    const currentSessionTokenHash = currentRefreshToken ? hashToken(currentRefreshToken) : null;
+
+    return await runWithRequestAuthContext(
+      { session, rawImpersonationToken: impersonationToken },
+      async () => {
+        const res = await changePasswordForActor({
+          currentPassword: String(body.currentPassword || ""),
+          newPassword: String(body.newPassword || ""),
+          confirmPassword: String(body.confirmPassword || ""),
+          currentSessionTokenHash,
+        });
+        if (!res.success) {
+          const status = res.code === "FORBIDDEN" ? 403 : res.code === "NOT_FOUND" ? 404 : 400;
+          return reply.code(status).send(res);
+        }
+
+        const freshSessionToken = await signSessionToken({
+          ...session.user,
+          mustChangePassword: false,
+          sessionVersion: res.sessionVersion,
+        });
+        const ip = getClientIp(req);
+        const ua = String(req.headers["user-agent"] || "unknown");
+        const freshRefreshToken = await createRefreshSession(session.user.id, ip, ua);
+        setSessionCookie(reply, freshSessionToken);
+        setRefreshCookie(reply, freshRefreshToken);
+
+        return reply.code(200).send({
+          success: true,
+          message: res.message,
+        });
+      },
+    );
+  });
+
   app.get("/api/auth/me", async (req, reply) => {
     const { session, impersonationToken } = await resolveVerifiedSession(req);
     return await runWithRequestAuthContext(
@@ -526,6 +656,35 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
             }
           }
 
+          let image: string | null = null;
+          try {
+            const runScoped = <T>(cb: (tx: any) => Promise<T>) =>
+              ctx.schoolId ? withTenant(ctx.schoolId, cb) : withPlatformContext(cb);
+            const photoKey = await runScoped(async (tx) => {
+              const p = await tx.query.persons.findFirst({
+                where: and(eq(persons.userId, ctx.userId), isNull(persons.deletedAt)),
+                columns: { photoS3Key: true },
+              });
+              if (p?.photoS3Key) return p.photoS3Key;
+              if (ctx.schoolId) {
+                const st = await tx.query.staff.findFirst({
+                  where: and(eq(staff.userId, ctx.userId), isNull(staff.deletedAt)),
+                  columns: { photoS3Key: true },
+                });
+                if (st?.photoS3Key) return st.photoS3Key;
+                const stu = await tx.query.students.findFirst({
+                  where: and(eq(students.userId, ctx.userId), isNull(students.deletedAt)),
+                  columns: { photoS3Key: true },
+                });
+                if (stu?.photoS3Key) return stu.photoS3Key;
+              }
+              return null;
+            });
+            if (photoKey) {
+              image = await getPresignedDownloadUrl(photoKey, 900);
+            }
+          } catch {}
+
           return reply.code(200).send({
             user: {
               id: ctx.userId,
@@ -535,6 +694,7 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
               baseRole: liveSession.user.role,
               email: ctx.email,
               name: liveSession.user.name ?? null,
+              image,
               isActive: true,
               mustChangePassword: Boolean(liveSession.user.mustChangePassword),
               isDemo: Boolean(liveSession.user.isDemo),

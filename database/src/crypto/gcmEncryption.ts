@@ -44,19 +44,75 @@ const DERIVED_SEARCH_KEY = crypto.hkdfSync(
   32,
 );
 
+function parseKeyring(raw?: string): Record<string, Buffer> {
+  const map: Record<string, Buffer> = {};
+  if (!raw || !raw.trim()) return map;
+  const trimmed = raw.trim();
+  try {
+    if (trimmed.startsWith("{")) {
+      const parsed = JSON.parse(trimmed) as Record<string, string>;
+      for (const [kid, hex] of Object.entries(parsed)) {
+        if (typeof hex === "string" && /^[0-9a-fA-F]{64}$/.test(hex.trim())) {
+          map[kid.trim()] = Buffer.from(hex.trim(), "hex");
+        }
+      }
+      return map;
+    }
+  } catch {}
+  for (const entry of trimmed.split(",")) {
+    const idx = entry.indexOf(":");
+    if (idx <= 0) continue;
+    const kid = entry.slice(0, idx).trim();
+    const hex = entry.slice(idx + 1).trim();
+    if (kid && /^[0-9a-fA-F]{64}$/.test(hex)) {
+      map[kid] = Buffer.from(hex, "hex");
+    }
+  }
+  return map;
+}
+
 const KEY_MAP: Record<string, Buffer> = {
+  ...parseKeyring(process.env.ENCRYPTION_KEYRING),
   [ENCRYPTION_KEY_ID]: Buffer.from(ENCRYPTION_KEY, "hex"),
 };
 
 /**
+ * Derive a tenant-scoped 256-bit subkey using HKDF-SHA3-256 (fallback SHA-256).
+ */
+export function deriveTenantKey(schoolId: string, purpose = "pii-at-rest"): Buffer {
+  const master = KEY_MAP[ENCRYPTION_KEY_ID] || Buffer.from(ENCRYPTION_KEY, "hex");
+  const info = Buffer.from(`schoolmitra:${purpose}:${schoolId}`, "utf-8");
+  const salt = Buffer.from("schoolmitra-pqc-tenant-kdf-v3", "utf-8");
+  const okm = crypto.hkdfSync("sha3-256", master, salt, info, 32);
+  return Buffer.from(okm);
+}
+
+/**
  * Decrypts ciphertext.
  * Supports:
- * 1. Authenticated AES-256-GCM (v2:keyId:iv:tag:ciphertext or v2:iv:tag:ciphertext)
- * 2. Legacy unauthenticated AES-256-CBC (iv:ciphertext)
+ * 1. Crypto-agile v3 envelope (v3:aes256gcm:keyId:iv:tag:ciphertext)
+ * 2. Authenticated AES-256-GCM (v2:keyId:iv:tag:ciphertext or v2:iv:tag:ciphertext)
+ * 3. Legacy unauthenticated AES-256-CBC (iv:ciphertext)
  */
 export function decryptData(encryptedText: string | null): string | null {
   if (!encryptedText) return null;
   try {
+    if (encryptedText.startsWith("v3:")) {
+      const parts = encryptedText.split(":");
+      if (parts.length !== 6) return null;
+      const [, alg, keyId, ivHex, tagHex, cipherHex] = parts;
+      if (alg !== "aes256gcm" || !keyId || !ivHex || !tagHex || !cipherHex) return null;
+      const key = KEY_MAP[keyId] || Buffer.from(ENCRYPTION_KEY, "hex");
+      const iv = Buffer.from(ivHex, "hex");
+      const authTag = Buffer.from(tagHex, "hex");
+      const encrypted = Buffer.from(cipherHex, "hex");
+      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+      decipher.setAuthTag(authTag);
+      let decrypted = decipher.update(encrypted);
+      decrypted = Buffer.concat([decrypted, decipher.final()]);
+      return decrypted.toString("utf8");
+    }
+
     if (encryptedText.startsWith("v2:")) {
       const parts = encryptedText.split(":");
       let keyId = ENCRYPTION_KEY_ID;

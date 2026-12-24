@@ -3,21 +3,7 @@ import { db } from "./index";
 import { users, userRoles, roles, students, studentFamilyMembers, schools } from "./schema";
 import { eq, and, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
-import crypto from "crypto";
-
-const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || "e29ed7af4c54ed20a650cd257398652e3dc54b1fc4800b77900192c088532283";
-
-function encryptData(text: string) {
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv(
-    "aes-256-cbc",
-    Buffer.from(ENCRYPTION_KEY, "hex"),
-    iv,
-  );
-  let encrypted = cipher.update(text);
-  encrypted = Buffer.concat([encrypted, cipher.final()]);
-  return iv.toString("hex") + ":" + encrypted.toString("hex");
-}
+import { encryptData } from "./crypto/gcmEncryption";
 
 async function main() {
   console.log("=== SEEDING / SYNCHRONIZING PARENT USER ===");

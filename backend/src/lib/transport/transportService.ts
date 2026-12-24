@@ -963,7 +963,7 @@ export async function createDriverForActor(data: CreateDriverAccountInput): Prom
     data.email?.trim() || `${cleanMobile}@driver.schoolmitra.internal`
   ).toLowerCase();
   const defaultPassword = generateRoleTempPassword("DRIVER", cleanMobile);
-  const passwordHash = await bcrypt.hash(defaultPassword, 10);
+  const passwordHash = await bcrypt.hash(defaultPassword, 12);
 
   const txRes = await withTenant(school.id, async (tx) => {
     if (data.vehicleId) {
@@ -1289,4 +1289,204 @@ export async function getTransportDashboardMetricsForActor() {
     schoolName: school.name,
     metrics,
   };
+}
+
+export async function deleteVehicleForActor(vehicleId: string) {
+  const { user, school } = await requireTransportActor();
+
+  return await withTenant(school.id, async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(vehicles)
+      .where(and(eq(vehicles.id, vehicleId), eq(vehicles.schoolId, school.id)))
+      .limit(1);
+    if (!existing) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Vehicle not found in this school." });
+    }
+
+    const activeRoute = await tx
+      .select({ id: routes.id })
+      .from(routes)
+      .where(
+        and(
+          eq(routes.schoolId, school.id),
+          eq(routes.vehicleId, vehicleId),
+          eq(routes.isActive, true),
+        ),
+      )
+      .limit(1);
+
+    if (activeRoute.length > 0) {
+      return {
+        success: false,
+        message: "Cannot remove vehicle while it is assigned to an active route.",
+      };
+    }
+
+    await tx
+      .update(vehicles)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(and(eq(vehicles.id, vehicleId), eq(vehicles.schoolId, school.id)));
+
+    await tx.insert(auditLogs).values({
+      schoolId: school.id,
+      userId: user.userId,
+      userEmail: user.email || "[system]",
+      userRole: user.role,
+      action: "DELETE",
+      tableName: "vehicles",
+      recordId: vehicleId,
+      ipAddress: "0.0.0.0",
+      userAgent: "BackendRPC",
+      metadata: { action: "DEACTIVATE_VEHICLE", busNumber: existing.busNumber },
+    });
+
+    return { success: true };
+  });
+}
+
+export async function deleteRouteForActor(routeId: string) {
+  const { user, school } = await requireTransportActor();
+
+  return await withTenant(school.id, async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(routes)
+      .where(and(eq(routes.id, routeId), eq(routes.schoolId, school.id)))
+      .limit(1);
+    if (!existing) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Route not found in this school." });
+    }
+
+    const activePass = await tx
+      .select({ id: studentBusPasses.id })
+      .from(studentBusPasses)
+      .where(
+        and(
+          eq(studentBusPasses.schoolId, school.id),
+          eq(studentBusPasses.routeId, routeId),
+          eq(studentBusPasses.isActive, true),
+        ),
+      )
+      .limit(1);
+
+    if (activePass.length > 0) {
+      return {
+        success: false,
+        message: "Cannot remove route while active student bus passes exist on it.",
+      };
+    }
+
+    await tx
+      .update(routes)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(and(eq(routes.id, routeId), eq(routes.schoolId, school.id)));
+
+    await tx.insert(auditLogs).values({
+      schoolId: school.id,
+      userId: user.userId,
+      userEmail: user.email || "[system]",
+      userRole: user.role,
+      action: "DELETE",
+      tableName: "routes",
+      recordId: routeId,
+      ipAddress: "0.0.0.0",
+      userAgent: "BackendRPC",
+      metadata: { action: "DEACTIVATE_ROUTE", routeName: existing.routeName },
+    });
+
+    return { success: true };
+  });
+}
+
+export async function deleteRouteStopForActor(stopId: string) {
+  const { user, school } = await requireTransportActor();
+
+  return await withTenant(school.id, async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(routeStops)
+      .where(and(eq(routeStops.id, stopId), eq(routeStops.schoolId, school.id)))
+      .limit(1);
+    if (!existing) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Route stop not found in this school." });
+    }
+
+    const activePass = await tx
+      .select({ id: studentBusPasses.id })
+      .from(studentBusPasses)
+      .where(
+        and(
+          eq(studentBusPasses.schoolId, school.id),
+          eq(studentBusPasses.routeStopId, stopId),
+          eq(studentBusPasses.isActive, true),
+        ),
+      )
+      .limit(1);
+
+    if (activePass.length > 0) {
+      return {
+        success: false,
+        message: "Cannot remove stop while active student bus passes reference it.",
+      };
+    }
+
+    await tx
+      .delete(routeStops)
+      .where(and(eq(routeStops.id, stopId), eq(routeStops.schoolId, school.id)));
+
+    await tx.insert(auditLogs).values({
+      schoolId: school.id,
+      userId: user.userId,
+      userEmail: user.email || "[system]",
+      userRole: user.role,
+      action: "DELETE",
+      tableName: "route_stops",
+      recordId: stopId,
+      ipAddress: "0.0.0.0",
+      userAgent: "BackendRPC",
+      metadata: { action: "DELETE_ROUTE_STOP", stopName: existing.stopName },
+    });
+
+    return { success: true };
+  });
+}
+
+export async function revokeBusPassForActor(passId: string, reason?: string) {
+  const { user, school } = await requireTransportActor();
+
+  return await withTenant(school.id, async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(studentBusPasses)
+      .where(
+        and(eq(studentBusPasses.id, passId), eq(studentBusPasses.schoolId, school.id)),
+      )
+      .limit(1);
+    if (!existing) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Bus pass not found in this school." });
+    }
+
+    await tx
+      .update(studentBusPasses)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(
+        and(eq(studentBusPasses.id, passId), eq(studentBusPasses.schoolId, school.id)),
+      );
+
+    await tx.insert(auditLogs).values({
+      schoolId: school.id,
+      userId: user.userId,
+      userEmail: user.email || "[system]",
+      userRole: user.role,
+      action: "DELETE",
+      tableName: "student_bus_passes",
+      recordId: passId,
+      ipAddress: "0.0.0.0",
+      userAgent: "BackendRPC",
+      metadata: { action: "REVOKE_BUS_PASS", reason: reason?.trim() || null },
+    });
+
+    return { success: true };
+  });
 }
