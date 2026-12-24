@@ -568,6 +568,146 @@ export async function confirmMyTotpForActor(code: string) {
   };
 }
 
+const TOTP_RESET_ALLOWED_ROLES = new Set([
+  "SUPER_ADMIN",
+  "SCHOOL_ADMIN",
+  "PRINCIPAL",
+  "HR_MANAGER",
+]);
+
+export async function adminResetTotpForActor(input: {
+  targetUserId: string;
+  targetSchoolId?: string | undefined;
+  reason: string;
+}) {
+  const ctx = await requireAuth();
+  if (!TOTP_RESET_ALLOWED_ROLES.has(ctx.role)) {
+    return {
+      success: false as const,
+      code: "FORBIDDEN" as const,
+      message: "You do not have permission to reset 2FA for another user.",
+    };
+  }
+
+  const cleanReason = input.reason.trim();
+  if (cleanReason.length < 5) {
+    return {
+      success: false as const,
+      code: "BAD_REQUEST" as const,
+      message: "Please provide a short reason (at least 5 characters) for resetting 2FA.",
+    };
+  }
+
+  // Prevent self-reset via admin endpoint (must go through another authorized admin)
+  if (input.targetUserId === ctx.userId) {
+    return {
+      success: false as const,
+      code: "FORBIDDEN" as const,
+      message: "You cannot reset your own 2FA using the admin reset procedure.",
+    };
+  }
+
+  let effectiveSchoolId: string | null = null;
+  if (ctx.role === "SUPER_ADMIN") {
+    if (input.targetSchoolId) {
+      effectiveSchoolId = input.targetSchoolId;
+    } else {
+      const [found] = await withAuthContext(async (tx) => {
+        return await tx
+          .select({ schoolId: users.schoolId })
+          .from(users)
+          .where(eq(users.id, input.targetUserId))
+          .limit(1);
+      });
+      effectiveSchoolId = found?.schoolId ?? null;
+    }
+  } else {
+    // Tenant-scoped admins are strictly locked to their own verified schoolId
+    if (!ctx.schoolId) {
+      return {
+        success: false as const,
+        code: "FORBIDDEN" as const,
+        message: "Tenant context required.",
+      };
+    }
+    if (input.targetSchoolId && input.targetSchoolId !== ctx.schoolId) {
+      return {
+        success: false as const,
+        code: "FORBIDDEN" as const,
+        message: "Cross-tenant 2FA reset is not permitted.",
+      };
+    }
+    effectiveSchoolId = ctx.schoolId;
+  }
+
+  if (!effectiveSchoolId) {
+    return {
+      success: false as const,
+      code: "NOT_FOUND" as const,
+      message: "Target tenant user not found.",
+    };
+  }
+
+  const updated = await withTenant(effectiveSchoolId, async (tx) => {
+    const [row] = await tx
+      .update(users)
+      .set({
+        totpEnabled: false,
+        totpSecret: null,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(users.id, input.targetUserId),
+          eq(users.schoolId, effectiveSchoolId!),
+        ),
+      )
+      .returning({
+        id: users.id,
+        email: users.email,
+        sessionVersion: users.sessionVersion,
+      });
+    return row ?? null;
+  });
+
+  if (!updated) {
+    return {
+      success: false as const,
+      code: "NOT_FOUND" as const,
+      message: "User not found in the target school.",
+    };
+  }
+
+  try {
+    await revokeAllUserSessions(updated.id);
+  } catch (err) {
+    console.error("[adminResetTotp] Failed to revoke refresh sessions:", err);
+  }
+
+  await insertTenantAuditLogSafely({
+    schoolId: effectiveSchoolId,
+    userId: ctx.userId,
+    userEmail: ctx.email,
+    userRole: ctx.role,
+    action: "WRITE",
+    tableName: "users",
+    recordId: updated.id,
+    metadata: {
+      event: "TENANT_TOTP_RESET_BY_ADMIN",
+      targetUserEmail: updated.email,
+      reason: cleanReason.slice(0, 200),
+      sessionVersion: updated.sessionVersion,
+    },
+  });
+
+  return {
+    success: true as const,
+    userId: updated.id,
+    message: "Two-factor authentication has been reset and active sessions were revoked.",
+  };
+}
+
 // ─── Public Account Claim ─────────────────────────────────────────────────────
 
 export async function claimParentAccountPublic(data: {
