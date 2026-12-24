@@ -2,7 +2,8 @@
 
 import React from "react";
 import { useOnboarding, BOARD_DISPLAY_DATA, BoardType } from "../onboardContext";
-import { GraduationCap, Award, BookOpen, Globe2, Compass, CheckCircle2 } from "lucide-react";
+import { STATE_PACK_LIST } from "@/lib/curriculumPresets";
+import { GraduationCap, Award, BookOpen, Globe2, Compass, CheckCircle2, MapPin } from "lucide-react";
 
 const BOARD_ICONS: Record<BoardType, React.ReactNode> = {
   CBSE: <GraduationCap className="w-6 h-6 text-semantic-interactive" />,
@@ -13,7 +14,7 @@ const BOARD_ICONS: Record<BoardType, React.ReactNode> = {
 };
 
 export function Step1Board() {
-  const { board, handleBoardSelect } = useOnboarding();
+  const { board, handleBoardSelect, stateCode, handleStateCodeSelect } = useOnboarding();
   const boards: BoardType[] = ["CBSE", "ICSE", "STATE_BOARD", "IGCSE", "IB"];
 
   return (
@@ -80,6 +81,64 @@ export function Step1Board() {
           );
         })}
       </div>
+
+      {/* State Curriculum Pack Picker (shown immediately when STATE_BOARD is selected) */}
+      {board === "STATE_BOARD" && (
+        <div className="p-5 rounded-2xl bg-card border border-semantic-interactive/30 space-y-4 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-semantic-interactive" />
+              <h3 className="text-sm font-bold text-foreground">
+                Select State Curriculum Pack
+              </h3>
+            </div>
+            <span className="text-[11px] text-muted-foreground">
+              Cascades to session calendar, regional languages (L1/L2/L3), and wing subjects
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {STATE_PACK_LIST.map((pack) => {
+              const active = stateCode === pack.code;
+              return (
+                <button
+                  key={pack.code}
+                  type="button"
+                  onClick={() => handleStateCodeSelect(pack.code)}
+                  className={`p-3.5 rounded-xl border text-left transition-all ${
+                    active
+                      ? "bg-semantic-interactive/10 border-semantic-interactive ring-1 ring-semantic-interactive/40"
+                      : "bg-muted/30 border-border/40 hover:border-semantic-interactive/40 hover:bg-muted/60"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-xs text-foreground">
+                      {pack.name}
+                    </span>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border/40">
+                      {pack.code}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-1 leading-snug">
+                    {pack.boardLabel}
+                  </p>
+                  <div className="mt-2 pt-2 border-t border-border/30 flex items-center justify-between text-[10px] text-muted-foreground">
+                    <span>
+                      Session:{" "}
+                      <strong className="text-foreground">
+                        {pack.defaultSessionKey === "JUN_MAY" ? "Jun–May" : "Apr–Mar"}
+                      </strong>
+                    </span>
+                    <span>
+                      L1: <strong className="text-foreground">{pack.defaultLanguageSlots.L1}</strong>
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

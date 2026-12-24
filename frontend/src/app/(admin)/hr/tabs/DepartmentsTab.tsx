@@ -2,9 +2,10 @@
 
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Search, PlusCircle, Trash2, Building2 } from "lucide-react";
+import { Search, PlusCircle, Trash2, Building2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { AppModal } from "@/components/ui/AppModal";
+import { DepartmentPackPicker } from "../components/DepartmentPackPicker";
 import {
   createDepartment,
   updateDepartment,
@@ -26,7 +27,7 @@ export function DepartmentsTab({
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [modalType, setModalType] = useState<"create" | "edit" | null>(null);
+  const [modalType, setModalType] = useState<"create" | "edit" | "packs" | null>(null);
   const [deptForm, setDeptForm] = useState<{ id?: string; name: string }>({ name: "" });
 
   const filteredDepartments = useMemo(() => {
@@ -113,21 +114,42 @@ export function DepartmentsTab({
         </div>
 
         {isAuthorizedHR && (
-          <button
-            type="button"
-            onClick={() => {
-              setDeptForm({ name: "" });
-              setModalType("create");
-            }}
-            className="flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-md self-start md:self-auto"
-          >
-            <PlusCircle className="w-4 h-4" />
-            Add Department
-          </button>
+          <div className="flex items-center gap-2 self-start md:self-auto">
+            <button
+              type="button"
+              onClick={() => setModalType("packs")}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#007AFF]/30 bg-[#007AFF]/10 text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/15 transition-all"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Quick-Add Packs
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDeptForm({ name: "" });
+                setModalType("create");
+              }}
+              className="flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-md"
+            >
+              <PlusCircle className="w-4 h-4" />
+              Add Department
+            </button>
+          </div>
         )}
       </div>
 
       {/* Table */}
+      {modalType === "packs" && (
+        <DepartmentPackPicker
+          existingDepartmentNames={departments.map((d) => d.name)}
+          onSeeded={() => {
+            router.refresh();
+            onRefresh?.();
+          }}
+          onClose={() => setModalType(null)}
+        />
+      )}
+
       <div className="bg-white dark:bg-card rounded-2xl border border-gray-200 dark:border-border/40 overflow-hidden shadow-xs">
         <div className="p-4 border-b border-gray-100 dark:border-border/40 bg-[#F5F5F7] dark:bg-[#1C1C1E] dark:bg-muted/30">
           <h3 className="font-bold text-xs uppercase tracking-wider text-gray-700 dark:text-gray-300">
@@ -228,7 +250,7 @@ export function DepartmentsTab({
 
       {/* Create / Edit Modal */}
       <AppModal
-        open={modalType !== null}
+        open={modalType === "create" || modalType === "edit"}
         onClose={() => setModalType(null)}
         size="sm"
         title={modalType === "create" ? "Add Department" : "Rename Department"}

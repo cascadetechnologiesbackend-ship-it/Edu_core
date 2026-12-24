@@ -60,6 +60,28 @@ export async function getDepartments(): Promise<{
   }
 }
 
+export async function seedDepartmentRolePresets(packKeys: string[]): Promise<{
+  success: boolean;
+  message?: string;
+  createdDepartments: number;
+  createdDesignations: number;
+  skippedDepartments: number;
+  skippedDesignations: number;
+}> {
+  try {
+    return await trpcMutation("hr.seedDepartmentRolePresets", { packKeys });
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || "Failed to add department packs.",
+      createdDepartments: 0,
+      createdDesignations: 0,
+      skippedDepartments: 0,
+      skippedDesignations: 0,
+    };
+  }
+}
+
 export async function createDepartment(
   input: { name: string; hodUserId?: string } | string,
 ): Promise<{ success: boolean; department?: any; message?: string }> {

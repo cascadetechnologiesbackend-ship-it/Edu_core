@@ -5,7 +5,7 @@ import { render, screen } from "@testing-library/react";
 import { Step8Completion } from "../steps/Step8Completion";
 import { OnboardingProvider } from "../onboardContext";
 
-describe("Phase D1-L2: Step 8 Completion & Day One Cockpit Handoff", () => {
+describe("Phase D1-L2: Step 8 Completion & Role-First Day One Handoff", () => {
   it("renders the primary action button routing directly to /admin/day-one?welcome=true", () => {
     render(
       <OnboardingProvider>
@@ -19,7 +19,7 @@ describe("Phase D1-L2: Step 8 Completion & Day One Cockpit Handoff", () => {
     expect(screen.getByText("Enter Day One Cockpit")).toBeDefined();
   });
 
-  it("eliminates empty dashboard drops and renders explicit Day One setup shortcuts", () => {
+  it("renders the role-first Day One sequence (Leadership -> HR Staff -> Students) with secondary spreadsheet links", () => {
     const { container } = render(
       <OnboardingProvider>
         <Step8Completion />
@@ -31,9 +31,13 @@ describe("Phase D1-L2: Step 8 Completion & Day One Cockpit Handoff", () => {
     // Primary action
     expect(links).toContain("/admin/day-one?welcome=true");
 
-    // Completing shortcuts
-    expect(links).toContain("/school/import-center?tab=staff");
-    expect(links).toContain("/school/import-center?tab=students");
+    // Role-first Day One sequence
+    expect(links).toContain("/settings/roles?tab=stewards");
+    expect(links).toContain("/hr?tab=directory&action=add");
+    expect(links).toContain("/admissions/new");
+
+    // Quiet secondary links remain accessible
+    expect(links).toContain("/school/import-center");
     expect(links).toContain("/school/fee-structures");
 
     // Zero empty dashboard drops

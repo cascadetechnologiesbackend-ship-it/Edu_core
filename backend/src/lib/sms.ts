@@ -115,7 +115,8 @@ export async function sendSMSWithStatus(
 
   // Demo mode safeguard: short-circuit synthetic demo numbers (+91 981100xxxx, +91 980000xxxx)
   if (formattedMobile.startsWith("+91981100") || formattedMobile.startsWith("+91980000")) {
-    console.log("[SMS DEMO SHORT-CIRCUIT]", { mobile: formattedMobile, message });
+    const redactedMsg = message.replace(/(Temp\s*[Pp]assword\s*:\s*)\S+/g, "$1[REDACTED]");
+    console.log("[SMS DEMO SHORT-CIRCUIT]", { mobile: formattedMobile, message: redactedMsg });
     return {
       delivered: true,
       messageId: `demo-mock-sms-${Date.now()}`,
@@ -124,8 +125,9 @@ export async function sendSMSWithStatus(
   }
 
   if (!isSmsConfigured()) {
+    const redactedMsg = message.replace(/(Temp\s*[Pp]assword\s*:\s*)\S+/g, "$1[REDACTED]");
     console.warn(
-      `[SMS Service] [UNCONFIGURED] Would have sent: "${message}" to ${formattedMobile}`
+      `[SMS Service] [UNCONFIGURED] Would have sent: "${redactedMsg}" to ${formattedMobile}`
     );
     return {
       delivered: false,

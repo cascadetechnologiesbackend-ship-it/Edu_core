@@ -1,7 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
+  ArrowRight,
   Award,
   CheckCircle2,
   KeyRound,
@@ -35,12 +38,21 @@ export function StewardshipStudio({
   onRefresh,
   onResetCredentials,
 }: StewardshipStudioProps) {
+  const searchParams = useSearchParams();
   const [sheetRole, setSheetRole] = useState<"PRINCIPAL" | "HR_MANAGER" | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const appointParam = searchParams.get("appoint")?.toUpperCase();
+    if (appointParam === "PRINCIPAL" || appointParam === "HR_MANAGER") {
+      setSheetRole(appointParam);
+    }
+  }, [searchParams]);
 
   const principalSeats = stewardSeats.filter((s) => s.seatRole === "PRINCIPAL");
   const primaryPrincipal = principalSeats.find((s) => !s.isActing) || principalSeats[0] || null;
   const hrSeats = stewardSeats.filter((s) => s.seatRole === "HR_MANAGER");
+  const hasAnySteward = Boolean(primaryPrincipal || hrSeats.length > 0);
 
   const handleRevoke = async (seat: StewardSeatItem) => {
     const reason = prompt(`Enter governance reason to revoke ${seat.fullName}'s ${seat.seatRole} seat:`);
@@ -79,6 +91,32 @@ export function StewardshipStudio({
           </p>
         </div>
       </div>
+
+      {/* Next Step Handoff Banner once leadership seats are appointed */}
+      {hasAnySteward && (
+        <div className="rounded-2xl p-4 bg-[#007AFF]/8 dark:bg-[#0A84FF]/12 border border-[#007AFF]/20 dark:border-[#0A84FF]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-[#007AFF]/15 text-[#007AFF] dark:text-[#0A84FF] flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-foreground">
+                Leadership seats are ready — next, add teaching &amp; non-teaching staff by department
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                HR can seed standard school departments and add teachers, drivers, accountants &amp; librarians with SMS/WhatsApp app links.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/hr?tab=directory&action=add"
+            className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#007AFF] dark:bg-[#0A84FF] text-white text-xs font-semibold hover:opacity-95 transition"
+          >
+            <span>Open HR Setup</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      )}
 
       {/* Two Hero Seat Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

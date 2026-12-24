@@ -26,6 +26,8 @@ import {
 } from "@/lib/tempPassword";
 import { generateEmployeeCode, normalizeEmployeeCode } from "@/lib/sequenceGenerator";
 import { sendStaffWelcomeNotification } from "@/lib/notifications";
+import { dispatchRoleOnboardingCredentials } from "@/lib/notifications/roleOnboardingDispatch";
+import { getRolePwaInstallUrl } from "@schoolmitra/validators";
 import bcrypt from "bcryptjs";
 import { getClientRequestContext } from "@/lib/requestContext";
 import { insertTenantAuditLogSafely } from "@/lib/auditLogger";
@@ -764,20 +766,37 @@ export async function resetStaffCredentialAction(input: {
     const defaultDashboard = ROLE_CONFIGS[primaryRole]?.defaultDashboard || "/dashboard";
     const baseUrl =
       process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.APP_URL ||
       process.env.NEXT_PUBLIC_PWA_URL ||
-      process.env.NEXTAUTH_URL ||
-      "https://app.schoolmitra.in";
+      "http://localhost:3002";
     const cleanPhone = phone.replace(/\D/g, "").slice(-10);
+    const installUrl = getRolePwaInstallUrl(primaryRole, baseUrl);
 
-    const delivery = await sendStaffWelcomeNotification({
-      staffName: fullName,
-      staffEmail: targetUser.email,
-      ...(cleanPhone.length === 10 ? { staffMobile: cleanPhone } : {}),
+    const dispatchRes = await dispatchRoleOnboardingCredentials({
       schoolName: school.name,
-      roleDisplayName,
-      portalUrl: `${baseUrl}/login`,
+      recipientName: fullName,
+      role: primaryRole,
+      roleTitle: roleDisplayName,
+      loginId: targetUser.email,
       tempPassword,
+      ...(cleanPhone.length === 10 ? { mobile: cleanPhone } : {}),
+      baseUrl,
     });
+
+    const delivery = {
+      whatsapp: {
+        delivered: dispatchRes.whatsapp === "sent",
+        ...(dispatchRes.whatsapp === "skipped" ? { unconfigured: true } : {}),
+        ...(dispatchRes.whatsappError ? { error: dispatchRes.whatsappError } : {}),
+      },
+      sms: {
+        delivered: dispatchRes.sms === "sent",
+        ...(dispatchRes.sms === "skipped" ? { unconfigured: true } : {}),
+        ...(dispatchRes.smsError ? { error: dispatchRes.smsError } : {}),
+      },
+      channelStatus: dispatchRes,
+      installUrl,
+    };
 
     await logRbacAudit(ctx, "WRITE", "users", targetUser.id, {
       action: "RESET_STAFF_CREDENTIALS",
@@ -785,6 +804,7 @@ export async function resetStaffCredentialAction(input: {
       reason: trimmedReason,
       whatsappDelivered: delivery.whatsapp.delivered,
       smsDelivered: delivery.sms.delivered,
+      maskedMobile: dispatchRes.maskedMobile,
     });
 
     return {
@@ -796,6 +816,7 @@ export async function resetStaffCredentialAction(input: {
         tempPassword,
         roleDisplayName,
         dashboardUrl: defaultDashboard,
+        installUrl,
       },
     };
   } catch (err: any) {
@@ -1096,16 +1117,37 @@ export async function appointStewardAction(input: AppointStewardInput) {
       sms: { delivered: false, unconfigured: true },
     };
 
+    const installUrl = getRolePwaInstallUrl(seatRole, baseUrl);
+    let dispatchRes: Awaited<ReturnType<typeof dispatchRoleOnboardingCredentials>> = {
+      sms: "skipped",
+      whatsapp: "skipped",
+      installUrl,
+      maskedMobile: null,
+    };
+
     if (generatedTempPassword) {
-      delivery = await sendStaffWelcomeNotification({
-        staffName: stewardName,
-        staffEmail: stewardEmail,
-        ...(stewardMobile ? { staffMobile: stewardMobile } : {}),
+      dispatchRes = await dispatchRoleOnboardingCredentials({
         schoolName: school.name,
-        roleDisplayName,
-        portalUrl: `${baseUrl}/login`,
+        recipientName: stewardName,
+        role: seatRole,
+        roleTitle: roleDisplayName,
+        loginId: stewardEmail,
         tempPassword: generatedTempPassword,
+        ...(stewardMobile ? { mobile: stewardMobile } : {}),
+        baseUrl,
       });
+      delivery = {
+        whatsapp: {
+          delivered: dispatchRes.whatsapp === "sent",
+          ...(dispatchRes.whatsapp === "skipped" ? { unconfigured: true } : {}),
+          ...(dispatchRes.whatsappError ? { error: dispatchRes.whatsappError } : {}),
+        },
+        sms: {
+          delivered: dispatchRes.sms === "sent",
+          ...(dispatchRes.sms === "skipped" ? { unconfigured: true } : {}),
+          ...(dispatchRes.smsError ? { error: dispatchRes.smsError } : {}),
+        },
+      };
     }
 
     await logRbacAudit(ctx, "WRITE", "school_stewardships", stewardUserId, {
@@ -1116,6 +1158,9 @@ export async function appointStewardAction(input: AppointStewardInput) {
       generationMode: input.employeeCode?.trim() ? "MANUAL" : "AUTO",
       handoverFromUserId,
       reason: trimmedReason,
+      smsStatus: dispatchRes.sms,
+      whatsappStatus: dispatchRes.whatsapp,
+      maskedMobile: dispatchRes.maskedMobile,
     });
 
     try {
@@ -1145,9 +1190,11 @@ export async function appointStewardAction(input: AppointStewardInput) {
         seatRole,
         roleDisplayName,
         landingPath: ROLE_CONFIGS[seatRole]?.defaultDashboard || "/dashboard",
+        installUrl,
         handoverCompleted: Boolean(handoverFromUserId),
         tempPassword: generatedTempPassword,
         delivery,
+        channelStatus: dispatchRes,
       },
     };
   } catch (err: any) {

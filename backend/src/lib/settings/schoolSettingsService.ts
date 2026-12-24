@@ -39,6 +39,7 @@ import {
 } from "@schoolmitra/database/schema";
 import { eq, and, asc, desc, sql } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
+import { invalidateSchoolCache } from "@/lib/schoolCache";
 import { z } from "zod";
 import {
   createSchoolSchema,
@@ -184,6 +185,8 @@ export async function updateSchoolProfile(data: SchoolProfileUpdateInput) {
     await tx.update(schools).set(updatePayload).where(eq(schools.id, school.id));
   });
 
+  await invalidateSchoolCache(school.id);
+
   return await getSchoolProfile();
 }
 
@@ -251,6 +254,11 @@ export async function setupSchool(data: z.infer<typeof wizardSchema>) {
   const school = await requireSchool(ctx);
 
   const validatedData = wizardSchema.parse(data);
+  const startDt = new Date(validatedData.academicYearStart);
+  const endDt = new Date(validatedData.academicYearEnd);
+  if (Number.isNaN(startDt.getTime()) || Number.isNaN(endDt.getTime()) || startDt >= endDt) {
+    throw new Error("Academic year start date must be earlier than the end date.");
+  }
 
   await withTenant(school.id, async (tx) => {
     const db = getDb();
@@ -324,6 +332,8 @@ export async function setupSchool(data: z.infer<typeof wizardSchema>) {
       });
     }
   });
+
+  await invalidateSchoolCache(school.id);
 
   return { success: true };
 }

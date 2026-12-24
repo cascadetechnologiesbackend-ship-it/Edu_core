@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { toast } from "sonner";
 import dynamic from "next/dynamic";
 import { AppleSelect } from "./components/AppleSelect";
 import { AppleDobPicker } from "./components/AppleDobPicker";
@@ -341,10 +342,11 @@ export function AdmissionsWizard({
     setLoading(false);
 
     if (res.success) {
-      alert(
-        `Application submitted successfully! Application No: ${res.applicationNumber}`,
+      toast.success(
+        `Application submitted! Application No: ${res.applicationNumber}`,
+        { duration: 6000 },
       );
-      window.location.href = "/admissions/new";
+      window.location.href = "/admissions";
     } else {
       setError(res.message || "Submission failed");
     }

@@ -4,6 +4,14 @@ import {
   blueprintSummary,
   getBlueprint,
 } from "@/lib/examBoardBlueprints";
+import {
+  buildAcademicSessionPresets,
+  buildDeduplicatedStreamSubjects,
+  buildWingSubjectCatalogForBoard,
+  generateRandomCaptcha,
+  getDefaultSessionForBoardAndState,
+  resolveLanguageSlotChange,
+} from "@/lib/curriculumPresets";
 
 describe("Onboarding Wizard - Blueprint Live Preview & Footprint Calculations", () => {
   const K10_CLASSES = [
@@ -81,6 +89,71 @@ describe("Onboarding Wizard - Blueprint Live Preview & Footprint Calculations", 
 
       const totalRules = Object.values(summary.gradeRuleCountsByGroup).reduce((a, b) => a + b, 0);
       expect(totalRules).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("Onboarding Wizard - Official Wing-Wise Curriculum, Languages, Streams & Session Presets", () => {
+  it("keeps Pre-Primary (NURSERY_UKG) strictly play-based with zero Science/SST/Third Language", () => {
+    const kaCatalog = buildWingSubjectCatalogForBoard("STATE_BOARD", "KA");
+    const prePrimaryCodes = kaCatalog
+      .filter((s) => s.applicableClassGroups.includes("NURSERY_UKG"))
+      .map((s) => s.code);
+
+    expect(prePrimaryCodes).toContain("FLIT");
+    expect(prePrimaryCodes).toContain("FNUM");
+    expect(prePrimaryCodes).not.toContain("SCI");
+    expect(prePrimaryCodes).not.toContain("SST");
+    expect(prePrimaryCodes).not.toContain("PHY");
+    expect(prePrimaryCodes).not.toContain("CHEM");
+    expect(prePrimaryCodes).not.toContain("HIN");
+  });
+
+  it("seeds Karnataka STATE_BOARD with Jun-May session and KAN/ENG/HIN language slots", () => {
+    const session = getDefaultSessionForBoardAndState("STATE_BOARD", "KA", new Date("2026-07-01"));
+    expect(session.key).toBe("JUN_MAY");
+    expect(session.startDate).toBe("2026-06-01");
+    expect(session.endDate).toBe("2027-05-31");
+
+    const presets = buildAcademicSessionPresets(new Date("2026-07-01"));
+    expect(presets.map((p) => p.key)).toEqual(["APR_MAR", "JUN_MAY", "AUG_JUN", "NEXT_APR_MAR"]);
+
+    const kaCatalog = buildWingSubjectCatalogForBoard("STATE_BOARD", "KA");
+    const class10Langs = kaCatalog
+      .filter((s) => s.type === "LANGUAGE" && s.applicableClassGroups.includes("CLASS_9_10"))
+      .map((s) => s.code);
+    expect(class10Langs).toEqual(["KAN", "ENG", "HIN"]);
+  });
+
+  it("auto-swaps language slots so duplicate subject codes never collide across L1/L2/L3", () => {
+    const initial = { L1: "KAN", L2: "ENG", L3: "HIN" };
+    // Setting L1 to ENG swaps KAN into L2
+    const swapped = resolveLanguageSlotChange(initial, "L1", "ENG");
+    expect(swapped).toEqual({ L1: "ENG", L2: "KAN", L3: "HIN" });
+    expect(new Set(Object.values(swapped)).size).toBe(3);
+  });
+
+  it("deduplicates shared subjects across Class 11-12 / PUC streams", () => {
+    const streamSubjects = buildDeduplicatedStreamSubjects(["PCMB", "PCMC", "CEBA", "SEBA", "HEPS"]);
+    const codes = streamSubjects.map((s) => s.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    expect(codes).toContain("PHY");
+    expect(codes).toContain("CHEM");
+    expect(codes).toContain("MATH");
+    expect(codes).toContain("ECON");
+    expect(codes).toContain("ACC");
+    expect(codes).toContain("BST");
+    expect(codes.filter((c) => c === "PHY").length).toBe(1);
+    expect(codes.filter((c) => c === "ECON").length).toBe(1);
+  });
+
+  it("generates randomized arithmetic captcha challenges within 1..9", () => {
+    for (let i = 0; i < 25; i++) {
+      const { num1, num2 } = generateRandomCaptcha();
+      expect(num1).toBeGreaterThanOrEqual(1);
+      expect(num1).toBeLessThanOrEqual(9);
+      expect(num2).toBeGreaterThanOrEqual(1);
+      expect(num2).toBeLessThanOrEqual(9);
     }
   });
 });
