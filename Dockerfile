@@ -1,7 +1,7 @@
 # Dockerfile for educore-data (@schoolmitra/database)
 # Standalone PostgreSQL schema, Drizzle migrations & seeder runner
 
-FROM node:20-alpine AS base
+FROM node:22-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable && corepack prepare pnpm@9.7.0 --activate
@@ -15,7 +15,7 @@ FROM deps AS builder
 COPY . .
 RUN pnpm run build && pnpm run type-check
 
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable && corepack prepare pnpm@9.7.0 --activate

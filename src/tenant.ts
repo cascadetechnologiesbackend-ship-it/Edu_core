@@ -42,18 +42,34 @@ export class TenantSecurityService {
     );
   }
 
+  private static getKeyringSecrets(): string[] {
+    const list: string[] = [];
+    const rawRing = process.env["DATABASE_TENANT_HMAC_KEYRING"];
+    if (rawRing && rawRing.trim()) {
+      for (const entry of rawRing.split(",")) {
+        const idx = entry.indexOf(":");
+        const val = idx > 0 ? entry.slice(idx + 1).trim() : entry.trim();
+        if (val) list.push(val);
+      }
+    }
+    const primary = this.getSigningSecret();
+    if (!list.includes(primary)) list.unshift(primary);
+    return list;
+  }
+
   public static generateTenantCapability(
     schoolId: string,
     actorId: string,
     sessionId: string,
     ttlSeconds: number = 300,
+    alg: "sha256" | "sha512" = "sha256",
   ): TenantCapability {
     const secret = this.getSigningSecret();
     const expiresAt = Math.floor(Date.now() / 1000) + ttlSeconds;
     // Canonical format strictly shared with PostgreSQL: school_id:actor_id:session_id:expires_at
     const message = `${schoolId}:${actorId}:${sessionId}:${expiresAt}`;
     const token = crypto
-      .createHmac("sha256", Buffer.from(secret, "utf8"))
+      .createHmac(alg, Buffer.from(secret, "utf8"))
       .update(Buffer.from(message, "utf8"))
       .digest("hex");
 
@@ -76,17 +92,21 @@ export class TenantSecurityService {
     if (expiresAt < Math.floor(Date.now() / 1000)) {
       return false;
     }
-    const secret = this.getSigningSecret();
     const message = `${schoolId}:${actorId}:${sessionId}:${expiresAt}`;
-    const expected = crypto
-      .createHmac("sha256", Buffer.from(secret, "utf8"))
-      .update(Buffer.from(message, "utf8"))
-      .digest("hex");
-
-    if (expected.length !== token.length) {
-      return false;
+    const alg: "sha256" | "sha512" = token.length === 128 ? "sha512" : "sha256";
+    for (const secret of this.getKeyringSecrets()) {
+      const expected = crypto
+        .createHmac(alg, Buffer.from(secret, "utf8"))
+        .update(Buffer.from(message, "utf8"))
+        .digest("hex");
+      if (
+        expected.length === token.length &&
+        crypto.timingSafeEqual(Buffer.from(expected, "utf8"), Buffer.from(token, "utf8"))
+      ) {
+        return true;
+      }
     }
-    return crypto.timingSafeEqual(Buffer.from(expected, "utf8"), Buffer.from(token, "utf8"));
+    return false;
   }
 }
 
