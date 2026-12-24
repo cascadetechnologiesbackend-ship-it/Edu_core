@@ -22,6 +22,7 @@ import {
   invalidateFinanceTags,
 } from "@/lib/financeCache";
 import { autoAssignFeeStructuresForClass } from "@/lib/feeAssignmentEngine";
+import { postFeeInvoiceAccrualVoucher } from "@/lib/erpAccountingPostingService";
 import { getLateFeePolicy, updateLateFeePolicy } from "@/lib/feeHardeningService";
 import type { LateFeePolicyInput } from "@schoolmitra/validators";
 
@@ -770,6 +771,15 @@ export async function assignFeeStructureForActor(input: {
     let generatedCount = 0;
 
     if (input.autoGenerateInvoices) {
+      const feeHeadRow = await tx.query.feeHeads.findFirst({
+        where: and(
+          eq(feeHeads.id, input.feeHeadId),
+          eq(feeHeads.schoolId, school.id),
+        ),
+        columns: { category: true },
+      });
+      const isRefundableHead = feeHeadRow?.category === "REFUNDABLE";
+
       const classStudents = await tx.query.students.findMany({
         where: and(
           eq(students.schoolId, school.id),
@@ -825,23 +835,42 @@ export async function assignFeeStructureForActor(input: {
           const netPaise = Math.max(0, amountPaise - discountPaise);
 
           const invNum = `INV-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-          await tx.insert(feeInvoices).values({
-            invoiceNumber: invNum,
-            schoolId: school.id,
-            studentId: st.id,
-            academicYearId: input.academicYearId,
-            feeStructureId: structureId,
-            grossAmount: fromPaise(amountPaise),
-            discountAmount: fromPaise(discountPaise),
-            lateFeeAmount: "0.00",
-            taxAmount: "0.00",
-            netAmount: fromPaise(netPaise),
-            paidAmount: "0.00",
-            balanceAmount: fromPaise(netPaise),
-            dueDate,
-            term,
-            status: "PENDING",
-          });
+          const [insertedInv] = await tx
+            .insert(feeInvoices)
+            .values({
+              invoiceNumber: invNum,
+              schoolId: school.id,
+              studentId: st.id,
+              academicYearId: input.academicYearId,
+              feeStructureId: structureId,
+              grossAmount: fromPaise(amountPaise),
+              discountAmount: fromPaise(discountPaise),
+              lateFeeAmount: "0.00",
+              taxAmount: "0.00",
+              netAmount: fromPaise(netPaise),
+              paidAmount: "0.00",
+              balanceAmount: fromPaise(netPaise),
+              dueDate,
+              term,
+              status: "PENDING",
+            })
+            .returning({ id: feeInvoices.id });
+          if (insertedInv?.id && netPaise > 0) {
+            await postFeeInvoiceAccrualVoucher(
+              school.id,
+              {
+                invoiceId: insertedInv.id,
+                studentId: st.id,
+                invoiceNumber: invNum,
+                netAmount: fromPaise(netPaise),
+                taxAmount: "0.00",
+                isRefundable: isRefundableHead,
+                academicYearId: input.academicYearId,
+              },
+              ctx.userId,
+              tx,
+            );
+          }
           generatedCount++;
         }
       }

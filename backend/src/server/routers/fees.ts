@@ -5,7 +5,7 @@ import {
   financeReadProcedure,
   financeWriteProcedure,
   principalProcedure,
-  protectedProcedure,
+  superAdminProcedure,
 } from "../trpc";
 import {
   createConcessionRequestSchema,
@@ -403,7 +403,7 @@ export const feesRouter = createTRPCRouter({
     .input(z.object({ ayId: z.string().optional() }).optional())
     .query(({ input }) => getFeesDashboardPageDataForActor(input?.ayId)),
 
-  toggleAcademicYearFiscalLock: protectedProcedure
+  toggleAcademicYearFiscalLock: superAdminProcedure
     .input(
       z.object({
         academicYearId: z.string(),

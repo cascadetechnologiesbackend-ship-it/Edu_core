@@ -127,7 +127,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       { label: "Day Book", href: "/school/transactions", icon: "BookOpen", group: "OPERATIONS", tier: "tier1_daily" },
       { label: "Accounts Hub", href: "/school/accounting/dashboard", icon: "Landmark", group: "ACCOUNTS", tier: "tier2_weekly" },
       { label: "Concession Summary", href: "/school/accounting/reports/concessions", icon: "Percent", group: "ACCOUNTS", tier: "tier2_weekly", access: "read-only" },
-      { label: "BRS Reconcile", href: "/school/accounts/bank-reconciliation", icon: "ArrowLeftRight", group: "ACCOUNTS", tier: "tier2_weekly", access: "read-only" },
+      { label: "BRS Reconcile", href: "/school/accounts/bank-reconciliation", icon: "ArrowLeftRight", group: "ACCOUNTS", tier: "tier2_weekly" },
       { label: "Discounts & Concessions", href: "/school/fees-discount", icon: "BadgePercent", group: "LEDGER WORK", tier: "tier2_weekly" },
       { label: "Refunds", href: "/school/refunds", icon: "Undo2", group: "LEDGER WORK", tier: "tier2_weekly" },
       { label: "Pricing Matrix", href: "/school/fee-structures", icon: "Grid3x3", group: "LEDGER WORK", tier: "tier3_termly" },
