@@ -42,6 +42,7 @@ function getRefreshTokenHashFromReq(req: any): string | null {
   }
 }
 import {
+  adminResetTotpForActor,
   changePasswordForActor,
   claimParentAccountPublic,
   claimStudentAccountPublic,
@@ -122,6 +123,18 @@ export const accountRouter = createTRPCRouter({
     .input(z.object({ code: z.string() }))
     .mutation(async ({ input }) => {
       return await confirmMyTotpForActor(input.code);
+    }),
+
+  adminResetTotp: protectedProcedure
+    .input(
+      z.object({
+        targetUserId: z.string().uuid(),
+        targetSchoolId: z.string().uuid().optional(),
+        reason: z.string().min(5).max(200),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      return await adminResetTotpForActor(input);
     }),
 
   claimParentAccount: publicProcedure
