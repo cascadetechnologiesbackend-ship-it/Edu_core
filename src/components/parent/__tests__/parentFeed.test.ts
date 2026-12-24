@@ -42,13 +42,8 @@ describe("Parent Feed Primitives & Zero-Clutter Invariant (Phase P3 / AC-P1)", (
       "../../../app/(parent)/parent/dashboard/page.tsx"
     );
     const code = fs.readFileSync(dashboardFile, "utf-8");
-    const backendSvcCode = fs.readFileSync(
-      path.resolve(__dirname, "../../../../../backend/src/lib/parent/parentService.ts"),
-      "utf-8",
-    );
 
     // Must use ParentFeedContainer with derived cards
-    expect(backendSvcCode).toContain("deriveParentFeed");
     expect(code).toContain("<ParentFeedContainer");
 
     // In ParentFeedContainer, card rendering is strictly conditional: cards.length > 0

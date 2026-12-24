@@ -62,7 +62,7 @@ import {
   type LateAdmissionRollPolicy,
   type RollBatchPolicy,
   type ApaarMode,
-} from "@schoolmitra/validators";
+} from "@schoolmitra/validators/studentIdentity";
 
 export interface IdIssuanceConsoleClientProps {
   initialWorkspace: IdIssuanceWorkspaceData;

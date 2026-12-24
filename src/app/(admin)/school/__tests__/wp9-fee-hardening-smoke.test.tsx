@@ -1,31 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { assertRouteAccess } from "@/lib/routeGuards";
 
-const { mockRequireAuth, mockRequireSchool } = vi.hoisted(() => ({
-  mockRequireAuth: vi.fn(),
-  mockRequireSchool: vi.fn().mockResolvedValue({ id: "sch-1", name: "Test School" }),
-}));
-
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: mockRequireAuth,
-  requireSchool: mockRequireSchool,
+const { mockServerTrpcMutation } = vi.hoisted(() => ({
+  mockServerTrpcMutation: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
-vi.mock("@schoolmitra/backend/lib/feeHardeningService", () => ({
-  getLateFeePolicy: vi.fn(),
-  updateLateFeePolicy: vi.fn().mockResolvedValue(undefined),
-  createInstallmentPlan: vi.fn().mockResolvedValue({ id: "plan-1", status: "ACTIVE", requiresPrincipalApproval: false }),
-  decideInstallmentPlan: vi.fn().mockResolvedValue({ id: "plan-1", status: "ACTIVE" }),
-  requestFeeConcession: vi.fn().mockResolvedValue({ id: "conc-1", approvalStatus: "PENDING_APPROVAL" }),
-  decideFeeConcession: vi.fn().mockResolvedValue({ id: "conc-1", approvalStatus: "APPROVED" }),
-}));
-
-vi.mock("@schoolmitra/backend/workers/feeReminderWorker", () => ({
-  processSchoolFeeReminders: vi.fn().mockResolvedValue({ sent: 1, skipped: 0 }),
+vi.mock("@/lib/serverApiClient", () => ({
+  serverTrpcMutation: mockServerTrpcMutation,
+  serverTrpcQuery: vi.fn(),
 }));
 
 import { decideInstallmentPlanAction } from "../installment-plans/actions";
@@ -58,7 +44,7 @@ describe("WP9 Fee Hardening RBAC & Principal Approval Guards", () => {
   });
 
   it("fails closed on decideInstallmentPlanAction for non-PRINCIPAL roles", async () => {
-    mockRequireAuth.mockRejectedValueOnce(new Error("Forbidden: role ACCOUNTANT not permitted"));
+    mockServerTrpcMutation.mockRejectedValueOnce(new Error("Forbidden: role ACCOUNTANT not permitted"));
     const res = await decideInstallmentPlanAction({
       planId: "11111111-1111-1111-1111-111111111111",
       decision: "APPROVE",
@@ -67,7 +53,7 @@ describe("WP9 Fee Hardening RBAC & Principal Approval Guards", () => {
   });
 
   it("fails closed on decideConcessionAction for non-PRINCIPAL roles", async () => {
-    mockRequireAuth.mockRejectedValueOnce(new Error("Forbidden: role ACCOUNTANT not permitted"));
+    mockServerTrpcMutation.mockRejectedValueOnce(new Error("Forbidden: role ACCOUNTANT not permitted"));
     const res = await decideConcessionAction({
       concessionId: "11111111-1111-1111-1111-111111111111",
       decision: "APPROVED",
