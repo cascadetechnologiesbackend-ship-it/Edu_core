@@ -13,6 +13,7 @@ import {
   Sparkles,
   BookOpen,
   FileSpreadsheet,
+  FileText,
   GraduationCap,
 } from "lucide-react";
 
@@ -73,8 +74,7 @@ const MORE_SECTIONS: { category: string; items: MoreItem[] }[] = [
         description: "Approve or decline medical and casual leave requests from parents.",
         href: "/teacher/attendance?tab=leaves",
         icon: UserCheck,
-        color: "text-amber-400 bg-amber-500/10 border-amber-500/20",
-        badge: "P10 Queue",
+        color: "text-amber-500 bg-amber-500/10 border-amber-500/20",
       },
       {
         title: "Absence Substitutions",
@@ -93,8 +93,28 @@ const MORE_SECTIONS: { category: string; items: MoreItem[] }[] = [
         description: "View booked consultation slots, notes, and mark sessions held.",
         href: "/teacher/ptm",
         icon: Users,
-        color: "text-purple-400 bg-purple-500/10 border-purple-500/20",
-        badge: "P11 Landed",
+        color: "text-purple-500 bg-purple-500/10 border-purple-500/20",
+      },
+      {
+        title: "Question Bank",
+        description: "Create, tag, and filter reusable questions across chapters.",
+        href: "/teacher/question-bank",
+        icon: BookOpen,
+        color: "text-blue-500 bg-blue-500/10 border-blue-500/20",
+      },
+      {
+        title: "Question Papers",
+        description: "Assemble structured exam papers from your question bank.",
+        href: "/teacher/question-papers",
+        icon: FileText,
+        color: "text-indigo-500 bg-indigo-500/10 border-indigo-500/20",
+      },
+      {
+        title: "Exam Seating & Duties",
+        description: "View assigned invigilation rooms and student seating grids.",
+        href: "/teacher/exam-seating",
+        icon: CalendarCheck,
+        color: "text-emerald-500 bg-emerald-500/10 border-emerald-500/20",
       },
       {
         title: "Parent Messages",

@@ -58,19 +58,39 @@ export default function ForcePasswordChangePage() {
       .catch(() => {});
   }, []);
 
-  const hasMinLength = newPassword.length >= 8;
+  const hasMinLength = newPassword.length >= 10;
   const hasUpperCase = /[A-Z]/.test(newPassword);
+  const hasLowerCase = /[a-z]/.test(newPassword);
   const hasNumber = /[0-9]/.test(newPassword);
-  const hasBonusStrength = newPassword.length >= 12 || /[^A-Za-z0-9]/.test(newPassword);
+  const hasSpecial = /[^A-Za-z0-9]/.test(newPassword);
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
   const showMismatch = confirmPassword.length > 0 && !passwordsMatch;
 
-  const isValid = hasMinLength && hasUpperCase && hasNumber && passwordsMatch;
+  const isValid =
+    hasMinLength &&
+    hasUpperCase &&
+    hasLowerCase &&
+    hasNumber &&
+    hasSpecial &&
+    passwordsMatch;
 
+  const passedCount = [
+    hasMinLength,
+    hasUpperCase,
+    hasLowerCase,
+    hasNumber,
+    hasSpecial,
+  ].filter(Boolean).length;
   const strengthScore =
     newPassword.length === 0
       ? 0
-      : [hasMinLength, hasUpperCase, hasNumber, hasBonusStrength].filter(Boolean).length;
+      : passedCount <= 2
+        ? 1
+        : passedCount === 3
+          ? 2
+          : passedCount === 4
+            ? 3
+            : 4;
 
   const strengthMeta =
     strengthScore <= 1
@@ -305,12 +325,14 @@ export default function ForcePasswordChangePage() {
               )}
             </div>
 
-            {/* Apple-Grade Compact 2x2 Requirement Checklist */}
+            {/* Apple-Grade Compact Requirement Checklist */}
             <div className="p-3.5 bg-muted/40 dark:bg-white/[0.03] rounded-2xl border border-border/50 grid grid-cols-2 gap-2 text-xs">
               {[
-                { met: hasMinLength, label: "8+ characters" },
+                { met: hasMinLength, label: "10+ characters" },
                 { met: hasUpperCase, label: "Uppercase (A–Z)" },
+                { met: hasLowerCase, label: "Lowercase (a–z)" },
                 { met: hasNumber, label: "Number (0–9)" },
+                { met: hasSpecial, label: "Symbol (!@#$)" },
                 { met: passwordsMatch, label: "Passwords match" },
               ].map((item) => (
                 <div
