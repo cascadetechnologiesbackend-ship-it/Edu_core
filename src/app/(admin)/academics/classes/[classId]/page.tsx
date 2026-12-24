@@ -33,6 +33,8 @@ export default async function ClassHubPage({
 
   const role = auth.user.role;
   const isAdmin = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(role);
+  const isHrManager = role === "HR_MANAGER";
+  const canAssignTeachers = isAdmin || isHrManager;
   const isTeacher = role === "TEACHER";
 
   const [data, weekdayBellMeta, saturdayBellMeta] = await Promise.all([
@@ -75,6 +77,8 @@ export default async function ClassHubPage({
         rosterStudents={data.rosterStudents}
         classExams={data.classExams}
         isAdmin={isAdmin}
+        canManageClassStructure={isAdmin}
+        canAssignTeachers={canAssignTeachers}
         isTeacher={isTeacher}
         userId={auth.user.id}
       />

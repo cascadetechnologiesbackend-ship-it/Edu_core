@@ -171,6 +171,37 @@ export async function fetchClassClaimSheetAction(classId?: string) {
   }
 }
 
+export async function updateStudentProfileAction(input: {
+  studentId: string;
+  firstName: string;
+  middleName?: string | null;
+  lastName: string;
+  dateOfBirth: string;
+  gender: "MALE" | "FEMALE" | "OTHER";
+  category: "GENERAL" | "SC" | "ST" | "OBC" | "EWS";
+  bloodGroup?: string | null;
+  state?: string | null;
+  district?: string | null;
+  pincode?: string | null;
+  aadhaarLast4?: string | null;
+  penNumber?: string | null;
+  stateStudentCode?: string | null;
+  apaarId?: string | null;
+  guardianName?: string | null;
+  guardianMobile?: string | null;
+  guardianEmail?: string | null;
+  editReason?: string | null;
+}): Promise<{ success: boolean; message?: string; changedFields?: string[] }> {
+  try {
+    return await trpcMutation("students.updateProfile", input);
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || "Failed to update student profile.",
+    };
+  }
+}
+
 export async function updateStudentPhotoAction(
   studentId: string,
   photoS3Key: string | null,
