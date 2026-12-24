@@ -46,6 +46,7 @@ const nextConfig = {
 
   // Enabled per Requirement 17.6 for production readiness
   reactStrictMode: true,
+  poweredByHeader: false,
 
   // Deterministic build-time version & build ID for role-targeted update detection
   env: {
@@ -297,8 +298,10 @@ const nextConfig = {
     ];
   },
 
-  // Image optimization — student photos served via signed S3 URLs
+  // Image optimization disabled to avoid Next.js 14.2.x AVIF optimizer RCE surface;
+  // student photos are served directly via signed S3 URLs.
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
