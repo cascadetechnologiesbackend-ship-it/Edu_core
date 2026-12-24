@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { validateStrongPassword } from "@schoolmitra/validators/passwordPolicy";
 import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, withPlatformContext } from "@schoolmitra/database";
 import {
@@ -1042,6 +1043,10 @@ export async function provisionNewSchoolFromPlatformForActor(input: {
 
   if (!name || !udiseCode || !adminEmail || !adminPassword) {
     return { success: false, message: "Missing required fields" };
+  }
+  const pwCheck = validateStrongPassword(adminPassword);
+  if (!pwCheck.valid) {
+    return { success: false, message: pwCheck.message || "Admin password does not meet security requirements." };
   }
 
   const passwordHash = await bcrypt.hash(adminPassword, 12);

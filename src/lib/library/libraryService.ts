@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { withTenant } from "@schoolmitra/database";
 import {
@@ -633,4 +633,235 @@ export async function getLibrarianDashboardMetricsForActor() {
     schoolName: school.name,
     metrics,
   };
+}
+
+export async function updateBookForActor(data: {
+  bookId: string;
+  title?: string | undefined;
+  author?: string | undefined;
+  publisher?: string | null | undefined;
+  edition?: string | null | undefined;
+  subject?: string | null | undefined;
+  category?: string | null | undefined;
+  rackLocation?: string | null | undefined;
+}) {
+  const { user, school } = await requireLibraryActor();
+
+  return await withTenant(school.id, async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(books)
+      .where(and(eq(books.id, data.bookId), eq(books.schoolId, school.id)))
+      .limit(1);
+    if (!existing) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Book not found in this school." });
+    }
+
+    const patch: Record<string, any> = { updatedAt: new Date() };
+    if (data.title !== undefined) patch.title = data.title.trim();
+    if (data.author !== undefined) patch.author = data.author.trim();
+    if (data.publisher !== undefined) patch.publisher = data.publisher?.trim() || null;
+    if (data.edition !== undefined) patch.edition = data.edition?.trim() || null;
+    if (data.subject !== undefined) patch.subject = data.subject?.trim() || null;
+    if (data.category !== undefined) patch.category = data.category?.trim() || null;
+    if (data.rackLocation !== undefined) patch.rackLocation = data.rackLocation?.trim() || null;
+
+    const [updated] = await tx
+      .update(books)
+      .set(patch)
+      .where(and(eq(books.id, data.bookId), eq(books.schoolId, school.id)))
+      .returning();
+
+    await tx.insert(auditLogs).values({
+      schoolId: school.id,
+      userId: user.userId,
+      userEmail: user.email || "[system]",
+      userRole: user.role,
+      action: "WRITE",
+      tableName: "books",
+      recordId: data.bookId,
+      ipAddress: "0.0.0.0",
+      userAgent: "BackendRPC",
+      metadata: { action: "UPDATE_BOOK", fields: Object.keys(patch) },
+    });
+
+    return { success: true, book: updated };
+  });
+}
+
+export async function deleteBookForActor(bookId: string) {
+  const { user, school } = await requireLibraryActor();
+
+  return await withTenant(school.id, async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(books)
+      .where(and(eq(books.id, bookId), eq(books.schoolId, school.id)))
+      .limit(1);
+    if (!existing) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Book not found in this school." });
+    }
+
+    const activeCopies = await tx
+      .select({ id: bookCopies.id })
+      .from(bookCopies)
+      .where(and(eq(bookCopies.schoolId, school.id), eq(bookCopies.bookId, bookId)));
+
+    if (activeCopies.length > 0) {
+      const copyIds = activeCopies.map((c) => c.id);
+      const activeIssue = await tx
+        .select({ id: bookIssues.id })
+        .from(bookIssues)
+        .where(
+          and(
+            eq(bookIssues.schoolId, school.id),
+            eq(bookIssues.status, "ISSUED"),
+            inArray(bookIssues.bookCopyId, copyIds),
+          ),
+        )
+        .limit(1);
+
+      if (activeIssue.length > 0) {
+        return {
+          success: false,
+          message: "Cannot delete book while copies are currently issued.",
+        };
+      }
+    }
+
+    await tx
+      .update(books)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(and(eq(books.id, bookId), eq(books.schoolId, school.id)));
+
+    await tx.insert(auditLogs).values({
+      schoolId: school.id,
+      userId: user.userId,
+      userEmail: user.email || "[system]",
+      userRole: user.role,
+      action: "DELETE",
+      tableName: "books",
+      recordId: bookId,
+      ipAddress: "0.0.0.0",
+      userAgent: "BackendRPC",
+      metadata: { action: "ARCHIVE_BOOK", title: existing.title },
+    });
+
+    return { success: true };
+  });
+}
+
+export async function updateMemberForActor(data: {
+  memberId: string;
+  maxBooksAllowed?: number | undefined;
+  loanPeriodDays?: number | undefined;
+  isActive?: boolean | undefined;
+}) {
+  const { user, school } = await requireLibraryActor();
+
+  return await withTenant(school.id, async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(libraryMembers)
+      .where(and(eq(libraryMembers.id, data.memberId), eq(libraryMembers.schoolId, school.id)))
+      .limit(1);
+    if (!existing) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Library member not found." });
+    }
+
+    const patch: Record<string, any> = { updatedAt: new Date() };
+    if (data.maxBooksAllowed !== undefined) patch.maxBooksAllowed = data.maxBooksAllowed;
+    if (data.loanPeriodDays !== undefined) patch.loanPeriodDays = data.loanPeriodDays;
+    if (data.isActive !== undefined) patch.isActive = data.isActive;
+
+    const [updated] = await tx
+      .update(libraryMembers)
+      .set(patch)
+      .where(and(eq(libraryMembers.id, data.memberId), eq(libraryMembers.schoolId, school.id)))
+      .returning();
+
+    await tx.insert(auditLogs).values({
+      schoolId: school.id,
+      userId: user.userId,
+      userEmail: user.email || "[system]",
+      userRole: user.role,
+      action: "WRITE",
+      tableName: "library_members",
+      recordId: data.memberId,
+      ipAddress: "0.0.0.0",
+      userAgent: "BackendRPC",
+      metadata: { action: "UPDATE_MEMBER", fields: Object.keys(patch) },
+    });
+
+    return { success: true, member: updated };
+  });
+}
+
+export async function settleFineForActor(data: {
+  fineId: string;
+  settlementType: "COLLECTED" | "WAIVED";
+  reason?: string | undefined;
+}) {
+  const { user, school } = await requireLibraryActor();
+
+  if (data.settlementType === "WAIVED" && !data.reason?.trim()) {
+    return { success: false, message: "A reason is required to waive a library fine." };
+  }
+
+  return await withTenant(school.id, async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(bookFines)
+      .where(and(eq(bookFines.id, data.fineId), eq(bookFines.schoolId, school.id)))
+      .limit(1);
+    if (!existing) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Library fine not found in this school." });
+    }
+    if (existing.isPaid) {
+      return { success: false, message: "This fine has already been settled." };
+    }
+
+    const now = new Date();
+    const [updated] = await tx
+      .update(bookFines)
+      .set({
+        isPaid: true,
+        paidAt: now,
+        updatedAt: now,
+      })
+      .where(and(eq(bookFines.id, data.fineId), eq(bookFines.schoolId, school.id)))
+      .returning();
+
+    if (data.settlementType === "COLLECTED" && updated) {
+      await postLibraryFineReceiptVoucher(
+        school.id,
+        {
+          fineId: updated.id,
+          issueId: updated.bookIssueId,
+          amount: String(updated.fineAmount),
+        },
+        user.userId,
+        tx,
+      );
+    }
+
+    await tx.insert(auditLogs).values({
+      schoolId: school.id,
+      userId: user.userId,
+      userEmail: user.email || "[system]",
+      userRole: user.role,
+      action: "WRITE",
+      tableName: "library_fines",
+      recordId: data.fineId,
+      ipAddress: "0.0.0.0",
+      userAgent: "BackendRPC",
+      metadata: {
+        action: data.settlementType === "COLLECTED" ? "COLLECT_FINE" : "WAIVE_FINE",
+        amount: String(existing.fineAmount),
+        reason: data.reason?.trim() || null,
+      },
+    });
+
+    return { success: true, fine: updated };
+  });
 }

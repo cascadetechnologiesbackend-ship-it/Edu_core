@@ -1,8 +1,9 @@
 import { z } from "zod";
 import {
   createTRPCRouter,
-  accountantProcedure,
   adminProcedure,
+  financeReadProcedure,
+  financeWriteProcedure,
   principalProcedure,
   protectedProcedure,
 } from "../trpc";
@@ -89,7 +90,7 @@ import {
 
 export const feesRouter = createTRPCRouter({
   // ─── Catalog, Fee Heads, Structures, Discounts, Late Policy ────────────────
-  getFeeTypesPage: accountantProcedure.query(() => getFeeTypesPageDataForActor()),
+  getFeeTypesPage: financeReadProcedure.query(() => getFeeTypesPageDataForActor()),
 
   createFeeHead: adminProcedure
     .input(
@@ -113,15 +114,15 @@ export const feesRouter = createTRPCRouter({
     .input(z.object({ id: z.string() }))
     .mutation(({ input }) => toggleFeeHeadStatusForActor(input.id)),
 
-  getFeeStructuresPage: accountantProcedure.query(() =>
+  getFeeStructuresPage: financeReadProcedure.query(() =>
     getFeeStructuresPageDataForActor(),
   ),
 
-  seedStarterPackFeeHeads: accountantProcedure.mutation(() =>
+  seedStarterPackFeeHeads: financeWriteProcedure.mutation(() =>
     seedStarterPackFeeHeadsForActor(),
   ),
 
-  saveFeeHead: accountantProcedure
+  saveFeeHead: financeWriteProcedure
     .input(
       z.object({
         id: z.string().optional(),
@@ -141,11 +142,11 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => saveFeeHeadForActor(input)),
 
-  deleteFeeHead: accountantProcedure
+  deleteFeeHead: financeWriteProcedure
     .input(z.object({ headId: z.string() }))
     .mutation(({ input }) => deleteFeeHeadForActor(input.headId)),
 
-  savePricingMatrix: accountantProcedure
+  savePricingMatrix: financeWriteProcedure
     .input(
       z.object({
         academicYearId: z.string(),
@@ -162,7 +163,7 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => savePricingMatrixForActor(input)),
 
-  cloneCohortFeeStructures: accountantProcedure
+  cloneCohortFeeStructures: financeWriteProcedure
     .input(
       z.object({
         sourceYearId: z.string(),
@@ -172,7 +173,7 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => cloneCohortFeeStructuresForActor(input)),
 
-  getAssignFeesPage: accountantProcedure.query(() =>
+  getAssignFeesPage: financeReadProcedure.query(() =>
     getAssignFeesPageDataForActor(),
   ),
 
@@ -191,7 +192,7 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => assignFeeStructureForActor(input)),
 
-  getFeeGroupsPage: accountantProcedure.query(() => getFeeGroupsPageDataForActor()),
+  getFeeGroupsPage: financeReadProcedure.query(() => getFeeGroupsPageDataForActor()),
 
   createFeeGroup: adminProcedure
     .input(
@@ -208,11 +209,11 @@ export const feesRouter = createTRPCRouter({
     .input(z.object({ groupId: z.string() }))
     .mutation(({ input }) => deleteFeeGroupForActor(input.groupId)),
 
-  getFeesDiscountPage: accountantProcedure.query(() =>
+  getFeesDiscountPage: financeReadProcedure.query(() =>
     getFeesDiscountPageDataForActor(),
   ),
 
-  createFeeDiscount: accountantProcedure
+  createFeeDiscount: financeWriteProcedure
     .input(
       z.object({
         name: z.string(),
@@ -226,11 +227,11 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => createFeeDiscountForActor(input)),
 
-  toggleFeeDiscount: accountantProcedure
+  toggleFeeDiscount: financeWriteProcedure
     .input(z.object({ id: z.string() }))
     .mutation(({ input }) => toggleFeeDiscountForActor(input.id)),
 
-  allocateStudentConcession: accountantProcedure
+  allocateStudentConcession: financeWriteProcedure
     .input(
       z.object({
         studentId: z.string(),
@@ -259,7 +260,7 @@ export const feesRouter = createTRPCRouter({
     getStaffWardConcessionSuggestionsForActor(),
   ),
 
-  createLegacyFeeConcession: accountantProcedure
+  createLegacyFeeConcession: financeWriteProcedure
     .input(
       z.object({
         academicYearId: z.string(),
@@ -273,20 +274,20 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => createLegacyFeeConcessionForActor(input)),
 
-  getLateFeePolicyPage: accountantProcedure.query(() =>
+  getLateFeePolicyPage: financeReadProcedure.query(() =>
     getLateFeePolicyPageDataForActor(),
   ),
 
-  updateLateFeePolicy: accountantProcedure
+  updateLateFeePolicy: financeWriteProcedure
     .input(lateFeePolicySchema)
     .mutation(({ input }) => updateLateFeePolicyForActor(input)),
 
   // ─── Collection, Counter POS, Challans, Due Slips ──────────────────────────
-  getCollectFeesPage: accountantProcedure.query(() =>
+  getCollectFeesPage: financeReadProcedure.query(() =>
     getCollectFeesPageDataForActor(),
   ),
 
-  searchStudentsForFees: accountantProcedure
+  searchStudentsForFees: financeReadProcedure
     .input(
       z
         .object({
@@ -303,15 +304,15 @@ export const feesRouter = createTRPCRouter({
       }),
     ),
 
-  getStudentFeeCard: accountantProcedure
+  getStudentFeeCard: financeReadProcedure
     .input(z.object({ studentId: z.string() }))
     .query(({ input }) => getStudentFeeCardForActor(input.studentId)),
 
-  getStudentInvoices: accountantProcedure
+  getStudentInvoices: financeReadProcedure
     .input(z.object({ studentId: z.string() }))
     .query(({ input }) => getStudentInvoicesForActor(input.studentId)),
 
-  processCounterCollection: accountantProcedure
+  processCounterCollection: financeWriteProcedure
     .input(
       z.object({
         studentId: z.string(),
@@ -343,7 +344,7 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => processCounterCollectionForActor(input)),
 
-  processManualPayment: accountantProcedure
+  processManualPayment: financeWriteProcedure
     .input(
       z.object({
         invoiceId: z.string(),
@@ -355,15 +356,15 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => processManualPaymentForActor(input)),
 
-  getFeeChallansPage: accountantProcedure.query(() =>
+  getFeeChallansPage: financeReadProcedure.query(() =>
     getFeeChallansPageDataForActor(),
   ),
 
-  generateChallan: accountantProcedure
+  generateChallan: financeWriteProcedure
     .input(z.object({ invoiceId: z.string(), dueDate: z.string() }))
     .mutation(({ input }) => generateChallanForActor(input)),
 
-  clearChallan: accountantProcedure
+  clearChallan: financeWriteProcedure
     .input(
       z.object({
         challanId: z.string(),
@@ -372,11 +373,11 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => clearChallanForActor(input)),
 
-  getGenerateDueSlipPage: accountantProcedure.query(() =>
+  getGenerateDueSlipPage: financeReadProcedure.query(() =>
     getGenerateDueSlipPageDataForActor(),
   ),
 
-  createDueSlipBatch: accountantProcedure
+  createDueSlipBatch: financeWriteProcedure
     .input(
       z.object({
         classId: z.string().nullable().optional(),
@@ -385,20 +386,20 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => createDueSlipBatchForActor(input)),
 
-  getDueSlipHistoryPage: accountantProcedure.query(() =>
+  getDueSlipHistoryPage: financeReadProcedure.query(() =>
     getDueSlipHistoryPageDataForActor(),
   ),
 
-  sendDueReminder: accountantProcedure
+  sendDueReminder: financeWriteProcedure
     .input(z.object({ invoiceId: z.string() }))
     .mutation(({ input }) => sendDueReminderForActor(input.invoiceId)),
 
-  triggerFeeReminders: accountantProcedure.mutation(() =>
+  triggerFeeReminders: financeWriteProcedure.mutation(() =>
     triggerFeeRemindersForActor(),
   ),
 
   // ─── Dashboards, Dues, Transactions, Refunds, Online Reconciliation ───────
-  getFeesDashboardPage: accountantProcedure
+  getFeesDashboardPage: financeReadProcedure
     .input(z.object({ ayId: z.string().optional() }).optional())
     .query(({ input }) => getFeesDashboardPageDataForActor(input?.ayId)),
 
@@ -412,7 +413,7 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => toggleAcademicYearFiscalLockForActor(input)),
 
-  getDueFeesPage: accountantProcedure
+  getDueFeesPage: financeReadProcedure
     .input(
       z
         .object({
@@ -434,11 +435,11 @@ export const feesRouter = createTRPCRouter({
     )
     .query(({ input }) => getDueFeesPageDataForActor(input || {})),
 
-  getDefaulterListPage: accountantProcedure
+  getDefaulterListPage: financeReadProcedure
     .input(z.object({ classId: z.string().optional() }).optional())
     .query(({ input }) => getDefaulterListPageDataForActor(input?.classId)),
 
-  getTransactionsPage: accountantProcedure
+  getTransactionsPage: financeReadProcedure
     .input(
       z
         .object({
@@ -466,15 +467,15 @@ export const feesRouter = createTRPCRouter({
     )
     .query(({ input }) => getFeeAuditPageDataForActor(input)),
 
-  getFeeReportsPage: accountantProcedure.query(() =>
+  getFeeReportsPage: financeReadProcedure.query(() =>
     getFeeReportsPageDataForActor(),
   ),
 
-  getConcessionApprovalsPage: accountantProcedure.query(() =>
+  getConcessionApprovalsPage: financeReadProcedure.query(() =>
     getConcessionApprovalsPageDataForActor(),
   ),
 
-  requestConcession: accountantProcedure
+  requestConcession: financeWriteProcedure
     .input(createConcessionRequestSchema)
     .mutation(({ input }) => requestConcessionForActor(input)),
 
@@ -482,7 +483,7 @@ export const feesRouter = createTRPCRouter({
     .input(decideConcessionSchema)
     .mutation(({ input }) => decideConcessionForActor(input)),
 
-  settleRteClaimFromApprovals: accountantProcedure
+  settleRteClaimFromApprovals: financeWriteProcedure
     .input(
       z.object({
         claimId: z.string(),
@@ -493,11 +494,11 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => settleRteClaimFromApprovalsForActor(input)),
 
-  getInstallmentPlansPage: accountantProcedure.query(() =>
+  getInstallmentPlansPage: financeReadProcedure.query(() =>
     getInstallmentPlansPageDataForActor(),
   ),
 
-  createInstallmentPlan: accountantProcedure
+  createInstallmentPlan: financeWriteProcedure
     .input(createInstallmentPlanSchema)
     .mutation(({ input }) => createInstallmentPlanForActor(input)),
 
@@ -519,7 +520,7 @@ export const feesRouter = createTRPCRouter({
     )
     .mutation(({ input }) => processFeesCarryForwardForActor(input)),
 
-  getAdminFeeQueries: accountantProcedure
+  getAdminFeeQueries: financeReadProcedure
     .input(
       z
         .object({
@@ -531,23 +532,23 @@ export const feesRouter = createTRPCRouter({
     )
     .query(({ input }) => getAdminFeeQueriesForActor(input?.filter || "ALL")),
 
-  answerAdminFeeQuery: accountantProcedure
+  answerAdminFeeQuery: financeWriteProcedure
     .input(z.object({ queryId: z.string(), answer: z.string() }))
     .mutation(({ input }) => answerAdminFeeQueryForActor(input)),
 
-  escalateAdminFeeQuery: accountantProcedure
+  escalateAdminFeeQuery: financeWriteProcedure
     .input(z.object({ queryId: z.string(), note: z.string().optional() }))
     .mutation(({ input }) => escalateAdminFeeQueryForActor(input)),
 
-  getFeeRefundsPage: accountantProcedure.query(() =>
+  getFeeRefundsPage: financeReadProcedure.query(() =>
     getFeeRefundsPageDataForActor(),
   ),
 
-  searchPaidPaymentsForRefund: accountantProcedure
+  searchPaidPaymentsForRefund: financeReadProcedure
     .input(z.object({ query: z.string().optional() }).optional())
     .query(({ input }) => searchPaidPaymentsForRefundForActor(input?.query)),
 
-  requestFeeRefund: accountantProcedure
+  requestFeeRefund: financeWriteProcedure
     .input(
       z.object({
         feePaymentId: z.string(),
@@ -571,15 +572,15 @@ export const feesRouter = createTRPCRouter({
       processFeeRefundForActor(input.refundId, input.bankAccountId),
     ),
 
-  getOnlinePaymentsPage: accountantProcedure.query(() =>
+  getOnlinePaymentsPage: financeReadProcedure.query(() =>
     getOnlinePaymentsPageDataForActor(),
   ),
 
-  syncGatewayOrderStatus: accountantProcedure
+  syncGatewayOrderStatus: financeWriteProcedure
     .input(z.object({ logId: z.string() }))
     .mutation(({ input }) => syncGatewayOrderStatusForActor(input.logId)),
 
-  reconcileOnlinePayment: accountantProcedure
+  reconcileOnlinePayment: financeWriteProcedure
     .input(z.object({ logId: z.string() }))
     .mutation(({ input }) => reconcileOnlinePaymentForActor(input.logId)),
 

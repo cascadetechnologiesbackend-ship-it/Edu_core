@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { createTRPCRouter, publicProcedure } from "../trpc";
+import { createTRPCRouter, principalProcedure } from "../trpc";
 import {
   approveAndCommitRolloverForPrincipal,
   approvePendingMarksForPrincipal,
@@ -14,11 +14,11 @@ import {
 } from "@/lib/principal/principalService";
 
 export const principalRouter = createTRPCRouter({
-  getDashboardMetrics: publicProcedure.query(async () => {
+  getDashboardMetrics: principalProcedure.query(async () => {
     return await getPrincipalDashboardMetricsForActor();
   }),
 
-  approvePendingMarks: publicProcedure
+  approvePendingMarks: principalProcedure
     .input(
       z.object({
         examId: z.string(),
@@ -31,7 +31,7 @@ export const principalRouter = createTRPCRouter({
       return await approvePendingMarksForPrincipal(input);
     }),
 
-  returnPendingMarks: publicProcedure
+  returnPendingMarks: principalProcedure
     .input(
       z.object({
         examId: z.string(),
@@ -44,7 +44,7 @@ export const principalRouter = createTRPCRouter({
       return await returnPendingMarksForPrincipal(input);
     }),
 
-  decideStaffLeave: publicProcedure
+  decideStaffLeave: principalProcedure
     .input(
       z.object({
         leaveRequestId: z.string(),
@@ -56,7 +56,7 @@ export const principalRouter = createTRPCRouter({
       return await decideStaffLeaveForPrincipal(input);
     }),
 
-  decideStudentLeave: publicProcedure
+  decideStudentLeave: principalProcedure
     .input(
       z.object({
         leaveRequestId: z.string(),
@@ -68,11 +68,11 @@ export const principalRouter = createTRPCRouter({
       return await decideStudentLeaveForPrincipal(input);
     }),
 
-  listExamApprovals: publicProcedure.query(async () => {
+  listExamApprovals: principalProcedure.query(async () => {
     return await listExamApprovalsForPrincipal();
   }),
 
-  decideExamApproval: publicProcedure
+  decideExamApproval: principalProcedure
     .input(
       z.object({
         examId: z.string(),
@@ -86,17 +86,17 @@ export const principalRouter = createTRPCRouter({
       return await decideExamApprovalForPrincipal(input);
     }),
 
-  listRolloverRuns: publicProcedure.query(async () => {
+  listRolloverRuns: principalProcedure.query(async () => {
     return await listRolloverRunsForPrincipal();
   }),
 
-  approveAndCommitRollover: publicProcedure
+  approveAndCommitRollover: principalProcedure
     .input(z.object({ runId: z.string() }))
     .mutation(async ({ input }) => {
       return await approveAndCommitRolloverForPrincipal(input.runId);
     }),
 
-  rollbackRollover: publicProcedure
+  rollbackRollover: principalProcedure
     .input(z.object({ runId: z.string(), confirmNewYearLabel: z.string() }))
     .mutation(async ({ input }) => {
       return await rollbackRolloverForPrincipal(input);

@@ -1,16 +1,16 @@
 import { z } from "zod";
-import { createTRPCRouter, publicProcedure } from "../trpc";
+import { createTRPCRouter, driverProcedure } from "../trpc";
 import {
   driverScanStudentForActor,
   getDriverDashboardForActor,
 } from "@/lib/driver/driverService";
 
 export const driverRouter = createTRPCRouter({
-  getDashboardData: publicProcedure.query(async () => {
+  getDashboardData: driverProcedure.query(async () => {
     return await getDriverDashboardForActor();
   }),
 
-  scanStudent: publicProcedure
+  scanStudent: driverProcedure
     .input(
       z.object({
         qrCodeData: z.string().min(1),

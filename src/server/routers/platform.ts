@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { strongPasswordSchema } from "@schoolmitra/validators";
 import { createTRPCRouter, superAdminProcedure } from "../trpc";
 import {
   broadcastAnnouncementForPlatform,
@@ -147,7 +148,7 @@ export const platformRouter = createTRPCRouter({
         name: z.string().min(1),
         udiseCode: z.string().min(1),
         adminEmail: z.string().email(),
-        adminPassword: z.string().min(1),
+        adminPassword: strongPasswordSchema,
         adminFirstName: z.string().optional(),
         adminLastName: z.string().optional(),
         adminPhone: z.string().nullable().optional(),
