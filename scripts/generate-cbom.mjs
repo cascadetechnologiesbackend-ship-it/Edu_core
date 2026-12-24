@@ -39,6 +39,7 @@ const cbom = {
         occurrences: [
           { location: "backend/src/lib/pqc/pqcSuite.ts" },
           { location: "backend/src/lib/pqc/pqcObjectCipher.ts" },
+          { location: "backend/src/lib/storage.ts" },
         ],
       },
     },
@@ -60,6 +61,7 @@ const cbom = {
         occurrences: [
           { location: "backend/src/lib/pqc/pqcSuite.ts" },
           { location: "backend/src/lib/pqc/auditIntegrity.ts" },
+          { location: "backend/src/lib/auditLogger.ts" },
           { location: "backend/src/server/http.ts" },
         ],
       },
