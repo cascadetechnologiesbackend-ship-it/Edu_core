@@ -47,6 +47,10 @@ import {
   type ImportDatasetKey,
 } from "@/lib/importExportEngine";
 import { executeImportExportJob } from "@/lib/importExportProcessor";
+import {
+  getActivePqcSigningKeypair,
+  signDocumentHybrid,
+} from "@/lib/pqc/pqcSuite";
 import { checkRateLimit } from "@/lib/rateLimiter";
 import { getBullMQValkeyConnection, getRedisUrl } from "@/lib/redisConnection";
 import { getClientRequestContext, runWithClientRequestContext } from "../../lib/requestContext";
@@ -1096,22 +1100,30 @@ export async function registerCheckpoint7Routes(
         .join(" ")
         .trim();
 
+      const certificate = {
+        tcNumber: match.tc.tcNumber,
+        issueDate: match.tc.issueDate,
+        academicYear: match.tc.academicYear,
+        classAtLeaving: match.tc.classAtLeaving,
+        duesCleared: match.tc.duesCleared,
+        isDuplicate: match.tc.isDuplicate,
+        isRevoked: match.tc.isRevoked,
+        revokedAt: match.tc.revokedAt ? match.tc.revokedAt.toISOString().slice(0, 10) : null,
+        studentName: studentName || "Student",
+        schoolName: school.name,
+        udiseCode: school.udiseCode || "UNKNOWN",
+      };
+
+      const { keypair } = getActivePqcSigningKeypair();
+      const pqcProof = keypair
+        ? signDocumentHybrid(JSON.stringify(certificate), keypair, "tc-verification")
+        : null;
+
       return reply.code(200).send({
         verified: !match.tc.isRevoked,
         status: match.tc.isRevoked ? "REVOKED" : "VALID",
-        certificate: {
-          tcNumber: match.tc.tcNumber,
-          issueDate: match.tc.issueDate,
-          academicYear: match.tc.academicYear,
-          classAtLeaving: match.tc.classAtLeaving,
-          duesCleared: match.tc.duesCleared,
-          isDuplicate: match.tc.isDuplicate,
-          isRevoked: match.tc.isRevoked,
-          revokedAt: match.tc.revokedAt ? match.tc.revokedAt.toISOString().slice(0, 10) : null,
-          studentName: studentName || "Student",
-          schoolName: school.name,
-          udiseCode: school.udiseCode || "UNKNOWN",
-        },
+        certificate,
+        ...(pqcProof ? { pqcProof } : {}),
       });
     } catch (err) {
       console.error("[verify-tc] lookup error:", err);
