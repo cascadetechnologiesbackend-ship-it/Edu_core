@@ -114,3 +114,23 @@
     - Fix HR Onboard Staff employee code preview showing stale `LIB-2026-0001` before switching to `TRN-2026-0001`.
     - Fix HR external steward form placeholder showing `principal@school.edu.in` / `Dr. Kavita`.
     - Fix `STATUTORY_NON_BLOCKING` text padding inside `/students/[id]/exit` KPI box.
+
+
+---
+
+## 5. Re-Verification & Fixes Applied on `HEAD` (2026-12-25)
+
+| Defect | Status on `HEAD` | Details / Fix |
+|---|---|---|
+| **`BUG-01` (`/principal/exam-approvals` crash)** | **ALREADY FIXED** | `frontend/src/components/layout/Sidebar.tsx:6` already uses static `import { SidebarIcon } from "./SidebarIcon";` (no `dynamic()`). |
+| **`BUG-02` (`saveSection` `classTeacherId` sync)** | **VERIFIED GREEN** | `backend/src/lib/academics/__tests__/assignmentPopulationE2E.test.ts` (**1/1 passed**). |
+| **`BUG-03` (DPDP PII scanner in Homework)** | **FIXED** | `backend/src/lib/teacher/teacherAssessmentOpsService.ts`: both `createHomeworkForActor` and `updateHomeworkForActor` now scan `${title}\n${description}` and **fail closed** (removed empty `catch {}` in `updateHomeworkForActor`) whenever `INDIAN_PHONE`, `EMAIL`, `AADHAAR`, `PAN`, `BANK_ACCOUNT`, or `HIGH`/`CRITICAL`/`BLOCKED` PII is detected. |
+| **`BUG-04` (`DepartmentsTab` `Quick-Add Packs` modal)** | **ALREADY FIXED** | `DepartmentsTab.tsx:253` already checks `open={modalType === "create" || modalType === "edit"}` and renders `<DepartmentPackPicker>` exclusively for `"packs"`. |
+| **`BUG-05` (Hardcoded `35` student count on Homework)** | **FIXED** | `frontend/src/app/(teacher)/teacher/homework/TeacherHomeworkClient.tsx:204,447`: removed hardcoded `35` fallback in favor of live `totalStudents` count (`?? 0`). |
+| **`UX-01`–`UX-02` (`/teacher/more` badges & links)** | **ALREADY FIXED** | `P10 Queue` / `P11 Landed` removed; `Question Bank`, `Question Papers`, and `Exam Seating & Duties` cards present in `frontend/src/app/(teacher)/teacher/more/page.tsx`. |
+
+### Verification
+- `pnpm --filter @schoolmitra/backend run build` → `exit 0` (`dist/server.js` `4.7mb`, `216ms`)
+- `pnpm --filter @schoolmitra/backend run type-check` → `exit 0`
+- `pnpm --filter @schoolmitra/frontend run type-check` → `exit 0`
+- `vitest run src/lib/academics/__tests__/assignmentPopulationE2E.test.ts` → **1/1 passed**

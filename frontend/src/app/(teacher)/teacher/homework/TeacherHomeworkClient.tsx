@@ -201,7 +201,7 @@ export function TeacherHomeworkClient({
               attachmentS3Key: formData.attachmentS3Key || null,
               totalSubmissions: 0,
               gradedSubmissions: 0,
-              totalStudents: 35,
+              totalStudents: Number((res as any).totalStudents ?? (alloc as any)?.studentCount ?? 0),
             };
 
             setHomeworkList((prev) => [newItem, ...prev]);
@@ -444,7 +444,7 @@ export function TeacherHomeworkClient({
                     <div className="flex items-center justify-end gap-1 font-bold text-indigo-600 dark:text-indigo-400">
                       <Users className="w-3.5 h-3.5" />
                       <span>
-                        {hw.totalSubmissions}/{hw.totalStudents || 35} {isHi ? "जमा" : "Submitted"}
+                        {hw.totalSubmissions}/{hw.totalStudents ?? 0} {isHi ? "जमा" : "Submitted"}
                       </span>
                     </div>
                   </div>
