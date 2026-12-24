@@ -54,6 +54,14 @@ const STUDENT_ALLOWED_ROLES = [
   "STUDENT",
 ] as const;
 
+const STUDENT_OR_PARENT_READ_ROLES = [
+  "SUPER_ADMIN",
+  "SCHOOL_ADMIN",
+  "PRINCIPAL",
+  "STUDENT",
+  "PARENT",
+] as const;
+
 function safeDecrypt(val: string | null | undefined, fallback = ""): string {
   if (!val) return fallback;
   try {
@@ -470,7 +478,7 @@ export async function getStudentFeesForActor(studentIdParam?: string | null) {
 }
 
 export async function getStudentHomeworkForActor(previewStudentId?: string | null) {
-  const ctx = await requireAuth(STUDENT_ALLOWED_ROLES);
+  const ctx = await requireAuth(STUDENT_OR_PARENT_READ_ROLES);
   const school = await requireSchool(ctx);
   const schoolId = school.id;
 
@@ -788,7 +796,7 @@ export async function submitHomeworkForActor(input: {
 }
 
 export async function getStudentMarksForActor(studentIdParam?: string | null) {
-  const ctx = await requireAuth(STUDENT_ALLOWED_ROLES);
+  const ctx = await requireAuth(STUDENT_OR_PARENT_READ_ROLES);
   const school = await requireSchool(ctx);
 
   try {
@@ -1205,7 +1213,7 @@ export async function getStudentMarksForActor(studentIdParam?: string | null) {
 }
 
 export async function getStudentNoticesForActor(studentIdParam?: string | null) {
-  const ctx = await requireAuth(STUDENT_ALLOWED_ROLES);
+  const ctx = await requireAuth(STUDENT_OR_PARENT_READ_ROLES);
   const school = await requireSchool(ctx);
 
   const scope = await resolveStudentScope(ctx.userId, {
@@ -1391,7 +1399,7 @@ export async function getStudentSyllabusForActor(
   selectedSubjectIdParam?: string | null,
   studentIdParam?: string | null,
 ) {
-  const ctx = await requireAuth(STUDENT_ALLOWED_ROLES);
+  const ctx = await requireAuth(STUDENT_OR_PARENT_READ_ROLES);
   const school = await requireSchool(ctx);
 
   const scope = await resolveStudentScope(ctx.userId, {
@@ -1581,7 +1589,7 @@ const DAY_NAMES = [
 ] as const;
 
 export async function getStudentTimetableForActor(studentIdParam?: string | null) {
-  const ctx = await requireAuth(STUDENT_ALLOWED_ROLES);
+  const ctx = await requireAuth(STUDENT_OR_PARENT_READ_ROLES);
   const school = await requireSchool(ctx);
 
   const scope = await resolveStudentScope(ctx.userId, {

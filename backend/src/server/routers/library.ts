@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { createTRPCRouter, librarianProcedure } from "../trpc";
 import {
+  deleteBookForActor,
   getLibrarianDashboardMetricsForActor,
   getLibraryPageDataForActor,
   issueBookForActor,
   registerLibraryMemberForActor,
   returnBookForActor,
   saveBookForActor,
+  settleFineForActor,
+  updateBookForActor,
+  updateMemberForActor,
 } from "@/lib/library/libraryService";
 
 export const libraryRouter = createTRPCRouter({
@@ -61,4 +65,44 @@ export const libraryRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => returnBookForActor(input)),
+
+  updateBook: librarianProcedure
+    .input(
+      z.object({
+        bookId: z.string().uuid(),
+        title: z.string().min(1).max(200).optional(),
+        author: z.string().min(1).max(160).optional(),
+        publisher: z.string().max(160).nullable().optional(),
+        edition: z.string().max(80).nullable().optional(),
+        subject: z.string().max(120).nullable().optional(),
+        category: z.string().max(120).nullable().optional(),
+        rackLocation: z.string().max(80).nullable().optional(),
+      }),
+    )
+    .mutation(({ input }) => updateBookForActor(input)),
+
+  deleteBook: librarianProcedure
+    .input(z.object({ bookId: z.string().uuid() }))
+    .mutation(({ input }) => deleteBookForActor(input.bookId)),
+
+  updateMember: librarianProcedure
+    .input(
+      z.object({
+        memberId: z.string().uuid(),
+        maxBooksAllowed: z.number().int().min(1).max(20).optional(),
+        loanPeriodDays: z.number().int().min(1).max(180).optional(),
+        isActive: z.boolean().optional(),
+      }),
+    )
+    .mutation(({ input }) => updateMemberForActor(input)),
+
+  settleFine: librarianProcedure
+    .input(
+      z.object({
+        fineId: z.string().uuid(),
+        settlementType: z.enum(["COLLECTED", "WAIVED"]),
+        reason: z.string().max(300).optional(),
+      }),
+    )
+    .mutation(({ input }) => settleFineForActor(input)),
 });

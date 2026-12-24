@@ -7,6 +7,7 @@
  */
 
 import { db } from "@schoolmitra/database";
+import { validateStrongPassword } from "@schoolmitra/validators/passwordPolicy";
 import {
   users,
   roles,
@@ -624,8 +625,9 @@ export async function verifyAndClaimParentAccount(
   const rateLimitKey = cleanToken.slice(0, 16) || ipAddress || "unknown";
   checkParentClaimRateLimit(rateLimitKey);
 
-  if (!newPassword || newPassword.length < 8) {
-    throw new Error("Password must be at least 8 characters long.");
+  const pwCheck = validateStrongPassword(newPassword);
+  if (!pwCheck.valid) {
+    throw new Error(pwCheck.message || "Password does not meet security requirements.");
   }
 
   const tokenHash = crypto.createHash("sha256").update(cleanToken).digest("hex");

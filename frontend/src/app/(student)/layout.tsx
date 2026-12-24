@@ -35,8 +35,8 @@ export default async function StudentLayout({
     redirect("/login?error=SessionExpired");
   }
 
-  // Ensure role is student or administrator previewing student portal
-  const allowed = ["STUDENT", "SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"];
+  // Ensure role is student, admin previewing, or parent on the 5 read-only linked-ward routes
+  const allowed = ["STUDENT", "PARENT", "SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"];
   if (!allowed.includes(session.user.role)) {
     const { assertRouteAccess } = await import("@/lib/routeGuards");
     const access = assertRouteAccess(session.user.role, "/student", {

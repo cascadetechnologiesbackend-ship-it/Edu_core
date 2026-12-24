@@ -1,17 +1,22 @@
 import { z } from "zod";
 import {
   createTRPCRouter,
+  driverProcedure,
   protectedProcedure,
   transportManagerProcedure,
 } from "../trpc";
 import {
   createDriverForActor,
   deleteDriverForActor,
+  deleteRouteForActor,
+  deleteRouteStopForActor,
+  deleteVehicleForActor,
   getDriversForActor,
   getTransportDashboardMetricsForActor,
   getTransportPageDataForActor,
   getVehiclesForActor,
   registerDriverOnVehicleForActor,
+  revokeBusPassForActor,
   saveBusPassForActor,
   saveRouteForActor,
   saveRouteStopForActor,
@@ -95,7 +100,7 @@ export const transportRouter = createTRPCRouter({
     )
     .mutation(({ input }) => saveBusPassForActor(input)),
 
-  submitGpsPing: protectedProcedure
+  submitGpsPing: driverProcedure
     .input(
       z.object({
         vehicleId: z.string().uuid(),
@@ -133,4 +138,25 @@ export const transportRouter = createTRPCRouter({
   deleteDriver: transportManagerProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(({ input }) => deleteDriverForActor(input.id)),
+
+  deleteVehicle: transportManagerProcedure
+    .input(z.object({ vehicleId: z.string().uuid() }))
+    .mutation(({ input }) => deleteVehicleForActor(input.vehicleId)),
+
+  deleteRoute: transportManagerProcedure
+    .input(z.object({ routeId: z.string().uuid() }))
+    .mutation(({ input }) => deleteRouteForActor(input.routeId)),
+
+  deleteRouteStop: transportManagerProcedure
+    .input(z.object({ stopId: z.string().uuid() }))
+    .mutation(({ input }) => deleteRouteStopForActor(input.stopId)),
+
+  revokeBusPass: transportManagerProcedure
+    .input(
+      z.object({
+        passId: z.string().uuid(),
+        reason: z.string().max(300).optional(),
+      }),
+    )
+    .mutation(({ input }) => revokeBusPassForActor(input.passId, input.reason)),
 });

@@ -19,6 +19,7 @@ import {
   academicYears,
   studentSubjectEnrollments,
   classSubjects,
+  studentFamilyMembers,
   users,
 } from "@schoolmitra/database/schema";
 import { eq, and, sql, inArray } from "drizzle-orm";
@@ -184,6 +185,53 @@ export async function resolveStudentScope(
         eq(students.schoolId, schoolId),
         eq(students.id, options.studentId),
         eq(students.isActive, true)
+      ),
+    });
+  } else if (role === "PARENT") {
+    // Verified Parent ward access: matches students.primaryParentUserId OR studentFamilyMembers.userId
+    const primaryWards = await txDb
+      .select({ id: students.id })
+      .from(students)
+      .where(
+        and(
+          eq(students.schoolId, schoolId),
+          eq(students.primaryParentUserId, userId),
+          eq(students.isActive, true),
+        ),
+      );
+    const familyLinks = await txDb
+      .select({ studentId: studentFamilyMembers.studentId })
+      .from(studentFamilyMembers)
+      .where(eq(studentFamilyMembers.userId, userId));
+
+    const linkedIds = new Set<string>([
+      ...primaryWards.map((w: any) => w.id),
+      ...familyLinks.map((f: any) => f.studentId),
+    ]);
+
+    if (linkedIds.size === 0) {
+      throw new StudentScopeError(
+        "No linked student ward found for this parent account.",
+        403,
+        "PARENT_WARD_NOT_LINKED",
+      );
+    }
+
+    const requestedId = options?.studentId || null;
+    if (requestedId && !linkedIds.has(requestedId)) {
+      throw new StudentScopeError(
+        "You do not have permission to view this student's records.",
+        403,
+        "PARENT_CROSS_WARD_DENIED",
+      );
+    }
+
+    const targetStudentId = requestedId || Array.from(linkedIds)[0]!;
+    studentRecord = await txDb.query.students.findFirst({
+      where: and(
+        eq(students.schoolId, schoolId),
+        eq(students.id, targetStudentId),
+        eq(students.isActive, true),
       ),
     });
   } else {

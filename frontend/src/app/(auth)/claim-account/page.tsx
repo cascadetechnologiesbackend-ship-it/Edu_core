@@ -30,12 +30,21 @@ function ClaimAccountForm() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const hasMinLength = newPassword.length >= 8;
+  const hasMinLength = newPassword.length >= 10;
   const hasUpperCase = /[A-Z]/.test(newPassword);
+  const hasLowerCase = /[a-z]/.test(newPassword);
   const hasNumber = /[0-9]/.test(newPassword);
+  const hasSpecial = /[^A-Za-z0-9]/.test(newPassword);
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
 
-  const isValid = hasMinLength && hasUpperCase && hasNumber && passwordsMatch && Boolean(token.trim());
+  const isValid =
+    hasMinLength &&
+    hasUpperCase &&
+    hasLowerCase &&
+    hasNumber &&
+    hasSpecial &&
+    passwordsMatch &&
+    Boolean(token.trim());
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

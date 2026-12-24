@@ -462,7 +462,7 @@ export default function LoginForm() {
             >
               <span>Are you a parent or student?</span>
               <span className="text-semantic-interactive group-hover:underline">
-                Access Parent Portal â†’
+                Access Parent Portal →
               </span>
             </Link>
           </div>

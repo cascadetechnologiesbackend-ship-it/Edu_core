@@ -76,10 +76,6 @@ const ROLE_EXTRA_ROUTES: Record<UserRole, readonly string[]> = {
     "/school/accounting/year-end-closing",
     "/school/accounting/audit",
     "/school/accounting/budgets",
-    "/school/collect-fees",
-    "/fees/collect",
-    "/fees/reports",
-    "/fees/queries",
     "/school/fees-dashboard",
     "/school/fees-late-policy",
     "/school/installment-plans",
@@ -98,6 +94,7 @@ const ROLE_EXTRA_ROUTES: Record<UserRole, readonly string[]> = {
     "/profile",
     "/hr/payroll",
     "/hr-manager",
+    "/academics/classes",
     "/school/rooms",
   ],
   LIBRARIAN: [
@@ -108,6 +105,7 @@ const ROLE_EXTRA_ROUTES: Record<UserRole, readonly string[]> = {
   TRANSPORT_MANAGER: [
     "/profile",
     "/transport-manager",
+    "/driver",
     "/school/rooms",
   ],
   TEACHER: [
@@ -146,15 +144,12 @@ const ROLE_EXTRA_ROUTES: Record<UserRole, readonly string[]> = {
     "/school/concession-approvals",
     "/school/defaulter-list",
     "/communication",
-    "/inventory",
-    "/hostel",
     "/settings/school-setup",
     "/settings/board-profile",
     "/settings/board-switch",
     "/settings/report-cards",
     "/settings/data-export",
     "/settings/roles",
-    "/analytics",
   ],
   SUPER_ADMIN: [
     "/profile",
@@ -171,8 +166,6 @@ const ROLE_EXTRA_ROUTES: Record<UserRole, readonly string[]> = {
     "/library",
     "/transport",
     "/communication",
-    "/inventory",
-    "/hostel",
     "/settings",
     "/settings/school-setup",
     "/settings/board-profile",
@@ -180,7 +173,6 @@ const ROLE_EXTRA_ROUTES: Record<UserRole, readonly string[]> = {
     "/settings/report-cards",
     "/settings/data-export",
     "/settings/roles",
-    "/analytics",
   ],
   PARENT: [
     "/profile",
@@ -192,7 +184,7 @@ const ROLE_EXTRA_ROUTES: Record<UserRole, readonly string[]> = {
     "/student/syllabus",
     "/student/notices",
   ],
-  STUDENT: ["/profile", "/portal", "/student", "/parent/dashboard"],
+  STUDENT: ["/profile", "/portal", "/student"],
   DRIVER: ["/profile", "/driver"],
 };
 

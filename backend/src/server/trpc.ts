@@ -410,12 +410,26 @@ export const transportManagerProcedure = t.procedure
   .use(isAuthed)
   .use(withRole(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "TRANSPORT_MANAGER"]));
 
-/** Accountant procedure */
+/** Accountant procedure (legacy alias — prefer financeReadProcedure / financeWriteProcedure) */
 export const accountantProcedure = t.procedure
   .use(timingMiddleware)
   .use(rateLimitMiddleware)
   .use(isAuthed)
   .use(withRole(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT"]));
+
+/** Finance read-only oversight procedure (includes Principal) */
+export const financeReadProcedure = t.procedure
+  .use(timingMiddleware)
+  .use(rateLimitMiddleware)
+  .use(isAuthed)
+  .use(withRole(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT"]));
+
+/** Finance write/collection procedure (excludes Principal per Separation of Duties) */
+export const financeWriteProcedure = t.procedure
+  .use(timingMiddleware)
+  .use(rateLimitMiddleware)
+  .use(isAuthed)
+  .use(withRole(["SUPER_ADMIN", "SCHOOL_ADMIN", "ACCOUNTANT"]));
 
 /** Teacher procedure */
 export const teacherProcedure = t.procedure
@@ -430,6 +444,27 @@ export const parentProcedure = t.procedure
   .use(rateLimitMiddleware)
   .use(isAuthed)
   .use(withRole(["PARENT"]));
+
+/** Student procedure (student dashboard, profile & student-only mutations) */
+export const studentProcedure = t.procedure
+  .use(timingMiddleware)
+  .use(rateLimitMiddleware)
+  .use(isAuthed)
+  .use(withRole(["STUDENT", "SCHOOL_ADMIN", "SUPER_ADMIN"]));
+
+/** Student OR verified Parent ward read-only procedure (service verifies parent_student_links) */
+export const studentOrParentWardProcedure = t.procedure
+  .use(timingMiddleware)
+  .use(rateLimitMiddleware)
+  .use(isAuthed)
+  .use(withRole(["STUDENT", "PARENT", "SCHOOL_ADMIN", "SUPER_ADMIN", "PRINCIPAL"]));
+
+/** Driver / Transport operations procedure */
+export const driverProcedure = t.procedure
+  .use(timingMiddleware)
+  .use(rateLimitMiddleware)
+  .use(isAuthed)
+  .use(withRole(["DRIVER", "TRANSPORT_MANAGER", "SCHOOL_ADMIN", "SUPER_ADMIN"]));
 
 /** Super Admin platform procedure — strictly SUPER_ADMIN without active impersonation */
 export const superAdminProcedure = t.procedure

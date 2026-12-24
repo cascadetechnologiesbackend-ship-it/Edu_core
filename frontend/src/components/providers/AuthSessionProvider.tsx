@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import { authApi, type BackendSessionUser } from "@/lib/apiClient";
+import { RolePwaInstallPrompt } from "@/components/pwa/RolePwaInstallPrompt";
 
 export interface ClientSessionShape {
   user: BackendSessionUser;
@@ -112,6 +113,9 @@ export function AuthSessionProvider({
   return (
     <AuthSessionContext.Provider value={value}>
       {children}
+      {session?.user?.role && (
+        <RolePwaInstallPrompt role={session.user.role} />
+      )}
     </AuthSessionContext.Provider>
   );
 }

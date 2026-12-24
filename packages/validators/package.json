@@ -33,6 +33,14 @@
     "./seating": {
       "types": "./dist/seating.d.ts",
       "default": "./dist/seating.js"
+    },
+    "./hrDepartmentPresets": {
+      "types": "./dist/hrDepartmentPresets.d.ts",
+      "default": "./dist/hrDepartmentPresets.js"
+    },
+    "./passwordPolicy": {
+      "types": "./dist/passwordPolicy.d.ts",
+      "default": "./dist/passwordPolicy.js"
     }
   },
   "files": [

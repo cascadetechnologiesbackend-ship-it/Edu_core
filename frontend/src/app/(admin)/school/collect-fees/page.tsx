@@ -15,6 +15,10 @@ export default async function CollectFeesPage({
 }) {
   const session = await getBackendServerAuth();
   if (!session?.user?.schoolId) redirect("/login");
+  // Separation of Duties: Principal has read-only finance oversight only
+  if (session.user.role === "PRINCIPAL") {
+    redirect("/school/due-fees");
+  }
 
   const resolvedParams = searchParams ? await Promise.resolve(searchParams) : {};
   const initialStudentId = resolvedParams.studentId?.trim() || undefined;

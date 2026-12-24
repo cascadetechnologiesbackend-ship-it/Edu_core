@@ -41,10 +41,12 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
     displayName: "Super Admin",
     defaultDashboard: "/super-admin/dashboard",
     navItems: [
-      { label: "Platform Overview", href: "/super-admin/dashboard", icon: "LayoutDashboard", group: "PLATFORM" },
+      { label: "Command Center", href: "/super-admin/dashboard", icon: "LayoutDashboard", group: "PLATFORM" },
       { label: "School Tenants", href: "/super-admin/schools", icon: "Building2", group: "PLATFORM" },
-      { label: "System Health & Logs", href: "/super-admin/audit", icon: "Activity", group: "PLATFORM" },
-      { label: "DPDP Governance", href: "/dpdp", icon: "ShieldCheck", group: "PLATFORM" },
+      { label: "Digital Twins & Blueprints", href: "/super-admin/templates", icon: "Layers", group: "PLATFORM" },
+      { label: "Broadcast Center", href: "/super-admin/announcements", icon: "Bell", group: "PLATFORM" },
+      { label: "Platform Audit Log", href: "/super-admin/audit", icon: "History", group: "PLATFORM" },
+      { label: "DPDP Privacy Vault", href: "/super-admin/dpdp", icon: "ShieldCheck", group: "PLATFORM" },
     ],
   },
   SCHOOL_ADMIN: {
@@ -68,6 +70,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       { label: "Transport Operations", href: "/transport", icon: "Bus", group: "Administration" },
       { label: "Library Catalog", href: "/library", icon: "BookOpen", group: "Administration" },
       { label: "DPDP Compliance", href: "/dpdp", icon: "ShieldCheck", group: "Insights" },
+      { label: "Role & Access", href: "/settings/roles", icon: "ShieldCheck", group: "Insights" },
       { label: "School Settings", href: "/settings", icon: "Settings", group: "Insights" },
     ],
   },

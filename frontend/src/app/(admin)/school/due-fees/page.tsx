@@ -83,6 +83,7 @@ export default async function DueFeesPage({
       </div>
 
       <DueFeesClient
+        userRole={data.userRole || session.user.role}
         items={data.items}
         totalDue={data.bucketSummary.totalDue}
         bracket0to30={data.bucketSummary.bracket0to30}

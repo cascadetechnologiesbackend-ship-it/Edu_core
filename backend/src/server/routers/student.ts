@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { createTRPCRouter, publicProcedure } from "../trpc";
+import {
+  createTRPCRouter,
+  studentOrParentWardProcedure,
+  studentProcedure,
+} from "../trpc";
 import {
   acknowledgeStudentNoticeForActor,
   getStudentAttendanceForActor,
@@ -15,31 +19,31 @@ import {
 } from "@/lib/student/studentService";
 
 export const studentRouter = createTRPCRouter({
-  getDashboardData: publicProcedure
+  getDashboardData: studentProcedure
     .input(z.object({ studentId: z.string().nullable().optional() }).optional())
     .query(async ({ input }) => {
       return await getStudentDashboardDataForActor(input?.studentId);
     }),
 
-  getAttendance: publicProcedure
+  getAttendance: studentOrParentWardProcedure
     .input(z.object({ studentId: z.string().nullable().optional() }).optional())
     .query(async ({ input }) => {
       return await getStudentAttendanceForActor(input?.studentId);
     }),
 
-  getFees: publicProcedure
+  getFees: studentOrParentWardProcedure
     .input(z.object({ studentId: z.string().nullable().optional() }).optional())
     .query(async ({ input }) => {
       return await getStudentFeesForActor(input?.studentId);
     }),
 
-  getHomework: publicProcedure
+  getHomework: studentOrParentWardProcedure
     .input(z.object({ previewStudentId: z.string().nullable().optional() }).optional())
     .query(async ({ input }) => {
       return await getStudentHomeworkForActor(input?.previewStudentId);
     }),
 
-  submitHomework: publicProcedure
+  submitHomework: studentProcedure
     .input(
       z.object({
         assignmentId: z.string().min(1),
@@ -52,25 +56,25 @@ export const studentRouter = createTRPCRouter({
       return await submitHomeworkForActor(input);
     }),
 
-  getMarks: publicProcedure
+  getMarks: studentOrParentWardProcedure
     .input(z.object({ studentId: z.string().nullable().optional() }).optional())
     .query(async ({ input }) => {
       return await getStudentMarksForActor(input?.studentId);
     }),
 
-  getNotices: publicProcedure
+  getNotices: studentOrParentWardProcedure
     .input(z.object({ studentId: z.string().nullable().optional() }).optional())
     .query(async ({ input }) => {
       return await getStudentNoticesForActor(input?.studentId);
     }),
 
-  acknowledgeNotice: publicProcedure
+  acknowledgeNotice: studentProcedure
     .input(z.object({ noticeId: z.string().min(1), studentId: z.string().optional() }))
     .mutation(async ({ input }) => {
       return await acknowledgeStudentNoticeForActor(input.noticeId, input.studentId);
     }),
 
-  getSyllabus: publicProcedure
+  getSyllabus: studentOrParentWardProcedure
     .input(
       z
         .object({
@@ -86,13 +90,13 @@ export const studentRouter = createTRPCRouter({
       );
     }),
 
-  getTimetable: publicProcedure
+  getTimetable: studentOrParentWardProcedure
     .input(z.object({ studentId: z.string().nullable().optional() }).optional())
     .query(async ({ input }) => {
       return await getStudentTimetableForActor(input?.studentId);
     }),
 
-  getLayoutScope: publicProcedure.query(async () => {
+  getLayoutScope: studentOrParentWardProcedure.query(async () => {
     return await getStudentLayoutScopeForActor();
   }),
 });

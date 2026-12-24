@@ -10,6 +10,7 @@
  *   is admissionNumber + DOB with strict rate limiting.
  * - S12 RLS fail-closed multi-tenant isolation via withTenant(schoolId).
  */
+import { validateStrongPassword } from "@schoolmitra/validators/passwordPolicy";
 
 import { db } from "@schoolmitra/database";
 import {
@@ -372,8 +373,9 @@ export async function verifyAndClaimStudentAccount(
 
   checkClaimRateLimit(rateLimitKey);
 
-  if (!newPassword || newPassword.length < 8) {
-    throw new Error("Password must be at least 8 characters long.");
+  const pwCheck = validateStrongPassword(newPassword);
+  if (!pwCheck.valid) {
+    throw new Error(pwCheck.message || "Password does not meet security requirements.");
   }
 
   return await withTenant(targetSchoolId, async (tenantDb) => {

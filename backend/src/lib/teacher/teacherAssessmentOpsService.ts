@@ -1144,16 +1144,17 @@ export async function createHomeworkForActor(input: {
   const school = await requireSchool(ctx);
 
   if (input.description) {
-    try {
-      await scanContentForPII({
-        schoolId: school.id,
-        actorUserId: ctx.userId,
-        surface: "teacher.homework.create",
-        sourceTable: "assignments",
-        text: input.description,
-      });
-    } catch {
-      // Non-blocking fallback
+    const piiScan = await scanContentForPII({
+      schoolId: school.id,
+      actorUserId: ctx.userId,
+      surface: "teacher.homework.create",
+      sourceTable: "assignments",
+      text: input.description,
+    });
+    if (piiScan.hasPII && (piiScan.decision === "BLOCKED" || piiScan.riskLevel === "CRITICAL" || piiScan.riskLevel === "HIGH")) {
+      throw new Error(
+        `DPDP Privacy Guard: Remove sensitive personal data (${piiScan.detectedTypes.join(", ")}) from homework instructions before publishing.`,
+      );
     }
   }
 
