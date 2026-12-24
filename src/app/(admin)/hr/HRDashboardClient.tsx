@@ -305,6 +305,8 @@ export default function HRDashboardClient({
             isAuthorizedHR={isAuthorizedHR}
             school={school}
             teacherAllocSummary={teacherAllocSummary}
+            initialAction={searchParams.get("action") || undefined}
+            initialDeptId={searchParams.get("dept") || undefined}
             onRefresh={() => router.refresh()}
           />
         )}

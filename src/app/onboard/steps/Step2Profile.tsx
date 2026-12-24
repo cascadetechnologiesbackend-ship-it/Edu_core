@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { useOnboarding } from "../onboardContext";
+import { buildAcademicSessionPresets } from "@/lib/curriculumPresets";
 import { Building2, Calendar, Mail, Phone, MapPin, Hash, UserCheck } from "lucide-react";
 
 export function Step2Profile() {
@@ -34,6 +35,8 @@ export function Step2Profile() {
     setCurrencySymbol,
   } = useOnboarding();
 
+  const sessionPresets = useMemo(() => buildAcademicSessionPresets(), []);
+
   // Auto-generate UDISE code / slug from school name if empty
   const handleSchoolNameChange = (val: string) => {
     setSchoolName(val);
@@ -59,9 +62,42 @@ export function Step2Profile() {
       <div className="space-y-6">
         {/* Session Window */}
         <div className="bg-card border border-border/40 rounded-2xl p-5 space-y-4 shadow-xs">
-          <div className="flex items-center gap-2 text-foreground font-semibold text-sm">
-            <Calendar className="w-4 h-4 text-semantic-interactive" />
-            <span>Active Academic Session</span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-foreground font-semibold text-sm">
+              <Calendar className="w-4 h-4 text-semantic-interactive" />
+              <span>Active Academic Session</span>
+            </div>
+            <span className="text-[11px] text-muted-foreground">
+              Auto-filled from your board/state — pick a preset or edit manually
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {sessionPresets.map((preset) => {
+              const active =
+                academicSession === preset.sessionLabel &&
+                startDate === preset.startDate &&
+                endDate === preset.endDate;
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => {
+                    setAcademicSession(preset.sessionLabel);
+                    setStartDate(preset.startDate);
+                    setEndDate(preset.endDate);
+                  }}
+                  title={preset.description}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold transition border ${
+                    active
+                      ? "bg-semantic-interactive text-white border-semantic-interactive shadow-xs"
+                      : "bg-muted/40 text-muted-foreground border-border/40 hover:text-foreground hover:border-semantic-interactive/40"
+                  }`}
+                >
+                  {preset.shortLabel}
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

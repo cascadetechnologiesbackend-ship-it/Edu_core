@@ -36,6 +36,7 @@ import { commitStaffImportAction } from "../../school/import-center/actions";
 import { AppModal } from "@/components/ui/AppModal";
 import { Combobox, type ComboboxOption } from "@/components/forms/Combobox";
 import { AddressAutofill, type AddressValue, formatAddressForStorage } from "@/components/forms/AddressAutofill";
+import { DepartmentPackPicker } from "../components/DepartmentPackPicker";
 import { getAvatarColor, getInitials } from "@/lib/utils";
 import {
   createStaff,
@@ -55,6 +56,8 @@ interface StaffTabProps {
   isAuthorizedHR: boolean;
   school: any;
   teacherAllocSummary?: Record<string, { classTeacherOf: string[]; subjectCount: number }>;
+  initialAction?: string | undefined;
+  initialDeptId?: string | undefined;
   onRefresh?: (() => void) | undefined;
 }
 
@@ -65,6 +68,8 @@ export function StaffTab({
   isAuthorizedHR,
   school,
   teacherAllocSummary = {},
+  initialAction,
+  initialDeptId,
   onRefresh,
 }: StaffTabProps) {
   const router = useRouter();
@@ -75,6 +80,7 @@ export function StaffTab({
   const [desigFilter, setDesigFilter] = useState("ALL");
   const [trackFilter, setTrackFilter] = useState<"ALL" | "TEACHING" | "NON_TEACHING">("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "PROBATION" | "SEPARATED" | "LEGAL_HOLD">("ALL");
+  const [viewMode, setViewMode] = useState<"list" | "department">("department");
 
   // Modals
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -86,7 +92,10 @@ export function StaffTab({
     email: string;
     tempPassword: string;
     dashboardUrl: string;
+    installUrl?: string | undefined;
     roleDisplayName: string;
+    smsStatus?: "sent" | "failed" | "skipped" | undefined;
+    whatsappStatus?: "sent" | "failed" | "skipped" | undefined;
   } | null>(null);
 
   // PII reveal state
@@ -121,6 +130,52 @@ export function StaffTab({
     qualification: "",
     experience: "",
   });
+
+  // Deep-link auto-open helper: /hr?tab=directory&action=add&dept=<id>
+  const openAddStaffForDepartment = (deptId?: string) => {
+    const matchedDesig = deptId
+      ? designations.find((d: any) => d.departmentId === deptId)
+      : undefined;
+    setSelectedTrack(matchedDesig?.isTeaching ? "TEACHING" : "NON_TEACHING");
+    setStaffForm({
+      firstName: "",
+      lastName: "",
+      dateOfBirth: "1990-01-01",
+      gender: "MALE",
+      mobile: "",
+      email: "",
+      emergencyContact: "",
+      employeeCode: "",
+      departmentId: deptId || "",
+      designationId: matchedDesig?.id || "",
+      contractType: "PROBATION",
+      joiningDate: new Date().toISOString().slice(0, 10),
+      aadhaarLast4: "",
+      pan: "",
+      bankName: "",
+      bankAccount: "",
+      bankIfsc: "",
+      qualification: "",
+      experience: "",
+    });
+    setAddressForm({
+      pincode: "",
+      state: school?.state || "",
+      district: "",
+      city: school?.city || "",
+      line1: "",
+      line2: "",
+    });
+    setCreateAttempted(false);
+    setIsCreateOpen(true);
+  };
+
+  useEffect(() => {
+    if (isAuthorizedHR && initialAction === "add" && departments.length > 0) {
+      openAddStaffForDepartment(initialDeptId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialAction, initialDeptId, isAuthorizedHR]);
 
   useEffect(() => {
     if (!isCreateOpen) return;
@@ -346,10 +401,17 @@ export function StaffTab({
       if (res.success) {
         const assignedRole = (res as any).assignedRole || "STAFF";
         const creds = (res as any).credentials;
+        const delivery = (res as any).delivery;
+        if (creds) {
+          setManualCredentials({
+            ...creds,
+            smsStatus: delivery?.sms,
+            whatsappStatus: delivery?.whatsapp,
+          });
+        }
         if ((res as any).warning && creds) {
-          setManualCredentials(creds);
           toast.warning(
-            `Staff onboarded with role ${assignedRole}! SMS not delivered — please share credentials manually.`,
+            `Staff onboarded with role ${assignedRole}! SMS/WhatsApp not delivered — share credentials & app link manually.`,
             { duration: 6000 }
           );
         } else {
@@ -602,8 +664,151 @@ export function StaffTab({
         )}
       </div>
 
+      {/* Empty-state Quick-Start Department Packs */}
+      {isAuthorizedHR && departments.length === 0 && (
+        <DepartmentPackPicker
+          existingDepartmentNames={[]}
+          onSeeded={() => {
+            router.refresh();
+            onRefresh?.();
+          }}
+        />
+      )}
+
+      {/* List | By Department View Switcher */}
+      {departments.length > 0 && (
+        <div className="flex items-center justify-between gap-3">
+          <div className="inline-flex rounded-xl border border-border/60 bg-muted/40 p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode("department")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                viewMode === "department"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              By Department
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                viewMode === "list"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              All Staff Table
+            </button>
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            {departments.length} departments · {filteredStaff.length} staff shown
+          </span>
+        </div>
+      )}
+
+      {/* Department-Grouped Card View */}
+      {viewMode === "department" && departments.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {departments
+            .filter((d) => deptFilter === "ALL" || d.id === deptFilter)
+            .map((dept) => {
+              const deptStaff = filteredStaff.filter(
+                (s) => s.departmentId === dept.id || s.department?.id === dept.id,
+              );
+              const deptRoles = designations.filter(
+                (dg) => dg.departmentId === dept.id,
+              );
+              return (
+                <div
+                  key={dept.id}
+                  className="rounded-2xl border border-border/50 bg-card p-4 space-y-3 shadow-xs"
+                >
+                  <div className="flex items-start justify-between gap-3 border-b border-border/30 pb-2.5">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />
+                        <h4 className="text-sm font-semibold text-foreground">
+                          {dept.name}
+                        </h4>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+                          {deptStaff.length}
+                        </span>
+                      </div>
+                      {deptRoles.length > 0 && (
+                        <p className="text-[10px] text-muted-foreground mt-1">
+                          Roles: {deptRoles.map((r) => r.name).join(" · ")}
+                        </p>
+                      )}
+                    </div>
+                    {isAuthorizedHR && (
+                      <button
+                        type="button"
+                        onClick={() => openAddStaffForDepartment(dept.id)}
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#007AFF]/10 text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/15 text-[11px] font-semibold transition"
+                      >
+                        <PlusCircle className="w-3.5 h-3.5" />
+                        Add Staff
+                      </button>
+                    )}
+                  </div>
+
+                  {deptStaff.length === 0 ? (
+                    <p className="text-[11px] text-muted-foreground py-2">
+                      No staff added to {dept.name} yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {deptStaff.slice(0, 6).map((s) => {
+                        const name =
+                          `${s.firstName || ""} ${s.lastName || ""}`.trim() ||
+                          "Staff Member";
+                        return (
+                          <div
+                            key={s.id}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-muted/25 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-medium text-foreground truncate">
+                                {name}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground truncate">
+                                {s.designation?.name || "Staff"} ·{" "}
+                                <span className="font-mono">{s.employeeCode}</span>
+                              </div>
+                            </div>
+                            <Link
+                              href={`/hr/staff/${s.id}`}
+                              className="text-[10px] font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline shrink-0"
+                            >
+                              View →
+                            </Link>
+                          </div>
+                        );
+                      })}
+                      {deptStaff.length > 6 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeptFilter(dept.id);
+                            setViewMode("list");
+                          }}
+                          className="text-[11px] font-semibold text-[#007AFF] dark:text-[#0A84FF] pt-1"
+                        >
+                          View all {deptStaff.length} in table →
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+        </div>
+      )}
+
       {/* Staff Table / Workbench (Law L12: People render as people) */}
-      <div className="bg-white dark:bg-card rounded-2xl border border-gray-200 dark:border-border/40 shadow-xs overflow-hidden">
+      <div className={`bg-white dark:bg-card rounded-2xl border border-gray-200 dark:border-border/40 shadow-xs overflow-hidden ${viewMode === "department" && departments.length > 0 ? "hidden" : ""}`}>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -1400,36 +1605,66 @@ export function StaffTab({
         </form>
       </AppModal>
 
-      {/* Manual credentials fallback modal */}
+      {/* Onboarding credentials & delivery confirmation modal */}
       {manualCredentials && (
         <AppModal
           open={!!manualCredentials}
           onClose={() => setManualCredentials(null)}
           size="sm"
-          title="Manual Credentials Share"
-          description="SMS was not configured or could not be delivered. Share these credentials securely with the staff member."
+          title="Staff Credentials & App Install Link"
+          description="One-time onboarding pass. Share securely if SMS/WhatsApp delivery is pending or unconfigured."
         >
           <div className="space-y-3 text-xs">
-            <div className="p-3 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 rounded-xl space-y-1 font-mono">
+            <div className="flex flex-wrap gap-2">
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  manualCredentials.smsStatus === "sent"
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    : manualCredentials.smsStatus === "failed"
+                      ? "bg-rose-500/15 text-rose-500"
+                      : "bg-muted text-muted-foreground"
+                }`}
+              >
+                SMS: {manualCredentials.smsStatus || "skipped"}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  manualCredentials.whatsappStatus === "sent"
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    : manualCredentials.whatsappStatus === "failed"
+                      ? "bg-rose-500/15 text-rose-500"
+                      : "bg-muted text-muted-foreground"
+                }`}
+              >
+                WhatsApp: {manualCredentials.whatsappStatus || "skipped"}
+              </span>
+            </div>
+            <div className="p-3 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 rounded-xl space-y-1 font-mono break-all">
               <div><span className="text-gray-400">Email:</span> {manualCredentials.email}</div>
               <div><span className="text-gray-400">Password:</span> <span className="font-bold text-primary">{manualCredentials.tempPassword}</span></div>
-              <div><span className="text-gray-400">Portal:</span> {manualCredentials.dashboardUrl}</div>
               <div><span className="text-gray-400">Role:</span> {manualCredentials.roleDisplayName}</div>
+              <div>
+                <span className="text-gray-400">App Link:</span>{" "}
+                {manualCredentials.installUrl || `${window.location.origin}${manualCredentials.dashboardUrl}?install=1`}
+              </div>
             </div>
             <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => {
+                  const appLink =
+                    manualCredentials.installUrl ||
+                    `${window.location.origin}${manualCredentials.dashboardUrl}?install=1`;
                   navigator.clipboard.writeText(
-                    `SchoolMitra ERP Credentials:\nEmail: ${manualCredentials.email}\nTemporary Password: ${manualCredentials.tempPassword}\nPortal: ${window.location.origin}${manualCredentials.dashboardUrl}`
+                    `SchoolMitra Onboarding:\nRole: ${manualCredentials.roleDisplayName}\nEmail: ${manualCredentials.email}\nTemporary Password: ${manualCredentials.tempPassword}\nInstall & Open App: ${appLink}`
                   );
-                  toast.success("Credentials copied to clipboard!");
+                  toast.success("Login & app link copied to clipboard!");
                   setManualCredentials(null);
                 }}
                 className="flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-xl text-xs font-bold"
               >
                 <Copy className="w-3.5 h-3.5" />
-                Copy & Close
+                Copy Login &amp; App Link
               </button>
             </div>
           </div>

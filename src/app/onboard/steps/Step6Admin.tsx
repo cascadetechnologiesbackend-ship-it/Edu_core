@@ -2,7 +2,8 @@
 
 import React from "react";
 import { useOnboarding } from "../onboardContext";
-import { ShieldCheck, Lock, Mail, UserCheck, ShieldAlert } from "lucide-react";
+import { ShieldCheck, RefreshCw } from "lucide-react";
+import { PasswordStrengthInput } from "@/components/auth/PasswordStrengthInput";
 
 export function Step6Admin() {
   const {
@@ -18,6 +19,7 @@ export function Step6Admin() {
     setCaptchaAnswer,
     captchaNum1,
     captchaNum2,
+    refreshCaptcha,
   } = useOnboarding();
 
   return (
@@ -63,40 +65,35 @@ export function Step6Admin() {
             />
           </div>
 
-          <div>
-            <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block mb-1">
-              Master Password *
-            </label>
-            <input
-              type="password"
+          <div className="sm:col-span-2">
+            <PasswordStrengthInput
+              id="onboard-admin-password"
+              label="Master Password *"
               value={adminPassword}
-              onChange={(e) => setAdminPassword(e.target.value)}
-              placeholder="••••••••••••"
-              className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-muted/40 hover:bg-muted/60 border border-border/40 focus:border-semantic-interactive text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-semantic-interactive/20 transition-all min-h-[38px] sm:min-h-[44px]"
-            />
-          </div>
-
-          <div>
-            <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block mb-1">
-              Confirm Password *
-            </label>
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="••••••••••••"
-              className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-muted/40 hover:bg-muted/60 border border-border/40 focus:border-semantic-interactive text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-semantic-interactive/20 transition-all min-h-[38px] sm:min-h-[44px]"
+              onChange={setAdminPassword}
+              confirmValue={confirmPassword}
+              onConfirmChange={setConfirmPassword}
+              confirmLabel="Confirm Password *"
             />
           </div>
         </div>
 
         {/* Security Captcha Challenge */}
         <div className="pt-4 border-t border-border/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <ShieldCheck className="w-4 h-4 text-semantic-money-in" />
             <span className="text-xs text-foreground/80 font-medium">
               Security verification: What is {captchaNum1} + {captchaNum2}? *
             </span>
+            <button
+              type="button"
+              onClick={refreshCaptcha}
+              title="Generate a new verification question"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted/70 border border-border/40 transition"
+            >
+              <RefreshCw className="w-3 h-3" />
+              New
+            </button>
           </div>
           <input
             type="number"

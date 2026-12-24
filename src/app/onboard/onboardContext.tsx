@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useMemo } from "react";
+import React, { createContext, useContext, useState, useMemo, useEffect } from "react";
 import {
   ClassSetupItem,
   SubjectSetupItem,
@@ -16,6 +16,15 @@ import {
   deriveClassGroupsFromClasses,
 } from "@/lib/examBoardBlueprints";
 import { getCanonicalSortOrder } from "@/lib/academicOrdering";
+import {
+  buildWingSubjectCatalogForBoard,
+  DEFAULT_PUC_STREAMS,
+  generateRandomCaptcha,
+  getDefaultSessionForBoardAndState,
+  resolveLanguageSlotChange,
+  STATE_CURRICULUM_PRESETS,
+} from "@/lib/curriculumPresets";
+import { validateStrongPassword } from "@schoolmitra/validators/passwordPolicy";
 
 export type BoardType = SchoolBoard;
 
@@ -25,6 +34,40 @@ export interface MatrixSubjectItem {
   subjectType: "THEORY" | "PRACTICAL" | "LANGUAGE" | "ACTIVITY" | "CO_SCHOLASTIC";
   applicableGroups: ClassGroup[];
   isOfferedByGroup: Record<ClassGroup, boolean>;
+  isLanguageSlot?: "L1" | "L2" | "L3" | undefined;
+  isStreamElective?: boolean | undefined;
+}
+
+export function buildSubjectMatrixFromPresets(
+  board: BoardType,
+  stateCode: string = "KA",
+  languageSlots?: { L1: string; L2: string; L3: string },
+  selectedStreams: string[] = DEFAULT_PUC_STREAMS,
+): MatrixSubjectItem[] {
+  const catalog = buildWingSubjectCatalogForBoard(
+    board,
+    stateCode,
+    languageSlots,
+    selectedStreams,
+  );
+  return catalog.map((sub) => {
+    const groups = sub.applicableClassGroups as ClassGroup[];
+    return {
+      code: sub.code,
+      name: sub.name,
+      subjectType: sub.type,
+      applicableGroups: groups,
+      isOfferedByGroup: {
+        NURSERY_UKG: groups.includes("NURSERY_UKG"),
+        CLASS_1_5: groups.includes("CLASS_1_5"),
+        CLASS_6_8: groups.includes("CLASS_6_8"),
+        CLASS_9_10: groups.includes("CLASS_9_10"),
+        CLASS_11_12: groups.includes("CLASS_11_12"),
+      },
+      isLanguageSlot: sub.isLanguageSlot,
+      isStreamElective: sub.isStreamElective,
+    };
+  });
 }
 
 export const CLASS_GROUP_INFO: Record<
@@ -438,6 +481,8 @@ export interface OnboardingContextType {
   board: BoardType;
   setBoard: (b: BoardType) => void;
   handleBoardSelect: (b: BoardType) => void;
+  stateCode: string;
+  handleStateCodeSelect: (code: string) => void;
 
   // Session & Profile (Step 2)
   academicSession: string;
@@ -479,6 +524,11 @@ export interface OnboardingContextType {
   setSubjectMatrix: React.Dispatch<React.SetStateAction<MatrixSubjectItem[]>>;
   toggleMatrixCell: (subjectCode: string, group: ClassGroup) => void;
   addCustomSubject: (name: string, code: string, subjectType: MatrixSubjectItem["subjectType"], groups: ClassGroup[]) => void;
+  languageSlots: { L1: string; L2: string; L3: string };
+  updateLanguageSlot: (slot: "L1" | "L2" | "L3", newCode: string) => void;
+  selectedStreams: string[];
+  toggleStream: (streamKey: string) => void;
+  hasCustomizedSubjects: boolean;
 
   // Fees (Step 5)
   feeHeadsList: FeeHeadSetupItem[];
@@ -499,6 +549,7 @@ export interface OnboardingContextType {
   setCaptchaAnswer: (s: string) => void;
   captchaNum1: number;
   captchaNum2: number;
+  refreshCaptcha: () => void;
 
   // Grading & Seeding Options
   gradingScale: GradingScale;
@@ -520,13 +571,15 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const [error, setError] = useState("");
   const [successResult, setSuccessResult] = useState<{ message: string; email: string } | null>(null);
 
-  // 1. Board
+  // 1. Board & State Curriculum Pack
   const [board, setBoard] = useState<BoardType>("CBSE");
+  const [stateCode, setStateCode] = useState<string>("KA");
 
-  // 2. Profile & Session
-  const [academicSession, setAcademicSession] = useState("2026-27");
-  const [startDate, setStartDate] = useState("2026-04-01");
-  const [endDate, setEndDate] = useState("2027-03-31");
+  // 2. Profile & Session (dynamic official defaults)
+  const initialSession = useMemo(() => getDefaultSessionForBoardAndState("CBSE", "KA"), []);
+  const [academicSession, setAcademicSession] = useState(initialSession.sessionLabel);
+  const [startDate, setStartDate] = useState(initialSession.startDate);
+  const [endDate, setEndDate] = useState(initialSession.endDate);
   const [schoolName, setSchoolName] = useState("");
   const [udiseCode, setUdiseCode] = useState("");
   const [address, setAddress] = useState("");
@@ -541,8 +594,17 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   // 3. Classes
   const [classesList, setClassesList] = useState<ClassSetupItem[]>(getDefaultClassesForBoard("CBSE"));
 
-  // 4. Curriculum Matrix
-  const [subjectMatrix, setSubjectMatrix] = useState<MatrixSubjectItem[]>(getDefaultSubjectMatrixForBoard("CBSE"));
+  // 4. Curriculum Matrix, Language Slots & PUC Streams
+  const [languageSlots, setLanguageSlots] = useState<{ L1: string; L2: string; L3: string }>({
+    L1: "HIN",
+    L2: "ENG",
+    L3: "SAN",
+  });
+  const [selectedStreams, setSelectedStreams] = useState<string[]>([...DEFAULT_PUC_STREAMS]);
+  const [hasCustomizedSubjects, setHasCustomizedSubjects] = useState(false);
+  const [subjectMatrix, setSubjectMatrix] = useState<MatrixSubjectItem[]>(() =>
+    buildSubjectMatrixFromPresets("CBSE", "KA", { L1: "HIN", L2: "ENG", L3: "SAN" }, DEFAULT_PUC_STREAMS),
+  );
 
   // 5. Fee Heads
   const [feeHeadsList, setFeeHeadsList] = useState<FeeHeadSetupItem[]>([
@@ -554,25 +616,92 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     { name: "Refundable Caution Deposit", code: "CAU", category: "ONE_TIME", headType: "MISCELLANEOUS", isRefundable: true },
   ]);
 
-  // 6. Admin Credentials & Captcha
+  // 6. Admin Credentials & Captcha (hydration-safe randomized challenge)
   const [adminName, setAdminName] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [captchaAnswer, setCaptchaAnswer] = useState("");
-  const [captchaNum1] = useState(3);
-  const [captchaNum2] = useState(7);
+  const [captchaNum1, setCaptchaNum1] = useState(4);
+  const [captchaNum2, setCaptchaNum2] = useState(5);
+
+  const refreshCaptcha = () => {
+    const next = generateRandomCaptcha();
+    setCaptchaNum1(next.num1);
+    setCaptchaNum2(next.num2);
+    setCaptchaAnswer("");
+  };
+
+  useEffect(() => {
+    const next = generateRandomCaptcha();
+    setCaptchaNum1(next.num1);
+    setCaptchaNum2(next.num2);
+  }, []);
 
   // Grading
   const [gradingScale, setGradingScale] = useState<GradingScale>("CBSE_9_POINT");
   const [loadExamDefaults, setLoadExamDefaults] = useState(true);
 
-  // Handle Board Selection
+  const applyBoardAndStatePreset = (
+    nextBoard: BoardType,
+    nextStateCode: string,
+  ) => {
+    const pack = STATE_CURRICULUM_PRESETS[nextStateCode] || STATE_CURRICULUM_PRESETS.KA!;
+    const nextLangs =
+      nextBoard === "STATE_BOARD"
+        ? { ...pack.defaultLanguageSlots }
+        : { L1: "HIN", L2: "ENG", L3: "SAN" };
+    const nextSession = getDefaultSessionForBoardAndState(nextBoard, nextStateCode);
+
+    setBoard(nextBoard);
+    setStateCode(nextStateCode);
+    if (nextBoard === "STATE_BOARD") {
+      setState(pack.name);
+    }
+    setAcademicSession(nextSession.sessionLabel);
+    setStartDate(nextSession.startDate);
+    setEndDate(nextSession.endDate);
+    setClassesList(getDefaultClassesForBoard(nextBoard));
+    setLanguageSlots(nextLangs);
+    setSelectedStreams([...DEFAULT_PUC_STREAMS]);
+    setSubjectMatrix(
+      buildSubjectMatrixFromPresets(
+        nextBoard,
+        nextStateCode,
+        nextLangs,
+        DEFAULT_PUC_STREAMS,
+      ),
+    );
+    setHasCustomizedSubjects(false);
+    setGradingScale(BOARD_DISPLAY_DATA[nextBoard].defaultGrading);
+  };
+
+  // Handle Board Selection (with overwrite guard if subjects were manually customized)
   const handleBoardSelect = (selectedBoard: BoardType) => {
-    setBoard(selectedBoard);
-    setClassesList(getDefaultClassesForBoard(selectedBoard));
-    setSubjectMatrix(getDefaultSubjectMatrixForBoard(selectedBoard));
-    setGradingScale(BOARD_DISPLAY_DATA[selectedBoard].defaultGrading);
+    if (selectedBoard === board) return;
+    if (hasCustomizedSubjects) {
+      const ok =
+        typeof window === "undefined" ||
+        window.confirm(
+          "Switching boards will replace your customized subjects and language slots with the new board's official defaults. Continue?",
+        );
+      if (!ok) return;
+    }
+    applyBoardAndStatePreset(selectedBoard, stateCode);
+  };
+
+  // Handle State Curriculum Pack Selection (cascades to session window, state name, L1/L2/L3 & wing subjects)
+  const handleStateCodeSelect = (nextCode: string) => {
+    if (nextCode === stateCode) return;
+    if (hasCustomizedSubjects) {
+      const ok =
+        typeof window === "undefined" ||
+        window.confirm(
+          "Switching the state curriculum pack will replace your customized subjects and language slots with the selected state's official defaults. Continue?",
+        );
+      if (!ok) return;
+    }
+    applyBoardAndStatePreset(board, nextCode);
   };
 
   const activeClassGroups = useMemo(() => {
@@ -617,6 +746,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   // Matrix cell toggle
   const toggleMatrixCell = (subjectCode: string, group: ClassGroup) => {
+    setHasCustomizedSubjects(true);
     setSubjectMatrix((prev) => {
       return prev.map((item) => {
         if (item.code !== subjectCode) return item;
@@ -632,12 +762,59 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     });
   };
 
+  // Language slot updater with automatic duplicate-code swap guard
+  const updateLanguageSlot = (slot: "L1" | "L2" | "L3", newCode: string) => {
+    setHasCustomizedSubjects(true);
+    const nextSlots = resolveLanguageSlotChange(languageSlots, slot, newCode);
+    setLanguageSlots(nextSlots);
+    setSubjectMatrix((prev) => {
+      // Preserve any custom non-preset subjects added by user
+      const rebuilt = buildSubjectMatrixFromPresets(
+        board,
+        stateCode,
+        nextSlots,
+        selectedStreams,
+      );
+      const rebuiltCodes = new Set(rebuilt.map((s) => s.code));
+      const customExtras = prev.filter(
+        (item) => !item.isLanguageSlot && !item.isStreamElective && !rebuiltCodes.has(item.code),
+      );
+      return [...rebuilt, ...customExtras];
+    });
+  };
+
+  // Class 11–12 / PUC stream preset toggle with shared-subject deduplication
+  const toggleStream = (streamKey: string) => {
+    setHasCustomizedSubjects(true);
+    setSelectedStreams((prev) => {
+      const exists = prev.includes(streamKey);
+      const nextStreams = exists
+        ? prev.filter((k) => k !== streamKey)
+        : [...prev, streamKey];
+      setSubjectMatrix((currMatrix) => {
+        const rebuilt = buildSubjectMatrixFromPresets(
+          board,
+          stateCode,
+          languageSlots,
+          nextStreams,
+        );
+        const rebuiltCodes = new Set(rebuilt.map((s) => s.code));
+        const customExtras = currMatrix.filter(
+          (item) => !item.isLanguageSlot && !item.isStreamElective && !rebuiltCodes.has(item.code),
+        );
+        return [...rebuilt, ...customExtras];
+      });
+      return nextStreams;
+    });
+  };
+
   const addCustomSubject = (
     name: string,
     code: string,
     subjectType: MatrixSubjectItem["subjectType"],
     groups: ClassGroup[],
   ) => {
+    setHasCustomizedSubjects(true);
     const isOffered: Record<ClassGroup, boolean> = {
       NURSERY_UKG: groups.includes("NURSERY_UKG"),
       CLASS_1_5: groups.includes("CLASS_1_5"),
@@ -676,16 +853,20 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   // Compile final registerSchoolTenant payload
   const compilePayload = (): ComprehensiveOnboardPayload => {
-    // Generate subjectsSetup from matrix
-    const subjectsSetup: SubjectSetupItem[] = subjectMatrix.map((m) => {
-      const applicableGroups = ALL_CLASS_GROUPS.filter((g) => m.isOfferedByGroup[g]);
-      return {
-        name: m.name,
-        code: m.code,
-        subjectType: m.subjectType,
-        applicableClassGroups: applicableGroups,
-      };
-    });
+    // Generate subjectsSetup strictly from subjects offered in at least one active class group
+    const subjectsSetup: SubjectSetupItem[] = subjectMatrix
+      .filter((m) => activeClassGroups.some((g) => Boolean(m.isOfferedByGroup[g])))
+      .map((m) => {
+        const applicableGroups = activeClassGroups.filter((g) =>
+          Boolean(m.isOfferedByGroup[g]),
+        );
+        return {
+          name: m.name,
+          code: m.code,
+          subjectType: m.subjectType,
+          applicableClassGroups: applicableGroups,
+        };
+      });
 
     // Populate subjectCodes per classSetupItem according to its class group!
     const classesSetupWithSubjects: ClassSetupItem[] = classesList.map((cls) => {
@@ -705,6 +886,10 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       endDate,
       schoolName,
       board,
+      stateCode: board === "STATE_BOARD" ? stateCode : undefined,
+      selectedStreams: activeClassGroups.includes("CLASS_11_12")
+        ? selectedStreams
+        : undefined,
       udiseCode,
       address,
       city,
@@ -759,6 +944,11 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         setError("Please complete all administrator credentials.");
         return;
       }
+      const pwCheck = validateStrongPassword(adminPassword);
+      if (!pwCheck.valid) {
+        setError(pwCheck.message || "Please choose a stronger administrator password.");
+        return;
+      }
       if (adminPassword !== confirmPassword) {
         setError("Admin passwords do not match.");
         return;
@@ -785,6 +975,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         board,
         setBoard,
         handleBoardSelect,
+        stateCode,
+        handleStateCodeSelect,
         academicSession,
         setAcademicSession,
         startDate,
@@ -820,6 +1012,11 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         setSubjectMatrix,
         toggleMatrixCell,
         addCustomSubject,
+        languageSlots,
+        updateLanguageSlot,
+        selectedStreams,
+        toggleStream,
+        hasCustomizedSubjects,
         feeHeadsList,
         setFeeHeadsList,
         addFeeHead,
@@ -836,6 +1033,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         setCaptchaAnswer,
         captchaNum1,
         captchaNum2,
+        refreshCaptcha,
         gradingScale,
         setGradingScale,
         loadExamDefaults,

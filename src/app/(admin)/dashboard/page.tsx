@@ -605,7 +605,7 @@ export default async function DashboardPage() {
           />
           <QuickAction
             label="Collect Fee"
-            href="/fees"
+            href="/school/collect-fees"
             className="bg-semantic-interactive/12 text-semantic-interactive hover:bg-semantic-interactive/18 flex-shrink-0 rounded-xl"
           />
           <QuickAction

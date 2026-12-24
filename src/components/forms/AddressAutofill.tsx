@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { MapPin, Sparkles, AlertCircle, Loader2 } from "lucide-react";
 import { Combobox, type ComboboxOption } from "./Combobox";
 import {
@@ -51,6 +51,10 @@ export function AddressAutofill({
     state?: string;
     localities?: string[];
   } | null>(null);
+  const latestValueRef = useRef<AddressValue>(value);
+  useEffect(() => {
+    latestValueRef.current = value;
+  }, [value]);
 
   // Apply geoHint once on mount if no existing state is set
   useEffect(() => {
@@ -90,12 +94,22 @@ export function AddressAutofill({
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.success) {
+            const latest = latestValueRef.current;
+            const rawDist = String(data.district || "").trim();
+            const normalizedDistrict =
+              /^bangalore$/i.test(rawDist) || /^bangalore urban$/i.test(rawDist)
+                ? "Bengaluru Urban"
+                : /^bangalore rural$/i.test(rawDist)
+                  ? "Bengaluru Rural"
+                  : rawDist;
             onChange({
-              ...updated,
-              state: data.state || updated.state,
-              stateCode: data.stateCode || updated.stateCode,
-              district: data.district || updated.district,
-              city: data.city || updated.city || "",
+              ...latest,
+              state: data.state || latest.state || updated.state,
+              stateCode: data.stateCode || latest.stateCode || updated.stateCode,
+              district: normalizedDistrict || latest.district || updated.district,
+              city: data.city || latest.city || updated.city || "",
+              line1: latest.line1 || "",
+              line2: latest.line2 || "",
             });
             setResolvedDetails({
               city: data.city,

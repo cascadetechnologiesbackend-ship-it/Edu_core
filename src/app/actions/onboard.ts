@@ -39,6 +39,8 @@ export interface ComprehensiveOnboardPayload {
   endDate: string;
   schoolName: string;
   board: "CBSE" | "ICSE" | "STATE_BOARD" | "IGCSE" | "IB";
+  stateCode?: string | undefined;
+  selectedStreams?: string[] | undefined;
   udiseCode: string;
   address: string;
   city: string;

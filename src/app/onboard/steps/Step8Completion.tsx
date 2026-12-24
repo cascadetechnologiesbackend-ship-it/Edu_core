@@ -10,7 +10,7 @@ import {
   Compass,
   Users,
   GraduationCap,
-  IndianRupee,
+  ShieldCheck,
 } from "lucide-react";
 
 export function Step8Completion() {
@@ -65,78 +65,111 @@ export function Step8Completion() {
         </p>
       </div>
 
-      {/* Direct Quick Shortcuts */}
+      {/* Role-First Day One Setup Sequence */}
       <div className="space-y-3 pt-6 border-t border-border/30 text-left">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block text-center">
-          Day One Setup Shortcuts
+          Recommended Day One Setup Order
         </span>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Action 1: Staff Import */}
+          {/* Step 1: Appoint Leadership (Principal & HR Manager) */}
           <Link
-            href="/school/import-center?tab=staff"
-            className="p-4 rounded-2xl bg-card border border-border/40 hover:border-semantic-interactive/40 transition-all group flex flex-col justify-between gap-3 shadow-xs hover:shadow-level-1 min-h-[110px]"
+            href="/settings/roles?tab=stewards"
+            className="p-4 rounded-2xl bg-card border border-border/40 hover:border-semantic-interactive/40 transition-all group flex flex-col justify-between gap-3 shadow-xs hover:shadow-level-1 min-h-[126px]"
           >
             <div>
-              <div className="p-2 rounded-xl bg-semantic-interactive/10 text-semantic-interactive border border-semantic-interactive/20 w-fit mb-2">
-                <Users className="w-4 h-4" />
+              <div className="flex items-center justify-between mb-2">
+                <div className="p-2 rounded-xl bg-[#5856D6]/10 text-[#5856D6] border border-[#5856D6]/20 w-fit">
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+                <span className="text-[10px] font-mono font-bold text-muted-foreground px-1.5 py-0.5 rounded bg-muted">
+                  01
+                </span>
               </div>
               <h4 className="font-semibold text-xs text-foreground group-hover:text-semantic-interactive transition-colors">
-                Import Staff
+                Appoint Leadership
               </h4>
               <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                Upload teaching faculty roster via CSV.
+                Seat Principal &amp; HR Manager with automatic SMS/WhatsApp app link.
               </p>
             </div>
             <div className="text-[11px] font-semibold text-semantic-interactive inline-flex items-center gap-1 mt-1">
-              <span>Import Center</span>
+              <span>Stewardship Studio</span>
               <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
             </div>
           </Link>
 
-          {/* Action 2: Student Import */}
+          {/* Step 2: Add Staff by Department (Under HR) */}
           <Link
-            href="/school/import-center?tab=students"
-            className="p-4 rounded-2xl bg-card border border-border/40 hover:border-semantic-interactive/40 transition-all group flex flex-col justify-between gap-3 shadow-xs hover:shadow-level-1 min-h-[110px]"
+            href="/hr?tab=directory&action=add"
+            className="p-4 rounded-2xl bg-card border border-border/40 hover:border-semantic-interactive/40 transition-all group flex flex-col justify-between gap-3 shadow-xs hover:shadow-level-1 min-h-[126px]"
           >
             <div>
-              <div className="p-2 rounded-xl bg-semantic-money-in/10 text-semantic-money-in border border-semantic-money-in/20 w-fit mb-2">
-                <GraduationCap className="w-4 h-4" />
+              <div className="flex items-center justify-between mb-2">
+                <div className="p-2 rounded-xl bg-semantic-interactive/10 text-semantic-interactive border border-semantic-interactive/20 w-fit">
+                  <Users className="w-4 h-4" />
+                </div>
+                <span className="text-[10px] font-mono font-bold text-muted-foreground px-1.5 py-0.5 rounded bg-muted">
+                  02
+                </span>
               </div>
               <h4 className="font-semibold text-xs text-foreground group-hover:text-semantic-interactive transition-colors">
-                Import Students
+                Add Staff by Department
               </h4>
               <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                Enrol student cohort into sections.
+                Teachers, drivers, accountants, librarians &amp; support staff.
               </p>
             </div>
             <div className="text-[11px] font-semibold text-semantic-interactive inline-flex items-center gap-1 mt-1">
-              <span>Import Center</span>
+              <span>Open HR Setup</span>
               <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
             </div>
           </Link>
 
-          {/* Action 3: Fee Structures */}
+          {/* Step 3: Admit Students */}
           <Link
-            href="/school/fee-structures"
-            className="p-4 rounded-2xl bg-card border border-border/40 hover:border-semantic-interactive/40 transition-all group flex flex-col justify-between gap-3 shadow-xs hover:shadow-level-1 min-h-[110px]"
+            href="/admissions/new"
+            className="p-4 rounded-2xl bg-card border border-border/40 hover:border-semantic-interactive/40 transition-all group flex flex-col justify-between gap-3 shadow-xs hover:shadow-level-1 min-h-[126px]"
           >
             <div>
-              <div className="p-2 rounded-xl bg-semantic-attention/10 text-semantic-attention border border-semantic-attention/20 w-fit mb-2">
-                <IndianRupee className="w-4 h-4" />
+              <div className="flex items-center justify-between mb-2">
+                <div className="p-2 rounded-xl bg-semantic-money-in/10 text-semantic-money-in border border-semantic-money-in/20 w-fit">
+                  <GraduationCap className="w-4 h-4" />
+                </div>
+                <span className="text-[10px] font-mono font-bold text-muted-foreground px-1.5 py-0.5 rounded bg-muted">
+                  03
+                </span>
               </div>
               <h4 className="font-semibold text-xs text-foreground group-hover:text-semantic-interactive transition-colors">
-                Fee Structures
+                Admit Students
               </h4>
               <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                Set fees & generate initial demands.
+                Enrol students into sections with guardian verification.
               </p>
             </div>
             <div className="text-[11px] font-semibold text-semantic-interactive inline-flex items-center gap-1 mt-1">
-              <span>Fee Setup</span>
+              <span>New Admission</span>
               <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
             </div>
           </Link>
         </div>
+
+        {/* Quiet secondary row preserving bulk CSV import & fee setup access */}
+        <p className="text-[11px] text-muted-foreground text-center pt-2">
+          Prefer spreadsheets or fee setup?{" "}
+          <Link
+            href="/school/import-center"
+            className="underline underline-offset-2 hover:text-foreground transition-colors"
+          >
+            Import Center
+          </Link>
+          {" · "}
+          <Link
+            href="/school/fee-structures"
+            className="underline underline-offset-2 hover:text-foreground transition-colors"
+          >
+            Fee Structures
+          </Link>
+        </p>
       </div>
     </div>
   );
