@@ -71,5 +71,11 @@
     "esbuild": "^0.28.2",
     "tsx": "^4.7.3",
     "vitest": "^1.5.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "msgpackr-extract"
+    ]
   }
 }

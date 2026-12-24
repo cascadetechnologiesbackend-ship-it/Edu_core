@@ -73,5 +73,10 @@
   },
   "devDependencies": {
     "drizzle-kit": "^0.20.18"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }

@@ -92,5 +92,10 @@
     "jsdom": "^24.0.0",
     "tsx": "^4.7.3",
     "vitest": "^1.5.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }
