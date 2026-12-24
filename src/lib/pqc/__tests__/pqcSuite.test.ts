@@ -130,4 +130,25 @@ describe("PQC Suite (FIPS 203 ML-KEM-768 + FIPS 204 ML-DSA-65)", () => {
     expect(verifyAuditHashChain(exported.chain)).toBe(true);
     expect(exported.checkpoint).toBeNull(); // unconfigured env leaves checkpoint null
   });
+
+  it("routes PQC-encrypted document keys through /api/files decrypt path (never raw S3 presign)", async () => {
+    const prevFlag = process.env.PQC_OBJECT_ENCRYPTION_ENABLED;
+    const prevKey = process.env.AWS_ACCESS_KEY_ID;
+    const prevSec = process.env.AWS_SECRET_ACCESS_KEY;
+    process.env.PQC_OBJECT_ENCRYPTION_ENABLED = "true";
+    process.env.AWS_ACCESS_KEY_ID = "test-access-key";
+    process.env.AWS_SECRET_ACCESS_KEY = "test-secret-key";
+    try {
+      const { getPresignedDownloadUrl } = await import("../../storage");
+      const docUrl = await getPresignedDownloadUrl("school-a/staff/st-1/docs/pan.pdf");
+      expect(docUrl).toBe("/api/files?key=school-a%2Fstaff%2Fst-1%2Fdocs%2Fpan.pdf");
+    } finally {
+      if (prevFlag === undefined) delete process.env.PQC_OBJECT_ENCRYPTION_ENABLED;
+      else process.env.PQC_OBJECT_ENCRYPTION_ENABLED = prevFlag;
+      if (prevKey === undefined) delete process.env.AWS_ACCESS_KEY_ID;
+      else process.env.AWS_ACCESS_KEY_ID = prevKey;
+      if (prevSec === undefined) delete process.env.AWS_SECRET_ACCESS_KEY;
+      else process.env.AWS_SECRET_ACCESS_KEY = prevSec;
+    }
+  });
 });

@@ -4,6 +4,22 @@ import {
   executeImportExportJob,
   type ImportExportJobPayload,
 } from "../lib/importExportProcessor";
+import {
+  openQueuePayload,
+  sealQueuePayload,
+  type EncryptedQueueEnvelope,
+} from "../lib/pqc/pqcQueueEnvelope";
+
+export function sealImportExportPayload(
+  payload: ImportExportJobPayload,
+  jobId: string,
+): EncryptedQueueEnvelope {
+  return sealQueuePayload(payload, {
+    queueName: "import-export-jobs",
+    schoolId: payload.schoolId,
+    jobId,
+  });
+}
 
 export type { ImportExportJobPayload };
 
@@ -36,7 +52,17 @@ export const importExportWorker = hasRedis
   ? new Worker<ImportExportJobPayload>(
       "import-export-jobs",
       async (job) => {
-        return processImportExportJob(job.data);
+        const raw = job.data as ImportExportJobPayload | EncryptedQueueEnvelope;
+        const schoolId =
+          raw && typeof raw === "object" && "schoolId" in raw
+            ? String((raw as ImportExportJobPayload).schoolId)
+            : "unknown";
+        const payload = openQueuePayload<ImportExportJobPayload>(raw, {
+          queueName: "import-export-jobs",
+          schoolId,
+          jobId: String(job.id ?? "unknown"),
+        });
+        return processImportExportJob(payload);
       },
       {
         connection: getBullMQValkeyConnection(),

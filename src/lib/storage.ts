@@ -19,7 +19,14 @@ import { Readable } from "node:stream";
 import { logger } from "./logger";
 import { encryptObjectPqc, decryptObjectPqc } from "./pqc/pqcObjectCipher";
 
-function getConfiguredPqcKemPublic() {
+function isDirectPresignAvatarKey(key: string): boolean {
+  return key.includes("/persons/") || key.includes("/avatars/");
+}
+
+function getConfiguredPqcKemPublic(key?: string) {
+  if (key && isDirectPresignAvatarKey(key)) {
+    return null; // Keep browser <img> avatars on direct S3 SSE-KMS presigned URLs
+  }
   if (
     process.env.PQC_OBJECT_ENCRYPTION_ENABLED === "true" &&
     process.env.PQC_X25519_PUBLIC_KEY_B64 &&
@@ -322,7 +329,7 @@ export async function uploadBufferToS3(
     throw new Error("File size exceeds 10MB limit.");
   }
 
-  const kemPublic = getConfiguredPqcKemPublic();
+  const kemPublic = getConfiguredPqcKemPublic(key);
   const payload = kemPublic ? encryptObjectPqc(buffer, kemPublic, key) : null;
   const bodyToWrite = payload ? payload.ciphertext : buffer;
 
@@ -368,7 +375,16 @@ export async function getPresignedDownloadUrl(
   }
 
   if (!hasS3Credentials()) {
-    return `/api/receipt/download?key=${encodeURIComponent(key)}`;
+    return `/api/files?key=${encodeURIComponent(key)}`;
+  }
+
+  // Never hand browsers a raw S3 presigned URL for PQC-encrypted objects —
+  // route them through Fastify's authenticated decrypting stream (/api/files).
+  if (
+    process.env.PQC_OBJECT_ENCRYPTION_ENABLED === "true" &&
+    !isDirectPresignAvatarKey(key)
+  ) {
+    return `/api/files?key=${encodeURIComponent(key)}`;
   }
 
   const command = new GetObjectCommand({
@@ -401,7 +417,16 @@ export async function getSignedDownloadUrl(
   }
 
   if (!hasS3Credentials()) {
-    return `/api/receipt/download?key=${encodeURIComponent(key)}`;
+    return `/api/files?key=${encodeURIComponent(key)}`;
+  }
+
+  // Never hand browsers a raw S3 presigned URL for PQC-encrypted objects —
+  // route them through Fastify's authenticated decrypting stream (/api/files).
+  if (
+    process.env.PQC_OBJECT_ENCRYPTION_ENABLED === "true" &&
+    !isDirectPresignAvatarKey(key)
+  ) {
+    return `/api/files?key=${encodeURIComponent(key)}`;
   }
 
   const command = new GetObjectCommand({
