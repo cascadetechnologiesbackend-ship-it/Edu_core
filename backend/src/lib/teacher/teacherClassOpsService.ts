@@ -1,4 +1,4 @@
-import type { AttendanceMarkedPayload } from "@schoolmitra/domain-events";
+import type { AttendanceMarkedPayload } from "../domainEvents";
 import {
   isStudentEffectiveOnDate,
   upsertIbUnitPlannerSchema,
@@ -34,7 +34,7 @@ import {
   syllabusUnits,
   timetablePeriods,
   timetableSubstitutions,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { invalidateDashboardCache } from "@/lib/dashboardCache";
 import { decryptData } from "@/lib/encryption";
 import { upsertIbUnitPlanner } from "@/lib/ibIgcseService";

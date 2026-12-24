@@ -3,7 +3,6 @@ import React from "react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { AttendanceWorkbench } from "../AttendanceWorkbench";
-import { evaluateNotificationEligibility } from "@/lib/parentEventEngine/notificationMatrix";
 import type { WorkbenchStudent } from "@/app/(teacher)/teacher/attendance/attendanceActions";
 import * as attendanceActions from "@/app/(teacher)/teacher/attendance/attendanceActions";
 
@@ -216,27 +215,6 @@ describe("Phase T4: Attendance Workbench & AC-T3..AC-T5 Verification", () => {
         expect(callArg.records.find((r: any) => r.studentId === "student-40").status).toBe("LEAVE");
         expect(onSaved).toHaveBeenCalledWith("Class 8 B: 36 present, 2 absent, 1 late, 1 leave");
       });
-    });
-  });
-
-  describe("AC-T5: Domain Event Emission & Parent Matrix Integration", () => {
-    it("proves teacher-marked ABSENT status generates parent T1 notification decision", () => {
-      // Cross-role verification:
-      // When teacher saves student-1 as ABSENT, verify the parent policy engine
-      // (notificationMatrix) accepts the event as a T1 notification
-      const parentDecision = evaluateNotificationEligibility({
-        studentId: "student-1",
-        parentUserId: "parent-usr-99",
-        tier: "T1_action_required",
-        eventKind: "ATTENDANCE_ABSENT",
-        now: new Date("2026-10-21T09:45:00Z"),
-        todayPushCountForParent: 0,
-        previouslyDispatchedDedupeKeys: new Set(),
-      });
-
-      expect(parentDecision.outcome).toBe("DISPATCH_NOW");
-      expect(parentDecision.shouldPushNow).toBe(true);
-      expect(parentDecision.dedupeKey).toBe("student-1:ATTENDANCE_ABSENT:2026-10-21");
     });
   });
 

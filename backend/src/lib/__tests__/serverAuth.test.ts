@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getCachedSession, requireAuth, runWithRequestAuthContext } from "../serverAuth";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 
-vi.mock("@/db", () => {
+vi.mock("@schoolmitra/database", () => {
   const mockSelect = vi.fn();
   const mockDb: any = {
     select: mockSelect,
@@ -14,7 +14,12 @@ vi.mock("@/db", () => {
   };
 });
 
-vi.mock("../../../../database/src/client", async () => await import("@/db"));
+vi.mock("@schoolmitra/database/client", async () => await import("@schoolmitra/database"));
+
+vi.mock("../tenant", () => ({
+  withTenant: vi.fn(async (_schoolId: string, cb: any) => cb(db)),
+  withPlatformContext: vi.fn(async (cb: any) => cb(db)),
+}));
 
 describe("serverAuth Hardened Session & Fail-Closed Checks", () => {
   beforeEach(() => {

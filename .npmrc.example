@@ -1,0 +1,7 @@
+# Example .npmrc for detached standalone repository (educore-frontend / educore-backend)
+# Option A: GitHub Packages (replace <ORG> and set NODE_AUTH_TOKEN in CI/env)
+@schoolmitra:registry=https://npm.pkg.github.com
+# //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+
+# Option B: Private npm / Verdaccio
+# @schoolmitra:registry=https://npm.your-company.internal

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   schools,
   academicYears,
@@ -16,7 +16,7 @@ import {
   usageEvents,
   users,
   sessions,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { seedDemoTenant, cleanDemoTenant, DEMO_SCHOOL_CONFIG } from "@/seed/demoTenantSeeder";
 import { getDayOneReadiness } from "../dayOneReadiness";

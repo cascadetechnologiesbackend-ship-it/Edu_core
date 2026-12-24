@@ -5,7 +5,7 @@ import {
   admissionApplications,
   admissionDocuments,
   admissionWorkflowSteps,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import {
   addToWaitlistSchema,
   checkApplicantPenDuplicateSchema,

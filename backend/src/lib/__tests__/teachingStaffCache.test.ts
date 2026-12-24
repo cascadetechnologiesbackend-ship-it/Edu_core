@@ -6,7 +6,7 @@ const { mockStaffFindMany, mockRolesFindFirst, mockUserRolesFindMany } = vi.hois
   mockUserRolesFindMany: vi.fn(),
 }));
 
-vi.mock("@/db", () => {
+vi.mock("@schoolmitra/database", () => {
   const mockTx = {
     query: {
       staff: {

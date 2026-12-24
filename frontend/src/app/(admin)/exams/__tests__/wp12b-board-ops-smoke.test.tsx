@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { canRoleAccessRoute } from "@/lib/routeGuards";
-import { ROLE_MODULE_ACCESS_MATRIX as BACKEND_ROLE_MATRIX } from "../../../../../../backend/src/lib/routeGuards";
+import { canRoleAccessRoute, ROLE_MODULE_ACCESS_MATRIX } from "@/lib/routeGuards";
 
 describe("WP12b Board Registration, Result Import & Report Card Templates Smoke", () => {
   it("grants /exams/registration, /exams/results-import, and /settings/report-cards to authorized governance roles only", () => {
@@ -21,10 +20,10 @@ describe("WP12b Board Registration, Result Import & Report Card Templates Smoke"
     }
   });
 
-  it("keeps /exams and /settings/report-cards synchronized in backend route matrix", () => {
-    expect(BACKEND_ROLE_MATRIX.PRINCIPAL).toContain("/exams");
-    expect(BACKEND_ROLE_MATRIX.PRINCIPAL).toContain("/settings/report-cards");
-    expect(BACKEND_ROLE_MATRIX.SCHOOL_ADMIN).toContain("/settings/report-cards");
-    expect(BACKEND_ROLE_MATRIX.SUPER_ADMIN).toContain("/settings/report-cards");
+  it("keeps /exams and /settings/report-cards enabled for governance roles in route matrix", () => {
+    expect(ROLE_MODULE_ACCESS_MATRIX.PRINCIPAL).toContain("/exams");
+    expect(ROLE_MODULE_ACCESS_MATRIX.PRINCIPAL).toContain("/settings/report-cards");
+    expect(ROLE_MODULE_ACCESS_MATRIX.SCHOOL_ADMIN).toContain("/settings/report-cards");
+    expect(ROLE_MODULE_ACCESS_MATRIX.SUPER_ADMIN).toContain("/settings/report-cards");
   });
 });

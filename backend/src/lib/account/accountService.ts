@@ -6,7 +6,7 @@ import {
   withTenant,
   type TenantTransaction,
 } from "@schoolmitra/database/tenant";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   academicYears,
   auditLogs,
@@ -36,7 +36,7 @@ import {
   superAdminUsers,
   userRoles,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { getCachedSession, requireAuth } from "../serverAuth";
 import { getClientRequestContext } from "../requestContext";
 import { getRoleConfig } from "../roleConfig";

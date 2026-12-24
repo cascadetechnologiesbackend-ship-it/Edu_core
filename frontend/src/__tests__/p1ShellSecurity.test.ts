@@ -30,9 +30,14 @@ describe("Phase P1 Shell Security, Clarity Restriction & SSR Integrity", () => {
       path.resolve(__dirname, "../app/layout.tsx"),
       "utf-8"
     );
-    expect(layoutSource).toContain("next/font/google");
+    const globalsSource = fs.readFileSync(
+      path.resolve(__dirname, "../app/globals.css"),
+      "utf-8"
+    );
+    expect(layoutSource).not.toContain("next/font/google");
     expect(layoutSource).not.toContain("fonts.googleapis.com");
     expect(layoutSource).not.toContain("fonts.gstatic.com");
+    expect(globalsSource).toContain("--font-inter:");
   });
 
   it("routes all role layouts through Fastify backend auth/cached school lookup rather than raw uncached schools queries", () => {

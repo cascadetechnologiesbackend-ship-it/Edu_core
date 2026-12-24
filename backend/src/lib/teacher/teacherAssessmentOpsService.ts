@@ -25,7 +25,7 @@ import {
   subjects,
   syllabusChapters,
   syllabusUnits,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { decryptData } from "@/lib/encryption";
 import { calculateGrade } from "@/lib/gradeEngine";
 import { gradeToClassGroup, resolveGradeRules } from "@/lib/gradeRuleResolver";

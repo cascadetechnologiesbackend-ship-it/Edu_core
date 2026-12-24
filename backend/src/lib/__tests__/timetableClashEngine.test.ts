@@ -8,7 +8,7 @@ import {
   getDayOfWeek,
 } from "../timetableClashEngine";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   exams,
   examSchedules,
@@ -16,7 +16,7 @@ import {
   sections,
   subjects,
   rooms,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq } from "drizzle-orm";
 
 const dbUrl =

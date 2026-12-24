@@ -1,4 +1,4 @@
-import { db as defaultDb, withTenant } from "@/db";
+import { db as defaultDb, withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   auditLogs,
@@ -9,7 +9,7 @@ import {
   examTypes,
   gradeRules,
   schools,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq } from "drizzle-orm";
 import {
   BLUEPRINT_VERSION,

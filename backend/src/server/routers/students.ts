@@ -6,7 +6,7 @@ import {
   withRole,
 } from "../trpc";
 import { z } from "zod";
-import { students, studentFamilyMembers } from "@/db/schema";
+import { students, studentFamilyMembers } from "@schoolmitra/database/schema";
 import { getSignedDownloadUrl } from "@/lib/s3";
 import { eq, and } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";

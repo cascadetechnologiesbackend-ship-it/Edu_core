@@ -7,7 +7,7 @@ import {
   feeInvoices,
   feePayments,
   usageEvents,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, isNull, isNotNull, lt, lte, or } from "drizzle-orm";
 import { Worker, Queue } from "bullmq";
 import { getBullMQValkeyConnection, getBullMQRedisConnection } from "../lib/redisConnection";

@@ -1,11 +1,11 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   accountingVendors,
   feeInvoices,
   rteReimbursementClaims,
   students,
   vouchers,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { toPaise, fromPaise } from "./feeAssignmentEngine";

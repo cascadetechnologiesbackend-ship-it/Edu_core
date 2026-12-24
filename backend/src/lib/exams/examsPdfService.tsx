@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import React from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
-import { withPlatformContext, withTenant } from "@/db";
+import { withPlatformContext, withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   auditLogs,
@@ -21,7 +21,7 @@ import {
   students,
   subjects,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { decryptData } from "@/lib/encryption";
 import { getBoardIdentityForClass } from "@/lib/boardProfileService";
 import {

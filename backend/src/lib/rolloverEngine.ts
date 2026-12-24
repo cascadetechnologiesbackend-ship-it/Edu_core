@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   academicTerms,
   academicYears,
@@ -33,7 +33,7 @@ import {
   studentClassHistory,
   students,
   vouchers,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { cancelPostedVoucherInTx } from "./voucherPostingService";
 import {

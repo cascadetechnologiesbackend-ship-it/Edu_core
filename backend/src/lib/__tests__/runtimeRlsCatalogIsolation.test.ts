@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { withTenant, withPlatformContext } from "../tenant";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import { sql } from "drizzle-orm";
 import { seedIsolationSchools, ISOLATION_IDS } from "../isolationFixtures";
 

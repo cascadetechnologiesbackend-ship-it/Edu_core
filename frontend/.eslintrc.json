@@ -10,16 +10,17 @@
   "overrides": [
     {
       "files": ["src/**/*.ts", "src/**/*.tsx"],
-      "excludedFiles": [
-        "src/**/__tests__/**",
-        "src/**/*.test.ts",
-        "src/**/*.test.tsx"
-      ],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
+              "../backend",
+              "../backend/*",
+              "../database",
+              "../database/*",
+              "**/backend/**",
+              "**/database/**",
               "@/db",
               "@/db/*",
               "@/server",

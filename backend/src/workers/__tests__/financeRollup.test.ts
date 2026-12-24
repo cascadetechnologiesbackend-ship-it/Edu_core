@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { computeFinanceRollups } from "../financeAutomation";
 import { getCachedFinanceData, _resetFinanceMemoryCache } from "@/lib/financeCache";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 
 describe("Finance Automation Rollup Worker (PF-R91)", () => {
   const schoolId = "test-school-rollups-123";

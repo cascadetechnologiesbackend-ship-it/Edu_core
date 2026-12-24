@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { withTenant } from "@schoolmitra/database/tenant";
-import { db, type Db } from "@/db";
+import { db, type Db } from "@schoolmitra/database";
 import {
   academicYears,
   auditLogs,
@@ -14,7 +14,7 @@ import {
   staff,
   userRoles,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "../serverAuth";
 import { computeSearchHash, encryptData } from "../encryption";
 import { generateEmployeeCode, normalizeEmployeeCode } from "../sequenceGenerator";

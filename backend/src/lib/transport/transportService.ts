@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
-import { withAuthContext, withTenant } from "@/db";
+import { withAuthContext, withTenant } from "@schoolmitra/database";
 import {
   auditLogs,
   consentRecords,
@@ -19,11 +19,11 @@ import {
   userRoles,
   users,
   vehicles,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { decryptData, encryptData } from "@/lib/encryption";
 import { assertConsent } from "@/server/middleware/consent";
-import { ConsentRequiredError } from "@schoolmitra/dpdp";
+import { ConsentRequiredError } from "@/lib/dpdp";
 import { generateEmployeeCode, normalizeEmployeeCode } from "@/lib/sequenceGenerator";
 import { generateRoleTempPassword } from "@/lib/tempPassword";
 import { sendSMSWithStatus } from "@/lib/sms";

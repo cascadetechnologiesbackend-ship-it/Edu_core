@@ -1,59 +1,48 @@
+# Dockerfile for educore-frontend (@schoolmitra/frontend)
+# Standalone Next.js 14 PWA UI Shell (zero DB / zero backend code)
+#
+# When building from a detached educore-frontend repo:
+#   - Ensure @schoolmitra/validators and @schoolmitra/entity-engine are resolvable
+#     via .npmrc (GitHub Packages / private npm) or ./vendor/*.tgz before `pnpm install`.
+
 FROM node:20-alpine AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN corepack enable && corepack prepare pnpm@9.7.0 --activate
+WORKDIR /app
 
-# Install dependencies only when needed
 FROM base AS deps
-RUN apk add --no-cache libc6-compat
-WORKDIR /app
+COPY package.json ./
+COPY .npmrc* ./
+COPY vendor* ./vendor/
+COPY tools ./tools
+RUN pnpm install --no-frozen-lockfile
 
-COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* ./
-COPY apps/web/package.json ./apps/web/
-COPY packages/validators/package.json ./packages/validators/
-
-RUN corepack enable pnpm && pnpm install --frozen-lockfile
-
-# Rebuild the source code only when needed
-FROM base AS builder
-WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/apps/web/node_modules ./apps/web/node_modules
-COPY --from=deps /app/packages/validators/node_modules ./packages/validators/node_modules
+FROM deps AS builder
 COPY . .
+ENV NODE_ENV=production
+ENV NEXT_OUTPUT_STANDALONE=true
+ENV NEXT_TELEMETRY_DISABLED=1
+# Dummy build-time secret only used if static optimization evaluates Edge helpers;
+# supply the real matching AUTH_SECRET at container runtime.
+ENV AUTH_SECRET="build-time-dummy-secret-at-least-32-chars-long"
+RUN pnpm run build
 
-# Next.js collects completely anonymous telemetry data about general usage.
-ENV NEXT_TELEMETRY_DISABLED 1
-
-RUN corepack enable pnpm
-RUN pnpm --filter @schoolmitra/validators build
-RUN pnpm --filter @schoolmitra/web build
-
-# Production image, copy all the files and run next
-FROM base AS runner
+FROM node:20-alpine AS runner
 WORKDIR /app
 
-ENV NODE_ENV production
-ENV NEXT_TELEMETRY_DISABLED 1
+ENV NODE_ENV=production
+ENV PORT=3002
+ENV HOSTNAME="0.0.0.0"
 
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nextjs
+RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 
-COPY --from=builder /app/apps/web/public ./apps/web/public
-
-# Set the correct permission for prerender cache
-RUN mkdir .next
-RUN chown nextjs:nodejs .next
-
-# Automatically leverage output traces to reduce image size
-# https://nextjs.org/docs/advanced-features/output-file-tracing
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder /app/public ./public
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
 USER nextjs
 
-EXPOSE 3000
+EXPOSE 3002
 
-ENV PORT 3000
-ENV HOSTNAME "0.0.0.0"
-
-# server.js is created by next build from the standalone output
-# https://nextjs.org/docs/pages/api-reference/next-config-js/output
-CMD ["node", "apps/web/server.js"]
+CMD ["node", "server.js"]

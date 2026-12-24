@@ -10,7 +10,7 @@
  * 6. Finished state with real counts and next action deep-link
  */
 
-import { db, type Db } from "@/db";
+import { db, type Db } from "@schoolmitra/database";
 import { generateEmployeeCode, normalizeEmployeeCode } from "./sequenceGenerator";
 import {
   classes,

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
-import { withPlatformContext, withTenant } from "@/db";
+import { withPlatformContext, withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   boardRegistrations,
@@ -34,7 +34,7 @@ import {
   subjects,
   usageEvents,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth } from "@/lib/serverAuth";
 import { decryptData } from "@/lib/encryption";
 import {

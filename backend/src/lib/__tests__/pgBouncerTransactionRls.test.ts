@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { sql } from "drizzle-orm";
-import { db } from "../../../../database/src/index";
+import { db } from "@schoolmitra/database";
 import {
   withTenant,
   withAuthContext,
   withPlatformContext,
-} from "../../../../database/src/tenant";
+} from "@schoolmitra/database/tenant";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 
 const DEMO_CBSE_SCHOOL_ID = "24c12901-7efb-4fe8-bbf7-40ef5fbc0d89";

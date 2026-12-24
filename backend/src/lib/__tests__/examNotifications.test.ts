@@ -8,7 +8,7 @@ import {
   isQuietHours,
 } from "../examNotifications";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   notices,
   pushNotificationLogs,
@@ -23,7 +23,7 @@ import {
   examClassScopes,
   students,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 import { withTenant } from "../tenant";
 

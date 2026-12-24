@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
     "./schema": {
       "types": "./dist/schema/index.d.ts",
       "default": "./dist/schema/index.js"
@@ -22,11 +26,27 @@
       "types": "./dist/migrations/index.d.ts",
       "default": "./dist/migrations/index.js"
     },
+    "./crypto": {
+      "types": "./dist/crypto/gcmEncryption.d.ts",
+      "default": "./dist/crypto/gcmEncryption.js"
+    },
+    "./migrationRunner": {
+      "types": "./dist/migrationRunner.d.ts",
+      "default": "./dist/migrationRunner.js"
+    },
+    "./neonEnv": {
+      "types": "./dist/neonEnv.d.ts",
+      "default": "./dist/neonEnv.js"
+    },
     "./seed_demo": {
       "types": "./dist/seed_demo.d.ts",
       "default": "./dist/seed_demo.js"
     }
   },
+  "files": [
+    "dist",
+    "src/migrations"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "type-check": "tsc --noEmit",

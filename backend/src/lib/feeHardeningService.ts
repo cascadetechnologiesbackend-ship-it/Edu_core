@@ -1,4 +1,4 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   schools,
   students,
@@ -9,7 +9,7 @@ import {
   feeConcessions,
   rteReimbursementClaims,
   auditLogs,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { decryptData } from "@/lib/encryption";
 import { getCarriedFromYearIdsByStudent } from "@/lib/feeCarryForwardService";

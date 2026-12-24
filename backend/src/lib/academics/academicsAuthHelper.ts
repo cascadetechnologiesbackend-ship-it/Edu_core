@@ -1,10 +1,10 @@
-import { db, withTenant } from "@/db";
+import { db, withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   sections,
   classSubjects,
   sectionSubjectTeachers,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 

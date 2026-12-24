@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { db } from "@/db";
-import { schools, superAdminUsers } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { schools, superAdminUsers } from "@schoolmitra/database/schema";
 import { eq } from "drizzle-orm";
 import { signImpersonationToken } from "../impersonation";
 import { getCachedSession, requireAuth, runWithRequestAuthContext } from "../serverAuth";

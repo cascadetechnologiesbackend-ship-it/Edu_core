@@ -9,7 +9,7 @@
 
 import { Queue, Worker, type Job } from "bullmq";
 import { getBullMQRedisConnection } from "../lib/redisConnection";
-import { withPlatformContext, withTenant } from "@/db";
+import { withPlatformContext, withTenant } from "@schoolmitra/database";
 import {
   schools,
   sections,
@@ -22,7 +22,7 @@ import {
   pushNotificationLogs,
   userPushSubscriptions,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql, gte, lte, isNull, inArray } from "drizzle-orm";
 import {
   evaluateTeacherNotificationEligibility,

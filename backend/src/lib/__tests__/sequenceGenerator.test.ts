@@ -6,8 +6,8 @@ import {
   generateApplicationNumber,
 } from "../sequenceGenerator";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
-import { db } from "@/db";
-import { schoolCounters, students } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { schoolCounters, students } from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 
 const dbUrl =

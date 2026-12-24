@@ -7,7 +7,7 @@ import {
   feeInvoices,
   feePayments,
   paymentGatewayLogs,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { archiveReceiptPdfToS3 } from "@/workers/financeAutomation";
 import {
   getBankAccountChartAccountId,

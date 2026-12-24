@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   schools,
   academicYears,

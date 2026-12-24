@@ -1,11 +1,11 @@
 import crypto from "crypto";
-import { db, withTenant } from "@/db";
+import { db, withTenant } from "@schoolmitra/database";
 import {
   feePayments,
   feeInvoices,
   accountLedgerTransactions,
   domainEvents,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 import { logFeeAuditEvent } from "@/lib/auditLogger";
 import {

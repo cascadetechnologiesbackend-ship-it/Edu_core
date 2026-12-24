@@ -26,7 +26,7 @@ const { mockTx, mockWithTenant, mockGetNextSeq } = vi.hoisted(() => {
   };
 });
 
-vi.mock("@/db", () => ({
+vi.mock("@schoolmitra/database", () => ({
   db: mockTx,
   withTenant: mockWithTenant,
 }));

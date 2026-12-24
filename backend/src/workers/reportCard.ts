@@ -4,7 +4,7 @@
 
 import { Worker, Queue, type Job } from "bullmq";
 import { getBullMQValkeyConnection, getBullMQRedisConnection } from "../lib/redisConnection";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   reportCards,
   reportCardJobs,
@@ -14,7 +14,7 @@ import {
   exams,
   schools,
   classes,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql } from "drizzle-orm";
 import {
   calculateGrade,

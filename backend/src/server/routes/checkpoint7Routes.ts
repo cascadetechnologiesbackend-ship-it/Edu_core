@@ -5,7 +5,7 @@ import ExcelJS from "exceljs";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { withPlatformContext, withTenant } from "@schoolmitra/database/tenant";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   academicYears,
   admissionApplications,
@@ -21,7 +21,7 @@ import {
   usageEvents,
   userPushSubscriptions,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import type { AuthSession } from "@/lib/auth/sessionToken";
 import {
   lookupPublicResultsPublic,

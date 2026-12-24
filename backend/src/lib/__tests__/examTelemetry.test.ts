@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { db } from "@/db";
-import { usageEvents, schools, users } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { usageEvents, schools, users } from "@schoolmitra/database/schema";
 import { eq, and, sql } from "drizzle-orm";
 import {
   validateUxEvent,
   KNOWN_UX_SCREENS,
   KNOWN_UX_ELEMENTS,
-} from "../../../../frontend/src/lib/telemetryRegistry";
+} from "../telemetryRegistry";
 import { purgeExpiredUsageEvents } from "../../workers/retention";
 import { withTenant } from "../tenant";
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { db } from "@/db";
-import { piiAuditTrails } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { piiAuditTrails } from "@schoolmitra/database/schema";
 import {
   scanPII,
   redactPII,

@@ -1,4 +1,4 @@
-import { db, withTenant } from "@/db";
+import { db, withTenant } from "@schoolmitra/database";
 import {
   classes,
   sections,
@@ -14,7 +14,7 @@ import {
   schools,
   auditLogs,
   domainEvents,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, isNull, count, asc } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import {

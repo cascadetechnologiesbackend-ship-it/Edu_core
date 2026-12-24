@@ -1,5 +1,5 @@
-import { db as defaultDb } from "@/db";
-import { gradeRules, classes, classBoards, boardProfiles, schools } from "@/db/schema";
+import { db as defaultDb } from "@schoolmitra/database";
+import { gradeRules, classes, classBoards, boardProfiles, schools } from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 import {
   type GradeRule,

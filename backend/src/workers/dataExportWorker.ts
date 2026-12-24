@@ -9,7 +9,7 @@ import {
   academicYears,
   exams,
   fiscalPeriods,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import {
   startMultipartUpload,
   uploadMultipartPart,

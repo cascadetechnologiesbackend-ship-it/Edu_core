@@ -6,14 +6,14 @@
 // 3. Mathematical Invariant: sum(allocations) <= sum(advance_amount) strictly enforced
 // 4. Refund Payout: Dr Student Fee Advances (2110), Cr Cash/Bank
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   studentFeeAdvances,
   studentFeeAdvanceAllocations,
   feeInvoices,
   accountLedgerTransactions,
   bankAccounts,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql, desc, asc, inArray } from "drizzle-orm";
 import crypto from "crypto";
 import {

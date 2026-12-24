@@ -3,7 +3,7 @@ import {
   timetablePeriods,
   sections,
   subjects,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, ne } from "drizzle-orm";
 
 export function timeStringToMinutes(timeStr: string): number {

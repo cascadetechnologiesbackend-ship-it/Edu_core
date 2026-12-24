@@ -33,7 +33,7 @@ const { mockTx, mockWithTenant, mockPostSystemVoucher } = vi.hoisted(() => {
   };
 });
 
-vi.mock("@/db", () => ({
+vi.mock("@schoolmitra/database", () => ({
   db: mockTx,
   withTenant: mockWithTenant,
 }));

@@ -1,4 +1,4 @@
-import { withTenant, withAuthContext } from "@/db";
+import { withTenant, withAuthContext } from "@schoolmitra/database";
 import {
   staff,
   salaryTemplates,
@@ -26,7 +26,7 @@ import {
   domainEvents,
   schools,
   type EmployeeCodeConfig,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, gte, lte, sql, asc } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { getClientRequestContext } from "@/lib/requestContext";

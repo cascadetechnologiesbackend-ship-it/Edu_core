@@ -1,4 +1,4 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   classes,
   sections,
@@ -14,7 +14,7 @@ import {
   assessments,
   users,
   schools,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import {
   eq,
   and,

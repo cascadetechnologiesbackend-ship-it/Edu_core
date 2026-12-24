@@ -10,7 +10,7 @@ import {
   studentAttendance,
   studentBusPasses,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { decryptData } from "@/lib/encryption";
 import {
   checkAbsentButBoarded,

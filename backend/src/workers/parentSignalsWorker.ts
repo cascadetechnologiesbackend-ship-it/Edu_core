@@ -8,7 +8,7 @@
 
 import { Worker, Queue, type Job } from "bullmq";
 import { getBullMQValkeyConnection } from "../lib/redisConnection";
-import { db, withTenant } from "@/db";
+import { db, withTenant } from "@schoolmitra/database";
 import {
   students,
   studentAttendance,
@@ -18,7 +18,7 @@ import {
   studentBusPasses,
   pushNotificationLogs,
   parentNotificationPreferences,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, desc, gte, isNotNull } from "drizzle-orm";
 import { dispatchParentNotification } from "../lib/parentEventEngine/notificationMatrix";
 import {

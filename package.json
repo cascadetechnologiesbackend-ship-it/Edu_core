@@ -4,18 +4,30 @@
   "private": true,
   "description": "SchoolMitra ERP — School Management for Nursery–Class 10 (DPDP Act 2023 Compliant)",
   "scripts": {
-    "build": "turbo run build",
+    "dev:data": "pnpm --filter @schoolmitra/database run build",
+    "dev:backend": "pnpm --filter @schoolmitra/backend run dev",
+    "dev:worker": "pnpm --filter @schoolmitra/backend run worker:finance",
+    "dev:frontend": "pnpm --filter @schoolmitra/frontend run dev",
+    "dev": "pnpm --parallel --filter @schoolmitra/backend --filter @schoolmitra/frontend run dev",
+    "build:packages": "pnpm --filter @schoolmitra/validators run build && pnpm --filter @schoolmitra/entity-engine run build",
+    "build:data": "pnpm --filter @schoolmitra/database run build",
+    "build:backend": "pnpm --filter @schoolmitra/backend run build",
+    "build:frontend": "pnpm --filter @schoolmitra/frontend run build",
+    "build:all": "pnpm run build:packages && pnpm run build:data && pnpm run build:backend && pnpm run build:frontend",
+    "build": "pnpm run build:all",
     "start": "pnpm --filter @schoolmitra/frontend start",
-    "dev": "turbo run dev --parallel",
-    "lint": "turbo run lint",
-    "test": "turbo run test",
-    "test:e2e": "turbo run test:e2e",
-    "type-check": "turbo run type-check",
+    "lint": "pnpm --filter @schoolmitra/validators run lint && pnpm --filter @schoolmitra/frontend run lint",
+    "type-check": "pnpm run build:packages && pnpm run build:data && pnpm -r run type-check",
+    "test:all": "pnpm --filter @schoolmitra/entity-engine test && pnpm --filter @schoolmitra/backend exec vitest run --no-file-parallelism && pnpm --filter @schoolmitra/frontend test",
+    "test": "pnpm run test:all",
+    "test:e2e": "pnpm --filter @schoolmitra/frontend run test:e2e",
+    "pack:shared": "node scripts/pack-shared-packages.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,md,json}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,md,json}\"",
-    "db:generate": "turbo run db:generate",
-    "db:migrate": "turbo run db:migrate",
-    "db:seed": "turbo run db:seed",
+    "db:generate": "pnpm --filter @schoolmitra/database run db:generate",
+    "db:migrate": "pnpm --filter @schoolmitra/database run db:migrate",
+    "db:check-migrations": "pnpm --filter @schoolmitra/database run db:check-migrations",
+    "db:seed": "pnpm --filter @schoolmitra/database run db:seed",
     "seed:demo": "pnpm --filter @schoolmitra/database db:seed-demo",
     "seed:demo:reset": "pnpm --filter @schoolmitra/database db:seed-demo --reset",
     "audit:exam-rbac": "node scripts/audit-exam-rbac.mjs",
@@ -31,11 +43,6 @@
     "version:major": "node scripts/bump-version.mjs major",
     "prepare": "node -e \"if (process.env.NODE_ENV !== 'production') try { require('husky')() } catch {}\""
   },
-  "dependencies": {
-    "@neon/config": "^1.14.0",
-    "@neon/env": "^2.1.3",
-    "turbo": "^2.0.0"
-  },
   "devDependencies": {
     "@commitlint/cli": "^19.0.0",
     "@commitlint/config-conventional": "^19.0.0",
@@ -48,11 +55,6 @@
   "engines": {
     "node": ">=20.0.0",
     "pnpm": ">=9.0.0"
-  },
-  "pnpm": {
-    "overrides": {
-      "cross-spawn": "^7.1.0"
-    }
   },
   "packageManager": "pnpm@9.7.0"
 }

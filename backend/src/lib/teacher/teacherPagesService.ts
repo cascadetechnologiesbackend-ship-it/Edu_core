@@ -20,7 +20,7 @@ import {
   syllabusTopics,
   syllabusUnits,
   teacherFeedCards,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { persistSecurityAuditEvent } from "@/lib/auditLogger";
 import { decryptData } from "@/lib/encryption";
 import { getSeatingGrid } from "@/lib/examSeatingEngine";

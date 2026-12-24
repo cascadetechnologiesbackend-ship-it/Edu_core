@@ -3,7 +3,7 @@ import {
   encryptData as dbEncrypt,
   decryptData as dbDecrypt,
   computeSearchHash as dbSearchHash,
-} from "../../../../database/src/crypto/gcmEncryption";
+} from "@schoolmitra/database/crypto";
 import {
   encryptData as beEncrypt,
   decryptData as beDecrypt,

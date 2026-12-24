@@ -6,7 +6,7 @@
  * all operations to prevent cross-tenant account contamination (Defect D4).
  */
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   users,
   roles,

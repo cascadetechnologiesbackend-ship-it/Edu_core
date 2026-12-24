@@ -1,15 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 
-vi.mock("next-auth", () => ({
-  default: vi.fn(),
-}));
-
-vi.mock("@/lib/serverAuth", () => ({
-  getCachedSession: vi.fn(),
-  requireAuth: vi.fn(),
-}));
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push: vi.fn(),

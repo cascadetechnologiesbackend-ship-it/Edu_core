@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   auditLogs,
   bookCopies,
@@ -11,7 +11,7 @@ import {
   libraryMembers,
   staff,
   students,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { decryptData } from "@/lib/encryption";
 import { postLibraryFineReceiptVoucher } from "@/lib/erpAccountingPostingService";

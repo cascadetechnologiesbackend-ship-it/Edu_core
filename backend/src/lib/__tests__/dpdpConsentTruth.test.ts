@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   sections,
   admissionApplications,
   consentRecords,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, eq } from "drizzle-orm";
 import { StudentLifecycleEngine } from "../studentLifecycleEngine";
 import {
@@ -12,7 +12,7 @@ import {
   requireConsent,
   getConsentStatus,
 } from "../../server/middleware/consent";
-import { ConsentRequiredError } from "@schoolmitra/dpdp";
+import { ConsentRequiredError } from "../dpdp";
 import { TRPCError } from "@trpc/server";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 import { withTenant } from "../tenant";

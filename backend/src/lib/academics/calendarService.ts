@@ -1,9 +1,9 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   academicTerms,
   academicCalendarEvents,
   academicYears,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, asc, desc, isNull } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import {

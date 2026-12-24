@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   studentAttendance,
   examSchedules,
@@ -6,7 +6,7 @@ import {
   students,
   sections,
   auditLogs,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, inArray, sql } from "drizzle-orm";
 import { withTenant } from "./tenant";
 

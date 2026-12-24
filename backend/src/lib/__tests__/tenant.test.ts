@@ -1,28 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { withTenant } from "../tenant";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 
-vi.mock("@/db", () => {
-  const mockTx = {
-    execute: vi.fn().mockResolvedValue({}),
-  };
-  return {
-    db: {
-      transaction: vi.fn(async (cb: (tx: any) => Promise<any>) => cb(mockTx)),
-      query: {
-        schools: {
-          findFirst: vi.fn(),
-        },
-      },
-    },
-  };
-});
-
-vi.mock("../../../../database/src/client", async () => await import("@/db"));
+const mockTx = {
+  execute: vi.fn().mockResolvedValue({}),
+};
 
 describe("Tenant Isolation withTenant helper", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockTx.execute.mockResolvedValue({});
+    vi.spyOn(db, "transaction").mockImplementation(async (cb: any) => cb(mockTx));
   });
 
   it("executes set_config to set app.current_school_id within transaction", async () => {

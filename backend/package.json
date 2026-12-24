@@ -32,10 +32,8 @@
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.1",
     "@react-pdf/renderer": "^3.4.0",
-    "@schoolmitra/database": "workspace:*",
-    "@schoolmitra/domain-events": "workspace:*",
-    "@schoolmitra/dpdp": "workspace:*",
-    "@schoolmitra/validators": "workspace:*",
+    "@schoolmitra/database": "^11.67.2",
+    "@schoolmitra/validators": "^11.67.2",
     "@trpc/server": "^11.0.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.12.7",
@@ -69,7 +67,9 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@schoolmitra/entity-engine": "^11.67.2",
     "esbuild": "^0.28.2",
+    "tsx": "^4.7.3",
     "vitest": "^1.5.0"
   }
 }

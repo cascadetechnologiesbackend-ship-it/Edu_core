@@ -1,5 +1,5 @@
-import { withTenant } from "@/db";
-import { assessments } from "@/db/schema";
+import { withTenant } from "@schoolmitra/database";
+import { assessments } from "@schoolmitra/database/schema";
 import { eq, and, desc, isNull } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import {

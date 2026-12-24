@@ -1,4 +1,4 @@
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   academicYears,
   classes,
@@ -8,7 +8,7 @@ import {
   rolloverStudentDecisions,
   students,
   subjects,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import {

@@ -1,5 +1,5 @@
-import { withTenant } from "@/db";
-import { accountLedgerTransactions, chartOfAccounts, vouchers } from "@/db/schema";
+import { withTenant } from "@schoolmitra/database";
+import { accountLedgerTransactions, chartOfAccounts, vouchers } from "@schoolmitra/database/schema";
 import { and, asc, eq, gte, lte, or } from "drizzle-orm";
 import { toPaise, fromPaise } from "./feeAssignmentEngine";
 

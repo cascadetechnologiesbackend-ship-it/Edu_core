@@ -36,8 +36,11 @@ const nextConfig = {
   basePath: process.env.NEXT_PUBLIC_BASE_PATH || "",
   assetPrefix: process.env.NEXT_PUBLIC_BASE_PATH || undefined,
 
-  // Standalone output for Docker
-  ...(process.env.NEXT_OUTPUT_STANDALONE ? { output: "standalone" } : {}),
+  // Standalone output for Docker (strictly opt-in via "true")
+  ...(process.env.NEXT_OUTPUT_STANDALONE === "true" ||
+  process.env.NEXT_OUTPUT_STANDALONE === "1"
+    ? { output: "standalone" }
+    : {}),
   // Optional isolated distDir (e.g., when a dev server holds .next)
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
 
@@ -63,14 +66,7 @@ const nextConfig = {
     ignoreDuringBuilds: true,
   },
 
-  // Trust internal package TypeScript
-  transpilePackages: [
-    "@schoolmitra/dpdp",
-    "@schoolmitra/validators",
-    "@schoolmitra/ui",
-    "@schoolmitra/database",
-    "@schoolmitra/backend",
-  ],
+  // Trust compiled shared contract packages (dist/ + .d.ts)
 
   // Security & HTTP Cache Hygiene Headers (Phase P5)
   async headers() {
@@ -343,26 +339,10 @@ const nextConfig = {
         "127.0.0.1:3002",
       ],
     },
-    externalDir: true,
     typedRoutes: false,
-    outputFileTracingIncludes: {
-      "/**": ["../backend/src/lib/pdf/fonts/*.ttf"],
-    },
     serverComponentsExternalPackages: [
-      "pg",
-      "ioredis",
-      "bcryptjs",
-      "bullmq",
-      "@react-pdf/renderer",
-      "exceljs",
-      "@aws-sdk/client-s3",
-      "@aws-sdk/s3-request-presigner",
       "pino",
       "pino-pretty",
-      "nodemailer",
-      "razorpay",
-      "qrcode",
-      "otplib",
     ],
     optimizePackageImports: [
       "lucide-react",

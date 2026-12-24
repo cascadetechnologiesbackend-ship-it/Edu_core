@@ -6,14 +6,14 @@
 // 4. Opening Balance Equity (3000) equilibrium check for active bank accounts
 // 5. Fiscal Lock readiness check
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   chartOfAccounts,
   accountLedgerTransactions,
   bankAccounts,
   schools,
   academicYears,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, sql, or, isNull } from "drizzle-orm";
 import {
   SYSTEM_ACCOUNT_CODES,

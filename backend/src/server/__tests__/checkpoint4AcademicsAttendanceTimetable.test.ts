@@ -13,7 +13,7 @@ import {
   sectionSubjectTeachers,
   userRoles,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 
 interface TestActor {
   id: string;

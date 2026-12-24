@@ -11,8 +11,8 @@
 
 import { Queue, Worker, type Job } from "bullmq";
 import { getBullMQValkeyConnection } from "../lib/redisConnection";
-import { db, withTenant } from "@/db";
-import { feeQueries, users, userRoles, roles } from "@/db/schema";
+import { db, withTenant } from "@schoolmitra/database";
+import { feeQueries, users, userRoles, roles } from "@schoolmitra/database/schema";
 import { eq, and, lte } from "drizzle-orm";
 import { evaluateNotificationEligibility } from "../lib/parentEventEngine/notificationMatrix";
 

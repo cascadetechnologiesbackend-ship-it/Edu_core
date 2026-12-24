@@ -2,8 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Pool } from "pg";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
 import { assertTeacherTeaches } from "../examPermissions";
-import { db } from "@/db";
-import { exams, examClassScopes, examTypes, classes } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { exams, examClassScopes, examTypes, classes } from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 
 const dbUrl =

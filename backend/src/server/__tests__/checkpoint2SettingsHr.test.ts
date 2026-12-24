@@ -4,7 +4,7 @@ import { and, eq, isNotNull, ne } from "drizzle-orm";
 import { buildBackendApp } from "../http";
 import { signSessionToken } from "@/lib/auth/sessionToken";
 import { withPlatformContext } from "@schoolmitra/database/tenant";
-import { users, userRoles, roles, departments } from "@/db/schema";
+import { users, userRoles, roles, departments } from "@schoolmitra/database/schema";
 
 interface TestActor {
   id: string;

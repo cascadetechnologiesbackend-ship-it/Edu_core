@@ -1,9 +1,9 @@
 import { TRPCError } from "@trpc/server";
-import { db } from "@/db";
-import { consentRecords } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { consentRecords } from "@schoolmitra/database/schema";
 import { and, eq, isNull } from "drizzle-orm";
 import type { ConsentPurposeId } from "@schoolmitra/validators";
-import { ConsentRequiredError } from "@schoolmitra/dpdp";
+import { ConsentRequiredError } from "@/lib/dpdp";
 
 // ─── DPDP Consent Assertion Middleware ────────────────────────────────────────
 // Called automatically before EVERY tRPC procedure that touches student PII.

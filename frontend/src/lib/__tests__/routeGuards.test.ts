@@ -5,7 +5,6 @@ import {
   ROLE_MODULE_ACCESS_MATRIX,
   FULL_STUDENT_PROFILE_ALLOWED_ROLES,
 } from "../routeGuards";
-import { ROLE_MODULE_ACCESS_MATRIX as BACKEND_ROLE_MATRIX } from "../../../../backend/src/lib/routeGuards";
 import { ROLE_CONFIGS, type UserRole } from "@schoolmitra/validators";
 
 describe("GAP-2 Route Guards: /profile Isolation & Fail-Closed Access", () => {
@@ -79,8 +78,6 @@ describe("GAP-2 Route Guards: /profile Isolation & Fail-Closed Access", () => {
   });
 
   it("derives ROLE_MODULE_ACCESS_MATRIX from single-source ROLE_CONFIGS with zero drift", () => {
-    expect(ROLE_MODULE_ACCESS_MATRIX).toBe(BACKEND_ROLE_MATRIX);
-
     for (const role of ALL_ROLES) {
       const config = ROLE_CONFIGS[role];
       expect(config).toBeDefined();

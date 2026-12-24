@@ -1,5 +1,5 @@
-import { db } from "@/db";
-import { rightsRequests, dpdpGrievances, dataBreachLog, schools, users } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { rightsRequests, dpdpGrievances, dataBreachLog, schools, users } from "@schoolmitra/database/schema";
 import { eq, and, lte, or, inArray } from "drizzle-orm";
 import { sendEmail } from "@/lib/email";
 

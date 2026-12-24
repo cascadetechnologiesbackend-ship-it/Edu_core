@@ -1,5 +1,5 @@
-import * as dbModule from "@/db";
-import { auditLogs, platformAuditLogs, feeAuditLogs, users } from "@/db/schema";
+import * as dbModule from "@schoolmitra/database";
+import { auditLogs, platformAuditLogs, feeAuditLogs, users } from "@schoolmitra/database/schema";
 import { eq, sql } from "drizzle-orm";
 import type { TRPCContext } from "@/server/trpc";
 import { withAuthContext, withTenant } from "./tenant";

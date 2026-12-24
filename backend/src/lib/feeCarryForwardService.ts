@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { feeCarryForwards, feeInvoices } from "@/db/schema";
+import { feeCarryForwards, feeInvoices } from "@schoolmitra/database/schema";
 
 function toPaise(val: string | number | null | undefined): number {
   const num = typeof val === "string" ? parseFloat(val) : Number(val ?? 0);

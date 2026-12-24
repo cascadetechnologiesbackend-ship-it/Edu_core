@@ -62,7 +62,7 @@ const {
   };
 });
 
-vi.mock("@/db", () => ({
+vi.mock("@schoolmitra/database", () => ({
   db: mockTx,
   withTenant: mockWithTenant,
 }));
@@ -97,7 +97,7 @@ import {
   feeInvoices,
   feePayments,
   pettyCashImprests,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 
 describe("Phase T5: Cheque Register, Bounce Reversal & Petty Cash Imprest", () => {
   beforeEach(() => {

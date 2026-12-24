@@ -10,8 +10,8 @@
 
 import { CardTier } from "./types";
 import { dispatchWebPush, WebPushPayload, DispatchPushResult } from "../webPushDispatcher";
-import { db } from "@/db";
-import { pushNotificationLogs, userPushSubscriptions } from "@/db/schema";
+import { db } from "@schoolmitra/database";
+import { pushNotificationLogs, userPushSubscriptions } from "@schoolmitra/database/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
 
 export interface NotificationDecisionInput {

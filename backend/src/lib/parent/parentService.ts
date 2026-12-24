@@ -45,7 +45,7 @@ import {
   userRoles,
   users,
   vehicles,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { decryptData, encryptData } from "@/lib/encryption";
 import {
   calculatePaymentAllocation,

@@ -13,7 +13,7 @@ import {
 } from "@schoolmitra/validators";
 import { decryptData } from "./encryption";
 import { getStudentAdvanceBalance } from "./advanceFeesEngine";
-import { students, feeInvoices, feePayments, classes, sections } from "@/db/schema";
+import { students, feeInvoices, feePayments, classes, sections } from "@schoolmitra/database/schema";
 import { eq, and, desc } from "drizzle-orm";
 
 function toPaise(val: string | number | null | undefined): number {

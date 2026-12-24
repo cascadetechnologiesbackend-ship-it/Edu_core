@@ -9,7 +9,7 @@ import {
 } from "../roomsService";
 import { schoolProfileUpdateSchema } from "@schoolmitra/validators";
 import { ISOLATION_IDS, seedIsolationSchools } from "../isolationFixtures";
-import { withTenant } from "@/db";
+import { withTenant } from "@schoolmitra/database";
 import {
   rooms,
   sections,
@@ -19,7 +19,7 @@ import {
   subjects,
   auditLogs,
   domainEvents,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, inArray } from "drizzle-orm";
 
 const dbUrl =

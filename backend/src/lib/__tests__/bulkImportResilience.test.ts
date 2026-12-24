@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   schools,
   academicYears,
@@ -17,7 +17,7 @@ import {
   userRoles,
   roles,
   feeInvoices,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and } from "drizzle-orm";
 import { withTenant } from "../tenant";
 import {

@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   schools,
   academicYears,
@@ -13,7 +13,7 @@ import {
   users,
   passwordResetTokens,
   usageEvents,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { eq, and, isNull, isNotNull, sql, inArray } from "drizzle-orm";
 import { withTenant } from "./tenant";
 import { recordJourneyCompletion } from "./northStarTelemetry";

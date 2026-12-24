@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import { sql } from "drizzle-orm";
 
 export interface DiagnosticReadOptions {

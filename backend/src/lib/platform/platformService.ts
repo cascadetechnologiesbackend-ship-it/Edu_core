@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { db, withPlatformContext } from "@/db";
+import { db, withPlatformContext } from "@schoolmitra/database";
 import {
   academicYears,
   auditLogs,
@@ -19,7 +19,7 @@ import {
   students,
   userRoles,
   users,
-} from "@/db/schema";
+} from "@schoolmitra/database/schema";
 import { logPlatformAuditEvent } from "@/lib/auditLogger";
 import { computeSearchHash, encryptData } from "@/lib/encryption";
 import { buildDefaultBellScheduleRows } from "@/lib/examBoardBlueprints";

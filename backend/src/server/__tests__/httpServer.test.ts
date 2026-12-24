@@ -4,7 +4,7 @@ import { and, eq, isNotNull, ne } from "drizzle-orm";
 import { buildBackendApp } from "../http";
 import { signSessionToken } from "@/lib/auth/sessionToken";
 import { withPlatformContext } from "@schoolmitra/database/tenant";
-import { users, userRoles, roles } from "@/db/schema";
+import { users, userRoles, roles } from "@schoolmitra/database/schema";
 
 describe("Standalone Fastify HTTP + tRPC Server (Phase 1)", () => {
   let app: FastifyInstance;

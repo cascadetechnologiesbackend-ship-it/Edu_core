@@ -1,16 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { assertRouteAccess } from "@/lib/routeGuards";
 
-const { mockRequireAuth, mockRequireSchool } = vi.hoisted(() => ({
-  mockRequireAuth: vi.fn(),
-  mockRequireSchool: vi.fn().mockResolvedValue({ id: "sch-1", name: "Test School" }),
-}));
-
-vi.mock("@/lib/serverAuth", () => ({
-  requireAuth: mockRequireAuth,
-  requireSchool: mockRequireSchool,
-}));
-
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));

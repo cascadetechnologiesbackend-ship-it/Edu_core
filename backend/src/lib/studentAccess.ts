@@ -11,7 +11,7 @@
  * - S12 RLS fail-closed multi-tenant isolation via withTenant(schoolId).
  */
 
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   users,
   roles,

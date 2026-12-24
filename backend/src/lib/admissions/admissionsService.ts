@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db } from "@schoolmitra/database";
 import {
   academicYears,
   admissionApplications,
@@ -15,8 +15,8 @@ import {
   sections,
   userRoles,
   users,
-} from "@/db/schema";
-import { CONSENT_PURPOSES } from "@schoolmitra/dpdp";
+} from "@schoolmitra/database/schema";
+import { CONSENT_PURPOSES } from "../dpdp";
 import {
   createAdmissionApplicationSchema,
   createMidYearApplicationSchema,
