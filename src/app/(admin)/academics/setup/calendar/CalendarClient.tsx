@@ -2,8 +2,9 @@
 
 import { toast } from "sonner";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
@@ -17,13 +18,18 @@ import {
   Layers,
   ArrowLeft,
   Loader2,
+  Download,
+  List,
+  Sparkles,
 } from "lucide-react";
 import {
   saveCalendarEvent,
   archiveCalendarEvent,
   saveAcademicTerm,
   deleteAcademicTerm,
+  exportCalendarIcs,
 } from "../../actions/calendar.actions";
+import { HolidayImportModal } from "./HolidayImportModal";
 import { AppModal } from "@/components/ui/AppModal";
 
 type Term = {
@@ -78,17 +84,69 @@ export default function CalendarClient({
   initialTerms,
   initialEvents,
   activeYearName,
+  schoolState,
   isAdmin,
 }: {
   initialTerms: Term[];
   initialEvents: CalendarEvent[];
   activeYearName: string;
+  schoolState?: string | null | undefined;
   isAdmin: boolean;
 }) {
+  const router = useRouter();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [events, setEvents] = useState<CalendarEvent[]>(initialEvents);
   const [terms, setTerms] = useState<Term[]>(initialTerms);
+  const [viewMode, setViewMode] = useState<"month" | "agenda">("month");
+  const [typeFilter, setTypeFilter] = useState<string>("ALL");
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [isPending, startTransition] = useTransition();
+
+  const filteredEvents = useMemo(() => {
+    if (typeFilter === "ALL") return events;
+    if (typeFilter === "EVENTS") {
+      return events.filter((e) =>
+        ["EVENT", "SPORTS", "CULTURAL", "WORKING_SATURDAY"].includes(e.eventType),
+      );
+    }
+    return events.filter((e) => e.eventType === typeFilter);
+  }, [events, typeFilter]);
+
+  const agendaGroups = useMemo(() => {
+    const groups = new Map<string, CalendarEvent[]>();
+    const sorted = [...filteredEvents].sort((a, b) =>
+      a.startDate.localeCompare(b.startDate),
+    );
+    for (const ev of sorted) {
+      const monthKey = ev.startDate.slice(0, 7); // YYYY-MM
+      const list = groups.get(monthKey);
+      if (list) list.push(ev);
+      else groups.set(monthKey, [ev]);
+    }
+    return Array.from(groups.entries());
+  }, [filteredEvents]);
+
+  const handleExportIcs = async () => {
+    setExporting(true);
+    try {
+      const res = await exportCalendarIcs();
+      const blob = new Blob([res.content], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported ${res.count} event(s) to ${res.filename}`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to export .ics calendar");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // Event modal state
   const [showEventModal, setShowEventModal] = useState(false);
@@ -169,7 +227,7 @@ export default function CalendarClient({
     e.preventDefault();
     startTransition(async () => {
       try {
-        await saveCalendarEvent({
+        const saved = await saveCalendarEvent({
           ...(editingEvent ? { id: editingEvent.id } : {}),
           title: eventFormData.title,
           eventType: eventFormData.eventType,
@@ -180,7 +238,7 @@ export default function CalendarClient({
           isWorkingDay: eventFormData.isWorkingDay,
         });
 
-        // Update local events state optimistically
+        // Update local events state with the real persisted DB UUID
         const selectedTerm = terms.find((t) => t.id === eventFormData.termId);
         const termPayload = selectedTerm ? { name: selectedTerm.name } : null;
 
@@ -206,7 +264,7 @@ export default function CalendarClient({
           setEvents((prev) => [
             ...prev,
             {
-              id: `evt-${Date.now()}`,
+              id: saved.id,
               title: eventFormData.title,
               eventType: eventFormData.eventType,
               startDate: eventFormData.startDate,
@@ -218,6 +276,8 @@ export default function CalendarClient({
             },
           ]);
         }
+        window.dispatchEvent(new CustomEvent("schoolmitra:setup-updated"));
+        router.refresh();
         toast.success(editingEvent ? "Calendar event updated." : "Calendar event created.");
         setShowEventModal(false);
       } catch (err: any) {
@@ -231,6 +291,8 @@ export default function CalendarClient({
     startTransition(async () => {
       await archiveCalendarEvent(id);
       setEvents((prev) => prev.filter((ev) => ev.id !== id));
+      window.dispatchEvent(new CustomEvent("schoolmitra:setup-updated"));
+      router.refresh();
       setShowEventModal(false);
     });
   };
@@ -324,18 +386,35 @@ export default function CalendarClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={handleExportIcs}
+            className="px-3 py-2 rounded-xl text-xs font-semibold bg-card border border-border/60 hover:bg-muted text-foreground transition shadow-xs inline-flex items-center gap-1.5 min-h-[38px]"
+          >
+            {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            <span>Export .ics</span>
+          </button>
           {isAdmin && (
             <>
               <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600/12 border border-emerald-500/30 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 transition shadow-xs inline-flex items-center gap-1.5 min-h-[38px]"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Import Holidays</span>
+              </button>
+              <button
                 onClick={handleOpenAddTerm}
-                className="px-3 py-2 rounded-xl text-xs font-semibold bg-card border border-gray-200 dark:border-border/40 hover:bg-gray-50 text-gray-700 dark:text-gray-200 transition shadow-xs"
+                className="px-3 py-2 rounded-xl text-xs font-semibold bg-card border border-gray-200 dark:border-border/40 hover:bg-gray-50 text-gray-700 dark:text-gray-200 transition shadow-xs min-h-[38px]"
               >
                 + Add Term
               </button>
               <button
                 onClick={() => handleOpenAddEvent()}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-primary hover:bg-primary/95 text-white transition shadow-sm flex items-center gap-1.5"
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-primary hover:bg-primary/95 text-white transition shadow-sm flex items-center gap-1.5 min-h-[38px]"
               >
                 <Plus className="w-4 h-4" /> Add Event
               </button>
@@ -395,7 +474,142 @@ export default function CalendarClient({
         </div>
       </div>
 
-      {/* ─── Calendar Grid with Month Controls ─────────────────────────────── */}
+      {/* ─── Filter Pills & View Switcher ──────────────────────────────────── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+          {(
+            [
+              { id: "ALL", label: `All (${events.length})` },
+              { id: "HOLIDAY", label: "Holidays" },
+              { id: "VACATION", label: "Vacations" },
+              { id: "EXAM", label: "Exams" },
+              { id: "PTM", label: "PTM" },
+              { id: "EVENTS", label: "Events" },
+            ] as const
+          ).map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setTypeFilter(pill.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
+                typeFilter === pill.id
+                  ? "bg-foreground text-background border-foreground"
+                  : "bg-card text-muted-foreground border-border/60 hover:text-foreground"
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="inline-flex rounded-xl border border-border/60 bg-muted/40 p-1 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode("month")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              viewMode === "month"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <CalendarIcon className="w-3.5 h-3.5" />
+            <span>Month</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("agenda")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              viewMode === "agenda"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <List className="w-3.5 h-3.5" />
+            <span>Agenda</span>
+          </button>
+        </div>
+      </div>
+
+      {viewMode === "agenda" ? (
+        <div className="bg-card border border-border/60 rounded-2xl shadow-xs divide-y divide-border/50 overflow-hidden">
+          {agendaGroups.length === 0 ? (
+            <div className="p-10 text-center space-y-3">
+              <CalendarIcon className="w-8 h-8 text-muted-foreground mx-auto" />
+              <p className="text-sm font-semibold text-foreground">No events match this filter</p>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-semantic-interactive text-white text-xs font-semibold hover:bg-semantic-interactive/90 transition"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Import Common &amp; Festival Holidays</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            agendaGroups.map(([monthKey, items]) => {
+              const [yStr, mStr] = monthKey.split("-");
+              const label = `${monthNames[Number(mStr) - 1] || monthKey} ${yStr}`;
+              return (
+                <div key={monthKey} className="p-4 space-y-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    {label} ({items.length})
+                  </h3>
+                  <div className="divide-y divide-border/40 rounded-xl border border-border/50 overflow-hidden">
+                    {items.map((ev) => {
+                      const style = EVENT_TYPE_COLORS[ev.eventType] ?? DEFAULT_EVENT_COLOR;
+                      return (
+                        <div
+                          key={ev.id}
+                          className="p-3 bg-background/60 hover:bg-muted/30 flex items-center justify-between gap-3 transition"
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-semibold text-foreground truncate">
+                                {ev.title}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${style.bg} ${style.text} ${style.border}`}>
+                                {ev.eventType.replace("_", " ")}
+                              </span>
+                            </div>
+                            <p className="text-[11px] font-mono text-muted-foreground">
+                              {ev.startDate}
+                              {ev.endDate > ev.startDate ? ` → ${ev.endDate}` : ""}
+                              {ev.description ? ` · ${ev.description}` : ""}
+                            </p>
+                          </div>
+                          {isAdmin && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleEditEvent(ev)}
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition"
+                                aria-label={`Edit ${ev.title}`}
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteEvent(ev.id)}
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition"
+                                aria-label={`Delete ${ev.title}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : (
+      /* ─── Calendar Grid with Month Controls ─────────────────────────────── */
       <div className="bg-card border border-gray-200 dark:border-border/40 rounded-2xl shadow-xs overflow-hidden">
         {/* Month Header */}
         <div className="p-4 border-b border-gray-100 dark:border-border/40 flex items-center justify-between">
@@ -455,7 +669,7 @@ export default function CalendarClient({
               new Date().toISOString().split("T")[0] === dateStr;
 
             // Find events for this date
-            const dayEvents = events.filter(
+            const dayEvents = filteredEvents.filter(
               (ev) => dateStr >= ev.startDate && dateStr <= ev.endDate,
             );
 
@@ -515,6 +729,25 @@ export default function CalendarClient({
         </div>
         </div>
       </div>
+      )}
+
+      <HolidayImportModal
+        open={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        schoolState={schoolState}
+        activeYearName={activeYearName}
+        onImported={(newEvents) => {
+          setEvents((prev) => [
+            ...prev,
+            ...newEvents.map((e) => ({
+              ...e,
+              eventType: e.eventType as CalendarEvent["eventType"],
+              term: null,
+            })),
+          ]);
+          router.refresh();
+        }}
+      />
 
       {/* ─── Event Creation / Edit Modal ───────────────────────────────────── */}
       <AppModal
