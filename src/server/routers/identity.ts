@@ -328,7 +328,19 @@ export const identityRouter = createTRPCRouter({
     }),
 
   recordPen: principalProcedure
-    .input(recordPenInputSchema.extend({ schoolId: z.string().uuid().optional() }))
+    .input(
+      recordPenInputSchema.extend({
+        schoolId: z.string().uuid().optional(),
+        udiseTransferStatus: z
+          .enum([
+            "NOT_APPLICABLE",
+            "WAITING_PREVIOUS_SCHOOL_DROPBOX",
+            "READY_FOR_IMPORT",
+            "IMPORTED_IN_UDISE",
+          ])
+          .optional(),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const schoolId = resolveIdentityTenantSchoolId(ctx, input.schoolId);
       const user = ctx.session!.user!;
@@ -339,6 +351,7 @@ export const identityRouter = createTRPCRouter({
           penNumber: input.penNumber,
           stateStudentCode: input.stateStudentCode,
           udiseEnrolledUnder: input.udiseEnrolledUnder,
+          udiseTransferStatus: input.udiseTransferStatus,
           notes: input.notes,
         },
         buildActor(user),

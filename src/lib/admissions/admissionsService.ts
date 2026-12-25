@@ -12,6 +12,7 @@ import {
   notices,
   privacyNotices,
   roles,
+  schools,
   sections,
   userRoles,
   users,
@@ -38,6 +39,7 @@ import {
 import { AdmissionsScreeningService } from "../admissionsScreeningService";
 import { buildSdmsReleaseNoticeContent } from "../midYearTransferService";
 import { StudentLifecycleEngine } from "../studentLifecycleEngine";
+import { assertTransferSchoolUdiseDistinct } from "../students/complianceStateMachine";
 
 export interface AdmissionsActor {
   userId: string;
@@ -347,6 +349,27 @@ export async function submitAdmissionWizardApplicationService(
 
     const parsed = createAdmissionApplicationSchema.parse(payload);
 
+    if (parsed.isTransferStudent && (formData as any).previousSchoolUdiseCode) {
+      const schoolRow = await withTenant(schoolId, (tx) =>
+        tx.query.schools.findFirst({
+          where: eq(schools.id, schoolId),
+          columns: { udiseCode: true },
+        }),
+      );
+      try {
+        assertTransferSchoolUdiseDistinct({
+          admissionType: "TRANSFER",
+          previousSchoolUdiseCode: String((formData as any).previousSchoolUdiseCode),
+          currentSchoolUdiseCode: schoolRow?.udiseCode ?? null,
+        });
+      } catch (e: any) {
+        return {
+          success: false as const,
+          message: e?.message || "Invalid previous school UDISE code.",
+        };
+      }
+    }
+
     const application = await withTenant(schoolId, async (tx) => {
       const admissionNum = await generateApplicationNumber(
         schoolId,
@@ -596,6 +619,19 @@ export async function submitMidYearApplicationService(
     };
 
     const parsed = createMidYearApplicationSchema.parse(rawPayload);
+
+    try {
+      assertTransferSchoolUdiseDistinct({
+        admissionType: "TRANSFER",
+        previousSchoolUdiseCode: parsed.previousSchoolUdiseCode ?? null,
+        currentSchoolUdiseCode: school.udiseCode ?? null,
+      });
+    } catch (e: any) {
+      return {
+        success: false,
+        message: e?.message || "Invalid previous school UDISE code.",
+      };
+    }
 
     const joiningIso = normalizeEffectiveDateOnly(parsed.joiningDate);
     const startIso = normalizeEffectiveDateOnly(activeYear.startDate);

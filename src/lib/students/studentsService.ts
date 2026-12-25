@@ -171,6 +171,13 @@ export async function getStudentsDirectoryData(
           currentSectionId: true,
           isActive: true,
           createdAt: true,
+          penStatus: true,
+          udiseTransferStatus: true,
+          apaarIdStatus: true,
+          apaarConsentStatus: true,
+          aadhaarNameMatch: true,
+          aadhaarDobMatch: true,
+          aadhaarGenderMatch: true,
         },
         orderBy: [desc(students.createdAt)],
         limit: INITIAL_PAGE_SIZE + 1,
@@ -228,6 +235,13 @@ export async function getStudentsDirectoryData(
       createdAt: s.createdAt
         ? new Date(s.createdAt).toISOString()
         : new Date().toISOString(),
+      penStatus: s.penStatus,
+      udiseTransferStatus: s.udiseTransferStatus,
+      apaarIdStatus: s.apaarIdStatus,
+      apaarConsentStatus: s.apaarConsentStatus,
+      aadhaarNameMatch: s.aadhaarNameMatch,
+      aadhaarDobMatch: s.aadhaarDobMatch,
+      aadhaarGenderMatch: s.aadhaarGenderMatch,
     };
   });
 
@@ -309,6 +323,13 @@ export async function searchStudentsService(
           currentSectionId: true,
           isActive: true,
           createdAt: true,
+          penStatus: true,
+          udiseTransferStatus: true,
+          apaarIdStatus: true,
+          apaarConsentStatus: true,
+          aadhaarNameMatch: true,
+          aadhaarDobMatch: true,
+          aadhaarGenderMatch: true,
         },
         orderBy: [desc(students.createdAt)],
         limit: limit + 1,
@@ -353,6 +374,13 @@ export async function searchStudentsService(
       createdAt: s.createdAt
         ? new Date(s.createdAt).toISOString()
         : new Date().toISOString(),
+      penStatus: s.penStatus,
+      udiseTransferStatus: s.udiseTransferStatus,
+      apaarIdStatus: s.apaarIdStatus,
+      apaarConsentStatus: s.apaarConsentStatus,
+      aadhaarNameMatch: s.aadhaarNameMatch,
+      aadhaarDobMatch: s.aadhaarDobMatch,
+      aadhaarGenderMatch: s.aadhaarGenderMatch,
     };
   });
 
