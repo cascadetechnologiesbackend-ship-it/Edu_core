@@ -89,6 +89,8 @@ export async function proxyBackendRequest(
   if (contentLength) responseHeaders.set("content-length", contentLength);
   const xContentTypeOptions = upstream.headers.get("x-content-type-options");
   if (xContentTypeOptions) responseHeaders.set("x-content-type-options", xContentTypeOptions);
+  const csp = upstream.headers.get("content-security-policy");
+  if (csp) responseHeaders.set("content-security-policy", csp);
   const cacheControl = upstream.headers.get("cache-control");
   if (cacheControl) {
     responseHeaders.set("cache-control", cacheControl);
