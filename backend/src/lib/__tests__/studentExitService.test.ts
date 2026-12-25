@@ -214,7 +214,7 @@ describe("WP6 Student Exit, Maker-Checker, Fee Cap, Duplicate TC & Isolation", (
     );
 
     expect(tc.tcNumber).toMatch(/^TC-\d{4}-\d{4}$/);
-    expect(tc.verificationHash).toHaveLength(32);
+    expect(tc.verificationHash).toHaveLength(64);
 
     // Duplicate TC gets a fresh serial (not original TC number)
     const dupTc = await issueDuplicateTransferCertificate(

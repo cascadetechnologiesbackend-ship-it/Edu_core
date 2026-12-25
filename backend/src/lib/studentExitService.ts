@@ -835,6 +835,7 @@ export async function getStudentExitWorkspace(
         leavingDate: student.leavingDate ? student.leavingDate.toISOString().slice(0, 10) : null,
         leavingReason: student.leavingReason ?? null,
         penNumber: student.penNumber ?? null,
+        apaarId: student.apaarId ?? null,
       },
       exitRequests: exitRequests.map((r) => ({
         ...r,
@@ -845,6 +846,67 @@ export async function getStudentExitWorkspace(
       noc,
       tcDuesPolicy: settings.tcDuesPolicy,
       schoolSlug: school?.slug ?? null,
+      schoolUdiseCode: school?.udiseCode ?? null,
     };
+  });
+}
+
+/**
+ * Marks/unmarks an outgoing Transfer Certificate as released in the official
+ * UDISE+ Dropbox ("Left School with TC") so the student's new school can import
+ * their 11-digit PEN without duplicate errors.
+ */
+export async function markTcUdiseDropboxReleased(
+  schoolId: string,
+  tcId: string,
+  released: boolean,
+  actor: { id: string; email: string; role: string },
+) {
+  if (!["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(actor.role)) {
+    throw new Error("FORBIDDEN: Only Admin or Principal may update UDISE+ Dropbox release status.");
+  }
+  return await withTenant(schoolId, async (tx) => {
+    const [updated] = await tx
+      .update(transferCertificates)
+      .set({
+        udiseDropboxReleased: released,
+        udiseDropboxReleasedAt: released ? new Date() : null,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(transferCertificates.id, tcId),
+          eq(transferCertificates.schoolId, schoolId),
+        ),
+      )
+      .returning({
+        id: transferCertificates.id,
+        tcNumber: transferCertificates.tcNumber,
+        udiseDropboxReleased: transferCertificates.udiseDropboxReleased,
+        udiseDropboxReleasedAt: transferCertificates.udiseDropboxReleasedAt,
+      });
+
+    if (!updated) {
+      throw new Error("NOT_FOUND: Transfer Certificate not found.");
+    }
+
+    await tx.insert(auditLogs).values({
+      schoolId,
+      userId: actor.id,
+      userEmail: actor.email,
+      userRole: actor.role,
+      action: "WRITE",
+      tableName: "transfer_certificates",
+      recordId: updated.id,
+      ipAddress: "system",
+      userAgent: "schoolmitra-erp",
+      metadata: {
+        event: "TC_UDISE_DROPBOX_RELEASE_UPDATED",
+        tcNumber: updated.tcNumber,
+        udiseDropboxReleased: updated.udiseDropboxReleased,
+      },
+    });
+
+    return updated;
   });
 }

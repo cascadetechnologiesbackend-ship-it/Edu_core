@@ -7,6 +7,7 @@ import {
   issueTcSchema,
   issueDuplicateTcSchema,
   revokeTcSchema,
+  udiseDropboxReleaseSchema,
 } from "@schoolmitra/validators";
 import {
   initiateStudentExit,
@@ -15,6 +16,7 @@ import {
   issueDuplicateTransferCertificate,
   revokeTransferCertificate,
   getStudentExitWorkspace,
+  markTcUdiseDropboxReleased,
 } from "@/lib/studentExitService";
 
 function getSchoolId(ctx: any): string {
@@ -126,6 +128,25 @@ export const studentExitRouter = createTRPCRouter({
           getSchoolId(ctx),
           input,
           getActor(ctx),
+        );
+      } catch (err) {
+        mapServiceError(err);
+      }
+    }),
+
+  markUdiseDropboxReleased: protectedProcedure
+    .input(udiseDropboxReleaseSchema)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await markTcUdiseDropboxReleased(
+          getSchoolId(ctx),
+          input.tcId,
+          input.released,
+          {
+            id: ctx.session.user.id,
+            email: ctx.session.user.email || "system@schoolmitra.internal",
+            role: ctx.session.user.role,
+          },
         );
       } catch (err) {
         mapServiceError(err);

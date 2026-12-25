@@ -9,6 +9,7 @@ import {
   issueTcAction,
   issueDuplicateTcAction,
   revokeTcAction,
+  markUdiseDropboxReleasedAction,
 } from "./actions";
 
 interface ExitWorkspaceData {
@@ -20,7 +21,9 @@ interface ExitWorkspaceData {
     leavingDate: string | null;
     leavingReason: string | null;
     penNumber: string | null;
+    apaarId?: string | null;
   };
+  schoolUdiseCode?: string | null;
   exitRequests: Array<{
     id: string;
     exitType: string;
@@ -46,6 +49,8 @@ interface ExitWorkspaceData {
     isDuplicate: boolean;
     isRevoked: boolean;
     revocationReason: string | null;
+    udiseDropboxReleased?: boolean;
+    udiseDropboxReleasedAt?: string | Date | null;
   }>;
   scholarRegisterSerial: number | null;
   noc: {
@@ -184,7 +189,9 @@ export default function StudentExitClient({
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             Admission No: {workspace.student.admissionNumber}
-            {workspace.student.penNumber ? ` | PEN: ${workspace.student.penNumber}` : ""}
+            {workspace.student.penNumber ? ` | PEN: ${workspace.student.penNumber}` : " | PEN: Not Recorded"}
+            {workspace.student.apaarId ? ` | APAAR: ${workspace.student.apaarId}` : ""}
+            {workspace.schoolUdiseCode ? ` | School UDISE: ${workspace.schoolUdiseCode}` : ""}
             {workspace.scholarRegisterSerial ? ` | Scholar Reg #${workspace.scholarRegisterSerial}` : ""}
           </p>
         </div>
@@ -424,23 +431,68 @@ export default function StudentExitClient({
                 className="flex flex-col gap-2 rounded-xl border border-border/40 bg-muted/25 p-3.5 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div>
-                  <p className="text-sm font-bold text-foreground">
-                    {tc.tcNumber}
-                    {tc.isDuplicate ? " (DUPLICATE)" : ""}
-                    {tc.isRevoked ? " [REVOKED]" : ""}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-bold text-foreground">
+                      {tc.tcNumber}
+                      {tc.isDuplicate ? " (DUPLICATE)" : ""}
+                      {tc.isRevoked ? " [REVOKED]" : ""}
+                    </p>
+                    {!tc.isRevoked && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold border ${
+                          tc.udiseDropboxReleased
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                            : "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30"
+                        }`}
+                      >
+                        {tc.udiseDropboxReleased
+                          ? "Released in UDISE+ Dropbox"
+                          : "Unreleased in UDISE+ Dropbox"}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     Issued: {tc.issueDate} | Class: {tc.classAtLeaving} | Hash: {tc.verificationHash.slice(0, 12)}…
                   </p>
-                  {workspace.schoolSlug && (
-                    <Link
-                      href={`/verify-tc/${workspace.schoolSlug}?h=${tc.verificationHash}`}
-                      target="_blank"
-                      className="text-xs font-medium text-[#007AFF] dark:text-[#0A84FF] hover:underline"
-                    >
-                      Open Public Verification Link
-                    </Link>
+                  {isPrincipal && !tc.isRevoked && (
+                    <label className="mt-2 inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={busy}
+                        checked={Boolean(tc.udiseDropboxReleased)}
+                        onChange={async (e) => {
+                          const checked = e.target.checked;
+                          setBusy(true);
+                          const res = await markUdiseDropboxReleasedAction(tc.id, checked);
+                          setBusy(false);
+                          if (!res.success) {
+                            setMessage({ type: "err", text: res.error });
+                            return;
+                          }
+                          setMessage({
+                            type: "ok",
+                            text: checked
+                              ? "Marked as 'Left School with TC' in UDISE+ Dropbox."
+                              : "Marked as unreleased in UDISE+ Dropbox.",
+                          });
+                          router.refresh();
+                        }}
+                        className="w-4 h-4 rounded accent-[#007AFF]"
+                      />
+                      <span>Marked as &ldquo;Left School with TC&rdquo; in UDISE+ Dropbox</span>
+                    </label>
                   )}
+                  <div className="mt-1">
+                    {workspace.schoolSlug && (
+                      <Link
+                        href={`/verify-tc/${workspace.schoolSlug}?h=${tc.verificationHash}`}
+                        target="_blank"
+                        className="text-xs font-medium text-[#007AFF] dark:text-[#0A84FF] hover:underline"
+                      >
+                        Open Public Verification Link
+                      </Link>
+                    )}
+                  </div>
                 </div>
                 {isPrincipal && !tc.isRevoked && (
                   <div className="flex gap-2">

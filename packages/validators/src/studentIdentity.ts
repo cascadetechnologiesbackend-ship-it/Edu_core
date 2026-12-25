@@ -623,3 +623,58 @@ export const verifyTcLookupSchema = z
     }
   });
 export type VerifyTcLookupInput = z.infer<typeof verifyTcLookupSchema>;
+
+// ─── UDISE+ (SDMS), Aadhaar N/D/G Parity & Transfer Dropbox Validators ────────
+
+export const UDISE_SCHOOL_CODE_REGEX = /^\d{11}$/;
+export const UDISE_NO_AADHAAR_SENTINEL = "999999999999";
+
+/**
+ * Allows real Indian & South Indian Aadhaar names containing initials with
+ * periods, hyphens, and apostrophes (e.g. "B. G. Vaibhava", "K. S. Rao", "D'Souza").
+ */
+export const AADHAAR_NAME_REGEX = /^[A-Za-z][A-Za-z .'-]{0,119}$/;
+
+export const STUDENT_ADMISSION_TYPES = ["FRESH", "TRANSFER"] as const;
+export type StudentAdmissionTypeValue = (typeof STUDENT_ADMISSION_TYPES)[number];
+
+export const UDISE_TRANSFER_STATUSES = [
+  "NOT_APPLICABLE",
+  "WAITING_PREVIOUS_SCHOOL_DROPBOX",
+  "READY_FOR_IMPORT",
+  "IMPORTED_IN_UDISE",
+] as const;
+export type UdiseTransferStatusValue = (typeof UDISE_TRANSFER_STATUSES)[number];
+
+export const penVerificationExtendedSchema = z.object({
+  studentId: z.string().uuid(),
+  penNumber: z.string().trim().regex(PEN_NUMBER_REGEX, "PEN must be exactly 11 digits"),
+  admissionType: z.enum(STUDENT_ADMISSION_TYPES).optional(),
+  udiseTransferStatus: z.enum(UDISE_TRANSFER_STATUSES).optional(),
+});
+export type PenVerificationExtendedInput = z.infer<typeof penVerificationExtendedSchema>;
+
+export const aadhaarParitySyncSchema = z.object({
+  studentId: z.string().uuid(),
+  nameAsPerAadhaar: z
+    .string()
+    .trim()
+    .regex(
+      AADHAAR_NAME_REGEX,
+      "Name must start with a letter and contain only letters, spaces, periods, hyphens, or apostrophes",
+    ),
+  dobAsPerAadhaar: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format"),
+  genderAsPerAadhaar: z.enum(["MALE", "FEMALE", "OTHER"]),
+  /** When true, updates the student's school record using explicit firstName/lastName split. */
+  syncSchoolRecord: z.boolean().default(false),
+  confirmedFirstName: z.string().trim().min(1).max(80).optional(),
+  confirmedLastName: z.string().trim().min(1).max(80).optional(),
+});
+export type AadhaarParitySyncInput = z.infer<typeof aadhaarParitySyncSchema>;
+
+export const udiseDropboxReleaseSchema = z.object({
+  tcId: z.string().uuid(),
+  released: z.boolean(),
+});
+export type UdiseDropboxReleaseInput = z.infer<typeof udiseDropboxReleaseSchema>;
+

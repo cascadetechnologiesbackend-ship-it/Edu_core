@@ -96,6 +96,8 @@ import {
   getParentBusTrackingForActor,
   getParentFeedForActor,
 } from "@/lib/parent/parentService";
+import { generateUdiseSdmsExportCsv } from "@/lib/students/complianceSyncService";
+import { buildAnnexure1FormHtml } from "@/lib/apaarConsentService";
 
 const serverStartTime = Date.now();
 
@@ -1853,6 +1855,73 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
           }
         },
       ),
+    );
+  });
+
+  // ─── UDISE+ (SDMS) & Annexure-1 Consent REST Endpoints ──────────────────────
+  app.get("/api/compliance/udise-export", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    return await runWithRequestAuthContext(
+      { session, rawImpersonationToken: impersonationToken },
+      async () => {
+        try {
+          const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+          const school = await requireSchool(ctx);
+          const q = (req.query || {}) as { classId?: string };
+          const classId = typeof q.classId === "string" && q.classId.trim() ? q.classId.trim() : null;
+          const exported = await generateUdiseSdmsExportCsv(school.id, classId);
+          reply.header("Cache-Control", "no-store, private");
+          reply.header("Content-Type", "text/csv; charset=utf-8");
+          reply.header("Content-Disposition", `attachment; filename="${exported.filename}"`);
+          if (exported.schoolUdiseCode) {
+            reply.header("X-School-UDISE", exported.schoolUdiseCode);
+          }
+          return reply.code(200).send(exported.csv);
+        } catch (err: any) {
+          const msg = String(err?.message || "Export failed");
+          const status = msg.startsWith("UNAUTHORIZED") ? 401 : msg.startsWith("FORBIDDEN") ? 403 : 500;
+          return reply.code(status).send({ error: msg });
+        }
+      },
+    );
+  });
+
+  app.get("/api/students/:id/annexure-1-pdf", async (req, reply) => {
+    const { session, impersonationToken } = await resolveVerifiedSession(req);
+    return await runWithRequestAuthContext(
+      { session, rawImpersonationToken: impersonationToken },
+      async () => {
+        try {
+          const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+          const school = await requireSchool(ctx);
+          const params = (req.params || {}) as { id?: string };
+          const studentId = String(params.id || "").trim();
+          if (!/^[0-9a-f-]{36}$/i.test(studentId)) {
+            return reply.code(400).send({ error: "Invalid student ID." });
+          }
+          const html = await buildAnnexure1FormHtml(school.id, studentId, "both");
+          if (!html) {
+            return reply.code(404).send({ error: "Student not found." });
+          }
+          reply.header("Cache-Control", "no-store, private");
+          reply.header("Content-Type", "text/html; charset=utf-8");
+          reply.header(
+            "Content-Disposition",
+            `inline; filename="annexure-1-consent-${studentId.slice(0, 8)}.html"`,
+          );
+          return reply.code(200).send(html);
+        } catch (err: any) {
+          const msg = String(err?.message || "Failed to generate Annexure-1 consent form");
+          const status = msg.startsWith("UNAUTHORIZED")
+            ? 401
+            : msg.startsWith("FORBIDDEN")
+              ? 403
+              : msg.startsWith("NOT_FOUND")
+                ? 404
+                : 500;
+          return reply.code(status).send({ error: msg });
+        }
+      },
     );
   });
 

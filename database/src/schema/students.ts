@@ -102,10 +102,24 @@ export const apaarConsentStatusEnum = pgEnum("apaar_consent_status", [
   "OPTED_OUT",
 ]);
 
+export const studentAdmissionTypeEnum = pgEnum("student_admission_type", [
+  "FRESH",
+  "TRANSFER",
+]);
+
+export const udiseTransferStatusEnum = pgEnum("udise_transfer_status", [
+  "NOT_APPLICABLE",
+  "WAITING_PREVIOUS_SCHOOL_DROPBOX",
+  "READY_FOR_IMPORT",
+  "IMPORTED_IN_UDISE",
+]);
+
 export type PenStatus = (typeof penStatusEnum.enumValues)[number];
 export type RollNumberStatus = (typeof rollNumberStatusEnum.enumValues)[number];
 export type ApaarIdStatus = (typeof apaarIdStatusEnum.enumValues)[number];
 export type ApaarConsentStatus = (typeof apaarConsentStatusEnum.enumValues)[number];
+export type StudentAdmissionType = (typeof studentAdmissionTypeEnum.enumValues)[number];
+export type UdiseTransferStatus = (typeof udiseTransferStatusEnum.enumValues)[number];
 
 // ─── students ─────────────────────────────────────────────────────────────────
 
@@ -142,8 +156,12 @@ export const students = pgTable(
     state: text("state"),
     district: text("district"),
     pincode: text("pincode"),
-    // Aadhaar — last 4 digits ONLY (DPDP mandatory)
+    // Aadhaar — last 4 digits ONLY (DPDP mandatory); N/D/G parity copies AES-256-GCM encrypted
+    hasAadhaar: boolean("has_aadhaar").notNull().default(false),
     aadhaarLast4: text("aadhaar_last4"), // "1234" only — NEVER full number
+    nameAsPerAadhaar: text("name_as_per_aadhaar"), // AES-256-GCM encrypted (v2/v3)
+    dobAsPerAadhaar: text("dob_as_per_aadhaar"), // AES-256-GCM encrypted YYYY-MM-DD (v2/v3)
+    genderAsPerAadhaar: genderEnum("gender_as_per_aadhaar"),
     penNumber: text("pen_number"), // 11-digit UDISE+ Permanent Education Number (unique per school)
     penStatus: penStatusEnum("pen_status").notNull().default("MISSING"),
     stateStudentCode: text("state_student_code"),
@@ -164,6 +182,7 @@ export const students = pgTable(
       .notNull()
       .default("NOT_COLLECTED"),
     apaarConsentDate: timestamp("apaar_consent_date", { withTimezone: true }),
+    apaarConsentFormUrl: text("apaar_consent_form_url"),
     apaarRequestedAt: timestamp("apaar_requested_at", { withTimezone: true }),
     apaarRequestedById: uuid("apaar_requested_by_id"),
     apaarVerifiedById: uuid("apaar_verified_by_id"),
@@ -180,7 +199,16 @@ export const students = pgTable(
       withTimezone: true,
     }).notNull(),
     admissionApplicationId: uuid("admission_application_id"),
+    admissionType: studentAdmissionTypeEnum("admission_type")
+      .notNull()
+      .default("FRESH"),
     previousSchool: text("previous_school"),
+    previousSchoolUdiseCode: text("previous_school_udise_code"),
+    previousTcNumber: text("previous_tc_number"),
+    previousTcDate: date("previous_tc_date"),
+    udiseTransferStatus: udiseTransferStatusEnum("udise_transfer_status")
+      .notNull()
+      .default("NOT_APPLICABLE"),
     rteApplicant: boolean("rte_applicant").notNull().default(false),
     optInTransport: boolean("opt_in_transport").notNull().default(false),
     optInHostel: boolean("opt_in_hostel").notNull().default(false),
@@ -257,10 +285,9 @@ export const students = pgTable(
     schoolPenUnique: uniqueIndex("students_school_pen_unique")
       .on(t.schoolId, t.penNumber)
       .where(sql`${t.penNumber} IS NOT NULL`),
-    schoolApaarIdx: index("students_school_apaar_idx").on(
-      t.schoolId,
-      t.apaarId,
-    ),
+    schoolApaarUnique: uniqueIndex("students_school_apaar_unique")
+      .on(t.schoolId, t.apaarId)
+      .where(sql`${t.apaarId} IS NOT NULL AND ${t.apaarId} <> '' AND ${t.deletedAt} IS NULL`),
     schoolCreatedIdx: index("students_school_created_idx").on(
       t.schoolId,
       t.createdAt,
@@ -865,6 +892,9 @@ export const transferCertificates = pgTable(
       .notNull()
       .default("UNKNOWN"),
     udiseSchoolCode: text("udise_school_code").notNull().default("UNKNOWN"),
+    // UDISE+ Dropbox release tracking (required for new school to import PEN)
+    udiseDropboxReleased: boolean("udise_dropbox_released").notNull().default(false),
+    udiseDropboxReleasedAt: timestamp("udise_dropbox_released_at", { withTimezone: true }),
     // Maker-checker + principal
     preparedById: uuid("prepared_by_id")
       .notNull()
