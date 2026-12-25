@@ -102,3 +102,24 @@ export async function revokeTcAction(
     };
   }
 }
+
+export async function markUdiseDropboxReleasedAction(
+  tcId: string,
+  released: boolean,
+) {
+  try {
+    await trpcMutation("studentExit.markUdiseDropboxReleased", {
+      tcId,
+      released,
+    });
+    return { success: true as const };
+  } catch (err) {
+    return {
+      success: false as const,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to update UDISE+ Dropbox release status",
+    };
+  }
+}

@@ -769,6 +769,26 @@ export function IdIssuanceConsoleClient({
             {workspace.schoolName} &bull; छात्र रोल नंबर, PEN व APAAR प्रबंधन
           </p>
         </header>
+
+      {(!workspace.schoolUdiseCode || !/^\d{11}$/.test(workspace.schoolUdiseCode)) && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden"
+        >
+          <div className="flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-200">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>
+              <strong>School UDISE+ Code missing or invalid:</strong> Set your exact 11-digit UDISE+ school code before generating Annexure-1 consent forms or bulk SDMS exports.
+            </span>
+          </div>
+          <Link
+            href="/settings/school-setup"
+            className="shrink-0 inline-flex items-center justify-center rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2 text-xs font-semibold transition"
+          >
+            Configure in School Setup
+          </Link>
+        </div>
+      )}
         <div className="rounded-2xl border border-border/50 bg-card p-8 text-center space-y-3">
           <p className="text-base font-semibold text-foreground">
             No active Academic Year found
@@ -818,6 +838,13 @@ export function IdIssuanceConsoleClient({
             <FileSpreadsheet className="w-4 h-4" />
             <span>Export SDMS XLSX</span>
           </button>
+          <a
+            href="/api/compliance/udise-export"
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-border/60 bg-card hover:bg-muted/50 text-sm font-semibold text-foreground inline-flex items-center gap-2 transition-transform active:scale-[0.98] [touch-action:manipulation]"
+          >
+            <Download className="w-4 h-4" />
+            <span>UDISE+ SDMS CSV</span>
+          </a>
           <button
             type="button"
             onClick={handleExportCsv}
@@ -878,6 +905,26 @@ export function IdIssuanceConsoleClient({
           </button>
         </div>
       </header>
+
+      {(!workspace.schoolUdiseCode || !/^\d{11}$/.test(workspace.schoolUdiseCode)) && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden"
+        >
+          <div className="flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-200">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>
+              <strong>School UDISE+ Code missing or invalid:</strong> Set your exact 11-digit UDISE+ school code before generating Annexure-1 consent forms or bulk SDMS exports.
+            </span>
+          </div>
+          <Link
+            href="/settings/school-setup"
+            className="shrink-0 inline-flex items-center justify-center rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2 text-xs font-semibold transition"
+          >
+            Configure in School Setup
+          </Link>
+        </div>
+      )}
 
       {finishedState && (
         <div className="print:hidden">
