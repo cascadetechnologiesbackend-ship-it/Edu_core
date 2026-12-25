@@ -529,6 +529,8 @@ export interface OnboardingContextType {
   selectedStreams: string[];
   toggleStream: (streamKey: string) => void;
   hasCustomizedSubjects: boolean;
+  attendanceModesByWing: Record<ClassGroup, "ONCE_DAILY" | "EVERY_PERIOD">;
+  setWingAttendanceMode: (group: ClassGroup, mode: "ONCE_DAILY" | "EVERY_PERIOD") => void;
 
   // Fees (Step 5)
   feeHeadsList: FeeHeadSetupItem[];
@@ -601,6 +603,21 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     L3: "SAN",
   });
   const [selectedStreams, setSelectedStreams] = useState<string[]>([...DEFAULT_PUC_STREAMS]);
+  const [attendanceModesByWing, setAttendanceModesByWing] = useState<
+    Record<ClassGroup, "ONCE_DAILY" | "EVERY_PERIOD">
+  >({
+    NURSERY_UKG: "ONCE_DAILY",
+    CLASS_1_5: "ONCE_DAILY",
+    CLASS_6_8: "ONCE_DAILY",
+    CLASS_9_10: "EVERY_PERIOD",
+    CLASS_11_12: "EVERY_PERIOD",
+  });
+  const setWingAttendanceMode = (
+    group: ClassGroup,
+    mode: "ONCE_DAILY" | "EVERY_PERIOD",
+  ) => {
+    setAttendanceModesByWing((prev) => ({ ...prev, [group]: mode }));
+  };
   const [hasCustomizedSubjects, setHasCustomizedSubjects] = useState(false);
   const [subjectMatrix, setSubjectMatrix] = useState<MatrixSubjectItem[]>(() =>
     buildSubjectMatrixFromPresets("CBSE", "KA", { L1: "HIN", L2: "ENG", L3: "SAN" }, DEFAULT_PUC_STREAMS),
@@ -890,6 +907,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       selectedStreams: activeClassGroups.includes("CLASS_11_12")
         ? selectedStreams
         : undefined,
+      attendanceModesByWing,
       udiseCode,
       address,
       city,
@@ -1017,6 +1035,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         selectedStreams,
         toggleStream,
         hasCustomizedSubjects,
+        attendanceModesByWing,
+        setWingAttendanceMode,
         feeHeadsList,
         setFeeHeadsList,
         addFeeHead,
