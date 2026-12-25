@@ -743,7 +743,7 @@ export async function getEssentialSetupReadinessForActor(): Promise<EssentialSet
             WHERE ex.school_id = ${schoolId}::uuid AND ex.deleted_at IS NULL
           ) + (
             SELECT COUNT(*)::int FROM ${examSchedules} es
-            WHERE es.school_id = ${schoolId}::uuid AND es.is_active = true
+            WHERE es.school_id = ${schoolId}::uuid
           )
         ) AS exams_count
     `);

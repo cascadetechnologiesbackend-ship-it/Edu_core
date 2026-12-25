@@ -2497,48 +2497,55 @@ export async function requestFeeRefundForActor(payload: {
     };
   }
 
-  const payment = await withTenant(school.id, async (tx) =>
-    tx.query.feePayments.findFirst({
+  const reqRes = await withTenant(school.id, async (tx) => {
+    // Lock the payment row to prevent concurrent over-refund races (BUG-002)
+    await tx.execute(
+      sql`SELECT id FROM ${feePayments} WHERE id = ${feePaymentId}::uuid AND school_id = ${school.id}::uuid FOR UPDATE`,
+    );
+
+    const payment = await tx.query.feePayments.findFirst({
       where: and(eq(feePayments.id, feePaymentId), eq(feePayments.schoolId, school.id)),
       with: { refunds: true, invoice: true },
-    }),
-  );
+    });
 
-  if (!payment) return { success: false as const, message: "Payment record not found" };
-  if (payment.isCancelled || payment.status === "REVERSED") {
-    return {
-      success: false as const,
-      message: "Cannot request a refund for a cancelled or reversed payment",
-    };
-  }
+    if (!payment) {
+      return { success: false as const, message: "Payment record not found" };
+    }
+    if (payment.isCancelled || payment.status === "REVERSED") {
+      return {
+        success: false as const,
+        message: "Cannot request a refund for a cancelled or reversed payment",
+      };
+    }
 
-  const paidNum = parseFloat(payment.amountPaid || "0");
-  const activeRefunds = (payment.refunds || []).filter((r) => r.status !== "REJECTED");
-  const alreadyRefunded = activeRefunds.reduce(
-    (acc, r) => acc + parseFloat(r.refundAmount || "0"),
-    0,
-  );
+    const paidPaise = Math.round(Number(payment.amountPaid || "0") * 100);
+    const activeRefunds = (payment.refunds || []).filter((r) => r.status !== "REJECTED");
+    const alreadyRefundedPaise = activeRefunds.reduce(
+      (acc, r) => acc + Math.round(Number(r.refundAmount || "0") * 100),
+      0,
+    );
+    const requestedPaise = Math.round(refundAmount * 100);
 
-  if (refundAmount > paidNum - alreadyRefunded) {
-    return {
-      success: false as const,
-      message: `Refund amount (₹${refundAmount}) exceeds maximum refundable amount (₹${(paidNum - alreadyRefunded).toFixed(2)}) for Receipt #${payment.receiptNumber}`,
-    };
-  }
+    if (requestedPaise > paidPaise - alreadyRefundedPaise) {
+      const remaining = ((paidPaise - alreadyRefundedPaise) / 100).toFixed(2);
+      return {
+        success: false as const,
+        message: `Refund amount (₹${refundAmount}) exceeds maximum refundable amount (₹${remaining}) for Receipt #${payment.receiptNumber}`,
+      };
+    }
 
-  const newRefund = await withTenant(school.id, async (tx) => {
     const [inserted] = await tx
       .insert(feeRefunds)
       .values({
         schoolId: school.id,
         feePaymentId: payment.id,
-        refundAmount: refundAmount.toFixed(2),
+        refundAmount: (requestedPaise / 100).toFixed(2),
         reason: reason.trim(),
         status: "PENDING",
       })
       .returning();
 
-    if (!inserted) return null;
+    if (!inserted) return { success: false as const, message: "Failed to create refund request" };
 
     await logFeeAuditEvent(tx, {
       schoolId: school.id,
@@ -2552,14 +2559,14 @@ export async function requestFeeRefundForActor(payload: {
         paymentId: payment.id,
         receiptNumber: payment.receiptNumber,
         invoiceId: payment.feeInvoiceId,
-        refundAmount: refundAmount.toFixed(2),
+        refundAmount: (requestedPaise / 100).toFixed(2),
       },
     });
 
-    return inserted;
+    return { success: true as const, inserted };
   });
 
-  if (!newRefund) return { success: false as const, message: "Failed to persist refund record" };
+  if (!reqRes.success) return reqRes;
 
   return {
     success: true as const,
@@ -2759,14 +2766,26 @@ export async function processFeeRefundForActor(
     }
   }
 
-  await withTenant(school.id, async (tx) => {
+  const casClaim = await withTenant(school.id, async (tx) => {
     await assertAcademicYearNotLocked(school.id, new Date(), tx);
     const now = new Date();
 
-    await tx
+    // Atomic CAS guard prevents concurrent double-reversal & duplicate voucher posting (BUG-001)
+    const [claimed] = await tx
       .update(feeRefunds)
       .set({ status: "PROCESSED", processedAt: now, updatedAt: now })
-      .where(and(eq(feeRefunds.id, refund.id), eq(feeRefunds.schoolId, school.id)));
+      .where(
+        and(
+          eq(feeRefunds.id, refund.id),
+          eq(feeRefunds.schoolId, school.id),
+          eq(feeRefunds.status, "APPROVED"),
+        ),
+      )
+      .returning({ id: feeRefunds.id });
+
+    if (!claimed) {
+      return { alreadyProcessed: true as const };
+    }
 
     const currentPaid = parseFloat(invoice.paidAmount || "0");
     const currentBalance = parseFloat(invoice.balanceAmount || "0");
@@ -2898,7 +2917,16 @@ export async function processFeeRefundForActor(
         status: "PROCESSED",
       },
     });
+
+    return { alreadyProcessed: false as const };
   });
+
+  if (casClaim?.alreadyProcessed) {
+    return {
+      success: false as const,
+      message: "This refund has already been processed.",
+    };
+  }
 
   await invalidateFinanceOnPayment(school.id, invoice?.id ? [invoice.id] : undefined);
 
