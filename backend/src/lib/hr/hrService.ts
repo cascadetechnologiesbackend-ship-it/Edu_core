@@ -251,11 +251,28 @@ export async function getHrDashboardData() {
     };
   });
 
-  const decryptField = (val: string | null | undefined) => {
+  const decryptField = (
+    val: string | null | undefined,
+    recordId: string,
+    fieldName: string,
+  ) => {
     if (!val) return "";
     try {
-      return decryptData(val) || "";
-    } catch {
+      const out = decryptData(val);
+      if (out === null || out === "") {
+        const keyVer = val.split(":")[0] === "v2" ? val.split(":")[1] || "unknown" : "legacy";
+        console.warn("[HR decryptField] Decryption returned empty", { recordId, fieldName, keyVer });
+        return "";
+      }
+      return out;
+    } catch (err: unknown) {
+      const keyVer = val.split(":")[0] === "v2" ? val.split(":")[1] || "unknown" : "legacy";
+      console.warn("[HR decryptField] Decryption failed", {
+        recordId,
+        fieldName,
+        keyVer,
+        code: (err as { code?: string })?.code || "DECRYPT_ERROR",
+      });
       return "";
     }
   };
@@ -282,10 +299,10 @@ export async function getHrDashboardData() {
     hasBankDetails: Boolean(s.bankAccountEncrypted),
     isActive: s.user?.isActive ?? true,
     user: s.user ? { id: s.user.id, isActive: s.user.isActive } : null,
-    firstName: decryptField(s.firstNameEncrypted),
-    lastName: decryptField(s.lastNameEncrypted),
-    mobile: decryptField(s.mobileEncrypted),
-    email: maskEmail(decryptField(s.emailEncrypted) || s.user?.email || null),
+    firstName: decryptField(s.firstNameEncrypted, s.id, "firstName"),
+    lastName: decryptField(s.lastNameEncrypted, s.id, "lastName"),
+    mobile: decryptField(s.mobileEncrypted, s.id, "mobile"),
+    email: maskEmail(decryptField(s.emailEncrypted, s.id, "email") || s.user?.email || null),
   }));
 
   const totalSections = data.allSections.length;
