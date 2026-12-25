@@ -40,6 +40,7 @@ import { AdmissionsScreeningService } from "../admissionsScreeningService";
 import { buildSdmsReleaseNoticeContent } from "../midYearTransferService";
 import { StudentLifecycleEngine } from "../studentLifecycleEngine";
 import { assertTransferSchoolUdiseDistinct } from "../students/complianceStateMachine";
+import { computeMobileSearchHash } from "../auth/mobilePasswordResetService";
 
 export interface AdmissionsActor {
   userId: string;
@@ -1325,6 +1326,7 @@ export async function enrollApplicantWithWelcome(
                 schoolId,
                 email: parentEmail,
                 mobileEncrypted: encryptData(parentMobile),
+                mobileSearchHash: computeMobileSearchHash(parentMobile),
                 passwordHash,
                 mustChangePassword: true,
                 isActive: true,

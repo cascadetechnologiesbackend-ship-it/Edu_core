@@ -35,6 +35,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { StaffPunchCard } from "@/components/attendance/StaffPunchCard";
 import {
   updateSelfProfileAction,
   uploadAvatarAction,
@@ -307,6 +308,8 @@ export function UserProfileView({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12">
+      {/* Geofenced Daily Staff Attendance (auto-hides cleanly when no staff row is linked) */}
+      <StaffPunchCard />
       {/* Apple HIG Segmented Tabs (?section= never collides with Parent ?view=) */}
       <div className="bg-muted/40 p-1 rounded-2xl border border-border/60 overflow-x-auto no-scrollbar">
         <nav className="flex items-center gap-1 min-w-max" aria-label="Profile Sections">

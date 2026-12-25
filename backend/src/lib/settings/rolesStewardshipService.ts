@@ -1,4 +1,5 @@
 import { db, withAuthContext, withTenant } from "@schoolmitra/database";
+import { computeMobileSearchHash } from "../auth/mobilePasswordResetService";
 import {
   users,
   userRoles,
@@ -944,6 +945,7 @@ export async function appointStewardAction(input: AppointStewardInput) {
             schoolId: school.id,
             email: emailNorm,
             mobileEncrypted: encryptData(cleanMobile),
+            mobileSearchHash: computeMobileSearchHash(cleanMobile),
             passwordHash,
             mustChangePassword: true,
             isActive: true,
