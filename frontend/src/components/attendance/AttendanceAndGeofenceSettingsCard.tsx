@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { MapPin, CheckCircle2, Loader2, SlidersHorizontal } from "lucide-react";
+import { MapPin, CheckCircle2, Loader2, SlidersHorizontal, Navigation, AlertTriangle } from "lucide-react";
 import { InfoFlashCard } from "@/components/onboarding/InfoFlashCard";
 import { dispatchSetupUpdated } from "@/components/onboarding/EssentialSetupDock";
 import { trpcMutation, trpcQuery } from "@/lib/apiClient";
@@ -19,6 +19,17 @@ const WINGS: Array<{ key: AttendanceWingKey; label: string; hint: string }> = [
   { key: "CLASS_9_10", label: "High School", hint: "Class 9 – 10" },
   { key: "CLASS_11_12", label: "Senior Secondary / PUC", hint: "Class 11 – 12" },
 ];
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6_371_000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 100) / 100;
+}
 
 export function AttendanceAndGeofenceSettingsCard() {
   const [policy, setPolicy] = useState<AttendancePolicy>({
@@ -42,6 +53,13 @@ export function AttendanceAndGeofenceSettingsCard() {
   const [isPending, startTransition] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [testingDistance, setTestingDistance] = useState(false);
+  const [distanceTest, setDistanceTest] = useState<{
+    distanceM: number;
+    accuracyM: number;
+    insideRadius: boolean;
+    accuracyOk: boolean;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -109,6 +127,43 @@ export function AttendanceAndGeofenceSettingsCard() {
         setErr("Could not fetch GPS coordinates. Check browser location permission.");
       },
       { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const handleTestDistance = () => {
+    setErr(null);
+    setDistanceTest(null);
+    if (geo.latitude == null || geo.longitude == null) {
+      setErr("Capture Campus GPS coordinates first (click Use Current Location or enter Latitude/Longitude).");
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setErr("Geolocation is unavailable in this browser.");
+      return;
+    }
+    setTestingDistance(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const distanceM = haversineMeters(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          geo.latitude!,
+          geo.longitude!,
+        );
+        const accuracyM = Math.round(pos.coords.accuracy);
+        setDistanceTest({
+          distanceM,
+          accuracyM,
+          insideRadius: distanceM <= geo.radiusMeters,
+          accuracyOk: accuracyM <= geo.maxAccuracyMeters,
+        });
+        setTestingDistance(false);
+      },
+      () => {
+        setTestingDistance(false);
+        setErr("Could not acquire GPS signal. Check browser location permission and retry.");
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
     );
   };
 
@@ -232,6 +287,22 @@ export function AttendanceAndGeofenceSettingsCard() {
           </label>
         </div>
 
+        {/* 3-Step Geofence Quick Guide */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div className="rounded-xl border border-border/50 bg-muted/25 p-3 space-y-0.5">
+            <p className="font-semibold text-foreground">1. Capture Campus GPS</p>
+            <p className="text-[11px] text-muted-foreground">Stand at the main office &amp; click Use Current Location.</p>
+          </div>
+          <div className="rounded-xl border border-border/50 bg-muted/25 p-3 space-y-0.5">
+            <p className="font-semibold text-foreground">2. Set Radius (150–250m)</p>
+            <p className="text-[11px] text-muted-foreground">Accounts for normal indoor building GPS drift.</p>
+          </div>
+          <div className="rounded-xl border border-border/50 bg-muted/25 p-3 space-y-0.5">
+            <p className="font-semibold text-foreground">3. Test &amp; Enable</p>
+            <p className="text-[11px] text-muted-foreground">Tap Test My Distance before staff punch in on mobile PWAs.</p>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold mb-1">Campus Latitude</label>
@@ -268,14 +339,29 @@ export function AttendanceAndGeofenceSettingsCard() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={handleUseCurrentLocation}
-            className="min-h-[38px] px-3.5 rounded-xl border border-border/60 bg-background hover:bg-muted/50 text-xs font-semibold inline-flex items-center gap-1.5"
-          >
-            <MapPin className="w-3.5 h-3.5" />
-            <span>Use Current Location</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleUseCurrentLocation}
+              className="min-h-[38px] px-3.5 rounded-xl border border-border/60 bg-background hover:bg-muted/50 text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>Use Current Location</span>
+            </button>
+            <button
+              type="button"
+              disabled={testingDistance}
+              onClick={handleTestDistance}
+              className="min-h-[38px] px-3.5 rounded-xl border border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-300 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {testingDistance ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Navigation className="w-3.5 h-3.5" />
+              )}
+              <span>Test My Distance</span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-3 text-xs">
             <label className="font-semibold">
@@ -293,6 +379,35 @@ export function AttendanceAndGeofenceSettingsCard() {
             />
           </div>
         </div>
+
+        {/* Live Test My Distance Result (shows BOTH distance & GPS accuracy) */}
+        {distanceTest && (
+          <div
+            className={`rounded-xl border p-3 text-xs flex items-start gap-2 ${
+              distanceTest.insideRadius && distanceTest.accuracyOk
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+            }`}
+          >
+            {distanceTest.insideRadius && distanceTest.accuracyOk ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-0.5">
+              <p className="font-semibold">
+                {distanceTest.insideRadius ? "Inside campus boundary" : "Outside campus boundary"} ·{" "}
+                {Math.round(distanceTest.distanceM)}m of {geo.radiusMeters}m allowed · GPS ±{distanceTest.accuracyM}m{" "}
+                {distanceTest.accuracyOk ? "(OK)" : `(exceeds ${geo.maxAccuracyMeters}m limit)`}
+              </p>
+              {!distanceTest.accuracyOk && (
+                <p className="text-[11px] opacity-90">
+                  Desktop Wi-Fi/IP location is coarse — test on a mobile phone outdoors for accurate GPS before tightening the radius.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
 
         <label className="flex items-center gap-2 text-xs cursor-pointer">
           <input

@@ -359,7 +359,7 @@ export default function AttendanceManager({
                                 className="peer sr-only"
                               />
                               <span
-                                className={`block px-2.5 py-1 text-xs font-semibold rounded-md border border-border/40 text-muted-foreground bg-transparent hover:bg-muted/40 transition ${opt.color}`}
+                                className={`block whitespace-nowrap px-2.5 py-1 text-xs font-semibold rounded-md border border-border/40 text-muted-foreground bg-transparent hover:bg-muted/40 transition ${opt.color}`}
                               >
                                 {opt.label}
                               </span>

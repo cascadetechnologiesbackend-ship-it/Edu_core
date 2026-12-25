@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useLayoutEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowRight, Check, ChevronLeft, ChevronRight, Lightbulb, Sparkles, X } from "lucide-react";
 
 export interface SpotlightCardStep {
@@ -73,6 +74,11 @@ export function SpotlightTourOverlay({
 }: SpotlightTourOverlayProps) {
   const [targetRect, setTargetRect] = useState<SpotlightRect | null>(null);
   const [isMobile, setIsMobile] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Track viewport size for responsive bottom-docked fallback on narrow screens.
   useEffect(() => {
@@ -109,11 +115,14 @@ export function SpotlightTourOverlay({
     const attach = (el: HTMLElement) => {
       activeEl = el;
       try {
-        el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        el.scrollIntoView({ behavior: "instant" as ScrollBehavior, block: "nearest", inline: "nearest" });
       } catch {
-        // Ignore browsers without smooth scroll options.
+        // Ignore browsers without ScrollIntoViewOptions.
       }
       measure();
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(() => measure());
+      }
       if (typeof ResizeObserver !== "undefined") {
         resizeObserver = new ResizeObserver(measure);
         resizeObserver.observe(el);
@@ -155,16 +164,16 @@ export function SpotlightTourOverlay({
       }
     };
 
-    window.addEventListener("scroll", handleScrollOrResize, true);
+    window.addEventListener("scroll", handleScrollOrResize, { capture: true, passive: true });
     window.addEventListener("resize", handleScrollOrResize);
-    // Re-measure shortly after smooth scroll settles.
-    const settleTimer = window.setTimeout(measure, 360);
+    // Re-measure shortly after layout/scroll settles.
+    const settleTimer = window.setTimeout(measure, 180);
 
     return () => {
       cancelled = true;
       window.clearTimeout(settleTimer);
       if (stopTimer) window.clearTimeout(stopTimer);
-      window.removeEventListener("scroll", handleScrollOrResize, true);
+      window.removeEventListener("scroll", handleScrollOrResize, { capture: true } as EventListenerOptions);
       window.removeEventListener("resize", handleScrollOrResize);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
@@ -334,8 +343,12 @@ export function SpotlightTourOverlay({
     </div>
   );
 
-  return (
-    <div className="fixed inset-0 z-[70] pointer-events-none">
+  if (!mounted || typeof document === "undefined") {
+    return null;
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[90] pointer-events-none">
       {/* Backdrop: cutout highlight when anchored, soft dim otherwise */}
       {targetRect ? (
         <>
@@ -346,7 +359,7 @@ export function SpotlightTourOverlay({
           />
           <div
             aria-hidden="true"
-            className="fixed rounded-2xl ring-2 ring-semantic-interactive shadow-[0_0_0_9999px_rgba(0,0,0,0.52)] pointer-events-none transition-all duration-200"
+            className="fixed rounded-2xl ring-2 ring-semantic-interactive shadow-[0_0_0_9999px_rgba(0,0,0,0.52)] pointer-events-none transition-all duration-150"
             style={{
               top: targetRect.top,
               left: targetRect.left,
@@ -364,14 +377,15 @@ export function SpotlightTourOverlay({
 
       {/* Anchored Desktop Card vs Mobile/Fallback Bottom-Docked Sheet */}
       {useAnchoredDesktopCard ? (
-        <div style={cardStyle} className="z-[71]">
+        <div style={cardStyle} className="z-[95]">
           {cardBody}
         </div>
       ) : (
-        <div className="fixed inset-x-0 bottom-0 sm:inset-0 z-[71] flex items-end sm:items-center justify-center p-3 sm:p-4 pointer-events-none">
+        <div className="fixed inset-x-0 bottom-0 sm:inset-0 z-[95] flex items-end sm:items-center justify-center p-3 sm:p-4 pointer-events-none">
           <div className="w-full max-w-md pointer-events-auto">{cardBody}</div>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
