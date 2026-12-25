@@ -1,6 +1,6 @@
 {
   "name": "@schoolmitra/validators",
-  "version": "11.72.4",
+  "version": "11.72.5",
   "private": true,
   "description": "Shared Zod validation schemas for SchoolMitra ERP",
   "main": "./dist/index.js",
