@@ -2,7 +2,8 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/layout/AdminShell";
-import { getBackendServerAuth } from "@/lib/serverApiClient";
+import { getBackendServerAuthResult } from "@/lib/serverApiClient";
+import { BackendUnavailableState } from "@/components/layout/BackendUnavailableState";
 import { redirect } from "next/navigation";
 import { ImpersonationBanner } from "@/components/platform/ImpersonationBanner";
 import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
@@ -23,11 +24,17 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const authState = await getBackendServerAuth();
+  const authResult = await getBackendServerAuthResult();
 
-  if (!authState?.user) {
+  if (authResult.status === "unavailable") {
+    return <BackendUnavailableState reason={authResult.reason} />;
+  }
+
+  if (authResult.status !== "authenticated") {
     redirect("/login?error=SessionExpired");
   }
+
+  const authState = authResult.auth;
 
   const session = { user: authState.user };
 

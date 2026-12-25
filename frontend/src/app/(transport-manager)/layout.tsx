@@ -3,7 +3,8 @@ export const dynamic = "force-dynamic";
 import React from "react";
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/layout/AdminShell";
-import { getBackendServerAuth } from "@/lib/serverApiClient";
+import { getBackendServerAuthResult } from "@/lib/serverApiClient";
+import { BackendUnavailableState } from "@/components/layout/BackendUnavailableState";
 import { redirect } from "next/navigation";
 import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
 
@@ -20,12 +21,15 @@ export default async function TransportManagerLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const authState = await getBackendServerAuth();
-  const session = authState?.user ? { user: authState.user } : null;
-
-  if (!session?.user) {
+  const authResult = await getBackendServerAuthResult();
+  if (authResult.status === "unavailable") {
+    return <BackendUnavailableState reason={authResult.reason} />;
+  }
+  if (authResult.status !== "authenticated") {
     redirect("/login?error=SessionExpired");
   }
+  const authState = authResult.auth;
+  const session = { user: authState.user };
 
   if (session.user.isActive === false) {
     redirect("/login?error=AccountDeactivated");

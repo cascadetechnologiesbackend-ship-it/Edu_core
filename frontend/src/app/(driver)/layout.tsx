@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import { getBackendServerAuth } from "@/lib/serverApiClient";
+import { getBackendServerAuthResult } from "@/lib/serverApiClient";
+import { BackendUnavailableState } from "@/components/layout/BackendUnavailableState";
 
 export const metadata: Metadata = {
   title: {
@@ -27,12 +28,15 @@ export default async function DriverLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const authState = await getBackendServerAuth();
-  const session = authState?.user ? { user: authState.user } : null;
-
-  if (!session?.user) {
+  const authResult = await getBackendServerAuthResult();
+  if (authResult.status === "unavailable") {
+    return <BackendUnavailableState reason={authResult.reason} />;
+  }
+  if (authResult.status !== "authenticated") {
     redirect("/login?error=SessionExpired");
   }
+  const authState = authResult.auth;
+  const session = { user: authState.user };
 
   // Ensure role is driver or administrator previewing driver portal
   const allowed = ["DRIVER", "SUPER_ADMIN", "SCHOOL_ADMIN", "TRANSPORT_MANAGER"];

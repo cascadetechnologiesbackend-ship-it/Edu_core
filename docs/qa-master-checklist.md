@@ -36,11 +36,11 @@
 - [x] **D1-S13** Day One readiness checks & Essential Setup Dock (`/admin/day-one`) — `BUG-011` fixed in-flight; dock recovered to `12/14`
 
 ## Day 2 — Admissions & Student Information System (SIS)
-- [ ] **D2-S01** Multi-step admission wizard (`/admissions/new`)
+- [x] **D2-S01** Multi-step admission wizard (`/admissions/new`) — 3 new applications (`APP/2026/0002`–`0004`) + India Post PIN lookup passed (minor nav `BUG-026`)
 - [ ] **D2-S02** Admission negative validation (missing consent, invalid PEN)
 - [ ] **D2-S03** Admissions waitlist state machine (block illegal jumps)
 - [ ] **D2-S04** Principal admission approval
-- [ ] **D2-S05** Atomic enrollment into SIS + fee invoice + class roster sync
+- [x] **D2-S05** Atomic enrollment into SIS + fee invoice + class roster sync — 4 enrolled students across Nursery, Class 1, Class 2, Class 6; roster synced (note `BUG-025` `PAID` badge)
 - [x] **D2-S06** Student directory search, pagination & bulk actions (`/students`) — Shows `Aarav Sharma` (`ADM-2026-0001`, Active)
 - [x] **D2-S07** Student 360 edit profile, family, medical notes & audit trail (`/students/[id]`) — All 6 tabs, DPDP, PEN/APAAR & family rendered cleanly
 - [ ] **D2-S08** Parent linkage & account claim (`/students/linkage`, `/claim-account`)
@@ -74,7 +74,7 @@
 - [ ] **D4-S05** Attendance correction & recompute (`/attendance`)
 - [ ] **D4-S06** Staff attendance & HR sync (`/attendance?tab=staff`, `/hr`)
 - [ ] **D4-S07** Homework creation → Student submission → Teacher grading → Marks sync
-- [ ] **D4-S08** Substitutions & Free Teachers (`/timetables?tab=substitutions`)
+- [x] **D4-S08** Substitutions & Free Teachers (`/timetables?tab=substitutions`) — Loaded cleanly (`0` uncovered periods, `0` clashes across 3 teachers)
 - [ ] **D4-S09** Notices & PTM booking (`/communication/notices`, `/teacher/ptm`)
 
 ## Day 5 — Exams Lifecycle, Marks Locking & HR/Payroll

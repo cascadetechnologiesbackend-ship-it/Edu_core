@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { updateApplicationStatus } from "./actions";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -48,7 +48,12 @@ export function StatusUpdater({
   viewerRole?: string;
 }) {
   const [loading, setLoading] = useState(false);
+  const [selectedStatus, setSelectedStatus] = useState(currentStatus);
   const [showEnrollModal, setShowEnrollModal] = useState(false);
+
+  useEffect(() => {
+    setSelectedStatus(currentStatus);
+  }, [currentStatus]);
   const [selectedClassId, setSelectedClassId] = useState(preferredClassId || "");
   const [selectedSectionId, setSelectedSectionId] = useState(preferredSectionId || "");
   const [enrollJoiningDate, setEnrollJoiningDate] = useState(
@@ -102,6 +107,7 @@ export function StatusUpdater({
     }
 
     setLoading(true);
+    setSelectedStatus(newStatus);
     const res = await updateApplicationStatus(applicationId, newStatus);
     setLoading(false);
 
@@ -109,7 +115,7 @@ export function StatusUpdater({
       router.refresh();
     } else {
       alert("Failed to update status: " + res.message);
-      e.target.value = currentStatus;
+      setSelectedStatus(currentStatus);
     }
   }
 
@@ -182,7 +188,7 @@ export function StatusUpdater({
             Status:
           </span>
           <select
-            defaultValue={currentStatus}
+            value={selectedStatus}
             onChange={handleStatusChange}
             disabled={loading || isTerminal || legalTransitions.length === 0}
             className="block w-48 rounded-xl border border-border bg-muted/30 text-foreground px-3 py-2 text-sm focus:border-[#007AFF] focus:ring-[#007AFF]/20 min-h-[40px]"

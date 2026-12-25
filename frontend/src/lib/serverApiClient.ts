@@ -15,24 +15,51 @@ async function resolveSsrCookieHeader(): Promise<string> {
   }
 }
 
+export type BackendServerAuthResult =
+  | { status: "authenticated"; auth: BackendAuthMeResponse }
+  | { status: "unauthenticated" }
+  | { status: "unavailable"; reason: string };
+
 /**
- * SSR layout helper returning authenticated user, active school, and impersonation
- * state strictly verified by Fastify `/api/auth/me` (forwards ONLY incoming Cookie).
+ * Discriminated SSR auth helper separating confirmed 401/403 (unauthenticated)
+ * from transient 5xx/network/timeout failures (unavailable) so layouts fail
+ * closed with a Retry screen instead of kicking active users to /login.
  */
-export async function getBackendServerAuth(): Promise<BackendAuthMeResponse | null> {
+export async function getBackendServerAuthResult(): Promise<BackendServerAuthResult> {
   try {
     const cookieHeader = await resolveSsrCookieHeader();
     const res = await backendFetch<BackendAuthMeResponse>("/api/auth/me", {
       method: "GET",
       cookieHeader,
     });
-    if (!res.ok || !res.data?.user?.id) {
-      return null;
+    if (res.status === 401 || res.status === 403) {
+      return { status: "unauthenticated" };
     }
-    return res.data;
-  } catch {
-    return null;
+    if (!res.ok) {
+      return {
+        status: "unavailable",
+        reason: `Upstream auth check returned HTTP ${res.status}`,
+      };
+    }
+    if (!res.data?.user?.id) {
+      return { status: "unauthenticated" };
+    }
+    return { status: "authenticated", auth: res.data };
+  } catch (err: unknown) {
+    return {
+      status: "unavailable",
+      reason: err instanceof Error ? err.message : "Backend auth service unreachable",
+    };
   }
+}
+
+/**
+ * SSR layout helper returning authenticated user, active school, and impersonation
+ * state strictly verified by Fastify `/api/auth/me` (forwards ONLY incoming Cookie).
+ */
+export async function getBackendServerAuth(): Promise<BackendAuthMeResponse | null> {
+  const result = await getBackendServerAuthResult();
+  return result.status === "authenticated" ? result.auth : null;
 }
 
 /**

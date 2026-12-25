@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
+import { getBackendServerAuthResult, serverTrpcQuery } from "@/lib/serverApiClient";
+import { BackendUnavailableState } from "@/components/layout/BackendUnavailableState";
 import { redirect } from "next/navigation";
 import BottomNav from "@/components/layout/BottomNav";
 import PwaHeader from "@/components/layout/PwaHeader";
@@ -28,12 +29,15 @@ export default async function StudentLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const authState = await getBackendServerAuth();
-  const session = authState?.user ? { user: authState.user } : null;
-
-  if (!session?.user) {
+  const authResult = await getBackendServerAuthResult();
+  if (authResult.status === "unavailable") {
+    return <BackendUnavailableState reason={authResult.reason} />;
+  }
+  if (authResult.status !== "authenticated") {
     redirect("/login?error=SessionExpired");
   }
+  const authState = authResult.auth;
+  const session = { user: authState.user };
 
   // Ensure role is student, admin previewing, or parent on the 5 read-only linked-ward routes
   const allowed = ["STUDENT", "PARENT", "SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"];

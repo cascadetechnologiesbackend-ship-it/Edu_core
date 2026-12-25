@@ -516,12 +516,6 @@ function TeacherPicker({
   disabled: boolean;
   onChange: (id: string | null) => void;
 }) {
-  const [localValue, setLocalValue] = useState(value || "");
-
-  React.useEffect(() => {
-    setLocalValue(value || "");
-  }, [value]);
-
   if (teachers.length === 0) {
     return (
       <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
@@ -534,10 +528,9 @@ function TeacherPicker({
   return (
     <div className="relative inline-flex items-center">
       <select
-        value={localValue}
+        value={value || ""}
         disabled={disabled}
         onChange={(e) => {
-          setLocalValue(e.target.value);
           onChange(e.target.value || null);
         }}
         className="appearance-none pr-7 pl-3 py-1.5 rounded-lg text-xs border border-border/40 dark:border-border/40 bg-white dark:bg-muted/60 text-muted-foreground dark:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-amber-500 disabled:opacity-50 cursor-pointer"

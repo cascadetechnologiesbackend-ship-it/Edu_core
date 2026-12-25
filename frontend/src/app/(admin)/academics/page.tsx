@@ -38,6 +38,7 @@ export default async function AcademicsPage() {
       mappingsList: any[];
       pendingSubstitutionsCount: number;
       roomsList: any[];
+      timetableCountByClass?: Record<string, number>;
     }>("academics.getHubPageData"),
   );
 
@@ -50,6 +51,7 @@ export default async function AcademicsPage() {
         mappings={data.mappingsList as any}
         teachers={data.teachersList as any}
         rooms={data.roomsList as any}
+        timetableCountByClass={data.timetableCountByClass}
         pendingSubstitutionsCount={data.pendingSubstitutionsCount}
         role={role}
         userId={userId}
