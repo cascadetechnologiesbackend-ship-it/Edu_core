@@ -300,7 +300,8 @@ export function IdIssuanceConsoleClient({
     primaryKind: "pen" | "consent" | "parity" | "apaar" | "view";
   } => {
     const penDone = stu.penStatus === "VERIFIED";
-    const isOptedOut = stu.apaarConsentStatus === "OPTED_OUT";
+    const isWithdrawn = stu.apaarConsentChoice === "WITHDRAWN";
+    const isOptedOut = stu.apaarConsentStatus === "OPTED_OUT" && !isWithdrawn;
     const isApaarDone =
       stu.apaarIdStatus === "GENERATED" ||
       stu.apaarIdStatus === "MANUAL_OVERRIDE";
@@ -316,6 +317,25 @@ export function IdIssuanceConsoleClient({
       stu.aadhaarNameMatch === false ||
       stu.aadhaarDobMatch === false ||
       stu.aadhaarGenderMatch === false;
+
+    if (isWithdrawn) {
+      return {
+        bucket: "COMPLETED",
+        penDone,
+        penActive: false,
+        consentMatchDone: false,
+        consentMatchActive: false,
+        consentExempt: true,
+        apaarDone: isApaarDone,
+        apaarActive: false,
+        apaarExempt: !isApaarDone,
+        plainStatus: isApaarDone
+          ? "Consent withdrawn — UDISE+ follow-up needed"
+          : "Consent withdrawn by parent",
+        primaryLabel: "View Record",
+        primaryKind: "view",
+      };
+    }
 
     if (isOptedOut && penDone) {
       return {
