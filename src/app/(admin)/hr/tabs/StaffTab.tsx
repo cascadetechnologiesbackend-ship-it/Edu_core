@@ -37,7 +37,7 @@ import { AppModal } from "@/components/ui/AppModal";
 import { Combobox, type ComboboxOption } from "@/components/forms/Combobox";
 import { AddressAutofill, type AddressValue, formatAddressForStorage } from "@/components/forms/AddressAutofill";
 import { DepartmentPackPicker } from "../components/DepartmentPackPicker";
-import { getAvatarColor, getInitials } from "@/lib/utils";
+import { getSoftAvatarColor, getInitials, formatTitleCase } from "@/lib/utils";
 import {
   createStaff,
   updateStaff,
@@ -519,152 +519,220 @@ export function StaffTab({
     }
   };
 
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    deptFilter !== "ALL" ||
+    desigFilter !== "ALL" ||
+    trackFilter !== "ALL";
+
+  const clearAllFilters = () => {
+    setSearchQuery("");
+    setDeptFilter("ALL");
+    setDesigFilter("ALL");
+    setTrackFilter("ALL");
+  };
+
   return (
-    <div className="space-y-6">
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-card p-4 rounded-2xl border border-gray-200 dark:border-border/40 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Total Staff</span>
-          <p className="text-3xl font-extrabold mt-1 text-gray-900 dark:text-white tabular-nums">{staffList.length}</p>
+    <div className="space-y-5">
+      {/* Compact Apple HIG KPI Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-xs">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" aria-hidden="true" />
+            <span>Total Staff</span>
+          </div>
+          <p className="text-2xl font-bold mt-1 text-foreground tabular-nums tracking-tight">{staffList.length}</p>
         </div>
-        <div className="bg-white dark:bg-card p-4 rounded-2xl border border-gray-200 dark:border-border/40 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Active Staff</span>
-          <p className="text-3xl font-extrabold mt-1 text-emerald-600 dark:text-emerald-400 tabular-nums">
+        <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-xs">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            <span>Active</span>
+          </div>
+          <p className="text-2xl font-bold mt-1 text-foreground tabular-nums tracking-tight">
             {staffList.filter((s) => s.isActive).length}
           </p>
         </div>
-        <div className="bg-white dark:bg-card p-4 rounded-2xl border border-gray-200 dark:border-border/40 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Teaching Faculty</span>
-          <p className="text-3xl font-extrabold mt-1 text-primary tabular-nums">
+        <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-xs">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" aria-hidden="true" />
+            <span>Teaching Faculty</span>
+          </div>
+          <p className="text-2xl font-bold mt-1 text-foreground tabular-nums tracking-tight">
             {staffList.filter((s) => s.designation?.isTeaching && s.isActive).length}
           </p>
         </div>
-        <div className="bg-white dark:bg-card p-4 rounded-2xl border border-gray-200 dark:border-border/40 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">On Probation</span>
-          <p className="text-3xl font-extrabold mt-1 text-amber-600 dark:text-amber-400 tabular-nums">
+        <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-xs">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+            <span>On Probation</span>
+          </div>
+          <p className="text-2xl font-bold mt-1 text-foreground tabular-nums tracking-tight">
             {staffList.filter((s) => s.contractType === "PROBATION" && s.isActive).length}
           </p>
         </div>
       </div>
 
-      {/* Action Strip: Pinned Search & Filter Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Pinned search input (Law L1: width 320px) */}
-          <div className="relative w-full md:w-80">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
+      {/* Unified 2-Row Frosted Toolbar Card (Zero Gap, Uniform h-9) */}
+      <div className="rounded-2xl border border-border/60 bg-card/95 backdrop-blur-sm p-3.5 space-y-3 shadow-xs">
+        {/* Row 1: Search left + Actions right */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="relative flex-1 min-w-0 max-w-md">
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search staff by name, code, or role..."
-              className="w-full h-10 pl-9 pr-3 text-xs md:text-sm rounded-xl border border-gray-300 dark:border-border/40 bg-white dark:bg-card text-gray-900 dark:text-gray-100 placeholder-gray-400 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-hidden transition-all shadow-xs"
+              className="w-full h-9 pl-9 pr-3 text-xs rounded-xl border border-border/60 bg-muted/40 hover:bg-muted/60 focus:bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary outline-hidden transition"
             />
           </div>
 
-          {/* Track Chip Selector */}
-          <div className="inline-flex p-1 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 rounded-xl">
-            {(["ALL", "TEACHING", "NON_TEACHING"] as const).map((track) => (
+          {isAuthorizedHR && (
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <button
-                key={track}
                 type="button"
-                onClick={() => setTrackFilter(track)}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
-                  trackFilter === track
-                    ? "bg-white dark:bg-card text-primary shadow-xs"
-                    : "text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"
-                }`}
+                onClick={() => setImportOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium border border-border/60 bg-muted/30 hover:bg-muted/60 text-foreground transition"
               >
-                {track === "ALL" ? "All Faculty" : track === "TEACHING" ? "Teaching" : "Non-Teaching"}
+                <Upload className="w-3.5 h-3.5 text-muted-foreground" />
+                Import
               </button>
-            ))}
-          </div>
-
-          {/* Department Combobox Filter */}
-          <div className="w-44">
-            <Combobox
-              options={deptFilterOptions}
-              value={deptFilter}
-              onChange={setDeptFilter}
-              placeholder="Department..."
-              clearable={false}
-            />
-          </div>
-
-          {/* Designation Combobox Filter */}
-          <div className="w-48">
-            <Combobox
-              options={desigFilterOptions}
-              value={desigFilter}
-              onChange={setDesigFilter}
-              placeholder="Designation..."
-              clearable={false}
-            />
-          </div>
+              <button
+                type="button"
+                onClick={() => setExportOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium border border-border/60 bg-muted/30 hover:bg-muted/60 text-foreground transition"
+              >
+                <Download className="w-3.5 h-3.5 text-muted-foreground" />
+                Export
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStaffForm({
+                    firstName: "",
+                    lastName: "",
+                    dateOfBirth: "1990-01-01",
+                    gender: "MALE",
+                    mobile: "",
+                    email: "",
+                    emergencyContact: "",
+                    employeeCode: "",
+                    departmentId: "",
+                    designationId: "",
+                    contractType: "PROBATION",
+                    joiningDate: new Date().toISOString().slice(0, 10),
+                    aadhaarLast4: "",
+                    pan: "",
+                    bankName: "",
+                    bankAccount: "",
+                    bankIfsc: "",
+                    qualification: "",
+                    experience: "",
+                  });
+                  setAddressForm({
+                    pincode: "",
+                    state: school?.state || "",
+                    district: "",
+                    city: school?.city || "",
+                    line1: "",
+                    line2: "",
+                  });
+                  setCreateAttempted(false);
+                  setIsCreateOpen(true);
+                }}
+                data-tour-id="cta-onboard-staff"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white text-xs font-semibold transition shadow-xs"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                Onboard Staff
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Primary CTA */}
-        {isAuthorizedHR && (
-          <div className="flex items-center gap-2 shrink-0 self-start md:self-auto">
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold border border-border/60 bg-muted/40 hover:bg-muted/60 text-foreground transition"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Import
-            </button>
-            <button
-              type="button"
-              onClick={() => setExportOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold border border-border/60 bg-muted/40 hover:bg-muted/60 text-foreground transition"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Export
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-              setStaffForm({
-                firstName: "",
-                lastName: "",
-                dateOfBirth: "1990-01-01",
-                gender: "MALE",
-                mobile: "",
-                email: "",
-                emergencyContact: "",
-                employeeCode: "",
-                departmentId: "",
-                designationId: "",
-                contractType: "PROBATION",
-                joiningDate: new Date().toISOString().slice(0, 10),
-                aadhaarLast4: "",
-                pan: "",
-                bankName: "",
-                bankAccount: "",
-                bankIfsc: "",
-                qualification: "",
-                experience: "",
-              });
-              setAddressForm({
-                pincode: "",
-                state: school?.state || "",
-                district: "",
-                city: school?.city || "",
-                line1: "",
-                line2: "",
-              });
-              setCreateAttempted(false);
-              setIsCreateOpen(true);
-            }}
-            data-tour-id="cta-onboard-staff"
-            className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md"
-          >
-            <PlusCircle className="w-4 h-4" />
-            Onboard Staff
-          </button>
+        {/* Row 2: Track + Department + Designation left | View Toggle + Count right */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-border/40">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="inline-flex h-9 items-center p-0.5 bg-muted/50 border border-border/50 rounded-xl">
+              {(["ALL", "TEACHING", "NON_TEACHING"] as const).map((track) => (
+                <button
+                  key={track}
+                  type="button"
+                  onClick={() => setTrackFilter(track)}
+                  className={`h-full px-2.5 text-xs font-medium rounded-[10px] transition ${
+                    trackFilter === track
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {track === "ALL" ? "All Faculty" : track === "TEACHING" ? "Teaching" : "Non-Teaching"}
+                </button>
+              ))}
+            </div>
+
+            <div className="w-40 sm:w-44">
+              <Combobox
+                options={deptFilterOptions}
+                value={deptFilter}
+                onChange={setDeptFilter}
+                placeholder="Department..."
+                clearable={false}
+              />
+            </div>
+
+            <div className="w-40 sm:w-44">
+              <Combobox
+                options={desigFilterOptions}
+                value={desigFilter}
+                onChange={setDesigFilter}
+                placeholder="Designation..."
+                clearable={false}
+              />
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="h-9 px-2.5 rounded-xl text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 transition"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
-        )}
+
+          {departments.length > 0 && (
+            <div className="flex items-center justify-between lg:justify-end gap-3 shrink-0">
+              <span className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap">
+                {departments.length} depts · {filteredStaff.length} staff
+              </span>
+              <div className="inline-flex h-9 items-center rounded-xl border border-border/50 bg-muted/50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("department")}
+                  className={`h-full px-2.5 rounded-[10px] text-xs font-medium transition ${
+                    viewMode === "department"
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  By Department
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  className={`h-full px-2.5 rounded-[10px] text-xs font-medium transition ${
+                    viewMode === "list"
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  All Staff
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Empty-state Quick-Start Department Packs */}
@@ -676,39 +744,6 @@ export function StaffTab({
             onRefresh?.();
           }}
         />
-      )}
-
-      {/* List | By Department View Switcher */}
-      {departments.length > 0 && (
-        <div className="flex items-center justify-between gap-3">
-          <div className="inline-flex rounded-xl border border-border/60 bg-muted/40 p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode("department")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                viewMode === "department"
-                  ? "bg-card text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              By Department
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("list")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                viewMode === "list"
-                  ? "bg-card text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              All Staff Table
-            </button>
-          </div>
-          <span className="text-[11px] text-muted-foreground">
-            {departments.length} departments · {filteredStaff.length} staff shown
-          </span>
-        </div>
       )}
 
       {/* Department-Grouped Card View */}
@@ -810,56 +845,108 @@ export function StaffTab({
         </div>
       )}
 
-      {/* Staff Table / Workbench (Law L12: People render as people) */}
-      <div className={`bg-white dark:bg-card rounded-2xl border border-gray-200 dark:border-border/40 shadow-xs overflow-hidden ${viewMode === "department" && departments.length > 0 ? "hidden" : ""}`}>
-        <div className="overflow-x-auto">
+      {/* Staff Mobile Inset Grouped List (< md) + Desktop Table (>= md) */}
+      <div className={`bg-card rounded-2xl border border-border/60 shadow-xs overflow-hidden ${viewMode === "department" && departments.length > 0 ? "hidden" : ""}`}>
+        {/* Mobile iOS Inset Grouped List */}
+        <div className="md:hidden divide-y divide-border/50">
+          {filteredStaff.length === 0 ? (
+            <div className="py-12 px-4 text-center text-muted-foreground">
+              <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
+              <p className="font-medium text-sm">No staff members match these filters.</p>
+            </div>
+          ) : (
+            filteredStaff.map((s) => {
+              const fullName = `${s.firstName || ""} ${s.lastName || ""}`.trim() || "Staff Member";
+              const avatarClass = getSoftAvatarColor(fullName);
+              const initials = getInitials(fullName);
+              const isTeaching = Boolean(s.designation?.isTeaching);
+              return (
+                <div key={s.id} className="p-3.5 flex items-center gap-3 hover:bg-muted/30 transition-colors">
+                  <AvatarPrimitive.Root className="relative flex h-10 w-10 shrink-0 overflow-hidden rounded-full">
+                    <AvatarPrimitive.Fallback className={`flex h-full w-full items-center justify-center font-semibold text-xs ${avatarClass}`}>
+                      {initials}
+                    </AvatarPrimitive.Fallback>
+                  </AvatarPrimitive.Root>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Link href={`/hr/staff/${s.id}`} className="font-semibold text-sm text-foreground truncate hover:text-primary">
+                        {fullName}
+                      </Link>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground shrink-0">
+                        <span className={`w-1.5 h-1.5 rounded-full ${s.isActive ? "bg-emerald-500" : "bg-rose-500"}`} />
+                        {s.isActive ? "Active" : "Separated"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {s.designation?.name || "Staff"} · {isTeaching ? "Teaching" : "Non-Teaching"}
+                    </p>
+                    <p className="text-[10px] font-mono text-muted-foreground/80 truncate">
+                      {s.employeeCode}{s.email ? ` · ${revealedEmails[s.id] || s.email}` : ""}
+                    </p>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Spacious Apple HIG Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-gray-100 dark:border-border/40 bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/30 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+              <tr className="border-b border-border/50 bg-muted/30 text-[11px] font-medium text-muted-foreground">
                 <th className="py-3 px-4">Staff Member</th>
-                <th className="py-3 px-4">Department & Track</th>
+                <th className="py-3 px-4">Department</th>
                 <th className="py-3 px-4">Designation</th>
-                <th className="py-3 px-4">Status & Contract</th>
-                <th className="py-3 px-4">Statutory PII</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Records</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-border/40">
+            <tbody className="divide-y divide-border/40">
               {filteredStaff.map((s) => {
                 const fullName = `${s.firstName || ""} ${s.lastName || ""}`.trim() || "Staff Member";
                 const isTeaching = Boolean(s.designation?.isTeaching);
-                const avatarBg = getAvatarColor(fullName);
+                const avatarClass = getSoftAvatarColor(fullName);
                 const initials = getInitials(fullName);
+                const desigLabel = s.designation?.name || "Staff";
+                const mappedRoleTitle = s.designation?.mappedRole
+                  ? formatTitleCase(s.designation.mappedRole)
+                  : "";
+                const showSubRole =
+                  mappedRoleTitle &&
+                  !desigLabel.toLowerCase().includes(mappedRoleTitle.toLowerCase());
 
                 return (
                   <tr
                     key={s.id}
-                    className="hover:bg-slate-100/80 dark:bg-white/[0.04] dark:hover:bg-muted/20 transition-colors group"
+                    className="hover:bg-muted/35 transition-colors group"
                   >
-                    {/* Staff Person */}
+                    {/* Staff Person (soft monogram avatar + no orphan bullet) */}
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
-                        <AvatarPrimitive.Root className="relative flex h-9 w-9 shrink-0 overflow-hidden rounded-xl shadow-xs">
-                          <AvatarPrimitive.Fallback className={`flex h-full w-full items-center justify-center font-bold text-xs ${avatarBg}`}>
+                        <AvatarPrimitive.Root className="relative flex h-9 w-9 shrink-0 overflow-hidden rounded-full">
+                          <AvatarPrimitive.Fallback className={`flex h-full w-full items-center justify-center font-semibold text-xs ${avatarClass}`}>
                             {initials}
                           </AvatarPrimitive.Fallback>
                         </AvatarPrimitive.Root>
                         <div className="min-w-0">
-                          <div className="font-bold text-gray-900 dark:text-white truncate">
+                          <div className="font-semibold text-foreground text-[13px] truncate">
                             {fullName}
                           </div>
-                          <div className="text-[11px] text-gray-400 dark:text-gray-500 font-mono flex items-center gap-1.5 flex-wrap">
+                          <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1.5 flex-wrap">
                             <span>{s.employeeCode}</span>
                             {s.email && (
                               <span className="inline-flex items-center gap-1">
-                                <span>•</span>
+                                <span aria-hidden="true">·</span>
                                 <span>{revealedEmails[s.id] || s.email}</span>
                                 {isAuthorizedHR && !revealedEmails[s.id] && (
                                   <button
                                     type="button"
                                     onClick={() => handleRevealEmail(s.id)}
-                                    className="text-muted-foreground hover:text-[#B45309] dark:hover:text-[#FFD60A] p-0.5 rounded transition-colors"
-                                    title="Reveal full unmasked email"
+                                    className="text-muted-foreground/70 hover:text-foreground p-0.5 rounded transition-colors"
+                                    aria-label={`Reveal email for ${fullName}`}
+                                    title="Reveal full email"
                                   >
                                     <Eye className="w-3 h-3" />
                                   </button>
@@ -871,35 +958,24 @@ export function StaffTab({
                       </div>
                     </td>
 
-                    {/* Department & Track */}
+                    {/* Department & Track (calm typographic hierarchy + subtle allocation micro-pills) */}
                     <td className="py-3 px-4">
-                      <div className="flex flex-col gap-1.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-semibold text-gray-800 dark:text-gray-200">
-                            {s.department?.name || "General"}
-                          </span>
-                          <span
-                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                              isTeaching
-                                ? "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800/50"
-                                : "bg-slate-100/80 dark:bg-white/[0.04] text-gray-600 dark:bg-muted/60 dark:text-gray-300 border border-gray-200 dark:border-border/40"
-                            }`}
-                          >
-                            {isTeaching ? "Teaching" : "Non-Teaching"}
-                          </span>
+                      <div className="flex flex-col gap-1">
+                        <div className="text-xs text-foreground truncate">
+                          <span className="font-medium">{s.department?.name || "General"}</span>
+                          <span className="text-muted-foreground"> · {isTeaching ? "Teaching" : "Non-Teaching"}</span>
                         </div>
 
-                        {/* Allocation Badges */}
                         {s.userId && teacherAllocSummary[s.userId] && (
-                          <div className="flex items-center gap-1 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             {teacherAllocSummary[s.userId]!.classTeacherOf?.length > 0 && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50">
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
                                 CT: {teacherAllocSummary[s.userId]!.classTeacherOf.join(", ")}
                               </span>
                             )}
                             {teacherAllocSummary[s.userId]!.subjectCount > 0 && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300 border border-violet-200 dark:border-violet-800/50">
-                                {teacherAllocSummary[s.userId]!.subjectCount} {teacherAllocSummary[s.userId]!.subjectCount === 1 ? "Subject" : "Subjects"}
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-muted text-muted-foreground border border-border/50">
+                                {teacherAllocSummary[s.userId]!.subjectCount} {teacherAllocSummary[s.userId]!.subjectCount === 1 ? "subject" : "subjects"}
                               </span>
                             )}
                           </div>
@@ -907,86 +983,69 @@ export function StaffTab({
                       </div>
                     </td>
 
-                    {/* Designation */}
+                    {/* Designation (Title Case, omit redundant role repetition) */}
                     <td className="py-3 px-4">
-                      <div className="font-medium text-gray-700 dark:text-gray-300">
-                        {s.designation?.name || "Staff"}
+                      <div className="font-medium text-foreground">
+                        {desigLabel}
                       </div>
-                      {s.designation?.mappedRole && (
-                        <span className="text-[10px] text-gray-400">
-                          Role: {s.designation.mappedRole}
+                      {showSubRole && (
+                        <span className="text-[11px] text-muted-foreground">
+                          {mappedRoleTitle}
                         </span>
                       )}
                     </td>
 
-                    {/* Status & Contract */}
+                    {/* Status & Contract (6px dot + Title Case) */}
                     <td className="py-3 px-4">
-                      <div className="space-y-1">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                            s.isActive
-                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-                              : "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
-                          }`}
-                        >
+                      <div className="space-y-0.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+                          <span className={`w-1.5 h-1.5 rounded-full ${s.isActive ? "bg-emerald-500" : "bg-rose-500"}`} />
                           {s.isActive ? "Active" : "Separated"}
                         </span>
-                        <div className="text-[11px] text-gray-400">
+                        <div className="text-[11px] text-muted-foreground">
                           {s.contractType === "PROBATION" ? (
-                            <span className="text-amber-600 dark:text-amber-400 font-semibold">Probation</span>
+                            <span className="text-amber-600 dark:text-amber-400 font-medium">Probation</span>
                           ) : (
-                            s.contractType
+                            formatTitleCase(s.contractType || "Permanent")
                           )}
                         </div>
                       </div>
                     </td>
 
-                    {/* Statutory PII Reveal */}
+                    {/* Statutory PII (single compact hairline row) */}
                     <td className="py-3 px-4">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {/* PAN */}
-                        {revealedPii[s.id]?.pan ? (
-                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 font-bold text-gray-800 dark:text-gray-200">
-                            PAN: {revealedPii[s.id]!.pan}
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleReveal(s.id, "pan")}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
-                            title="Reveal encrypted PAN"
-                          >
-                            <Lock className="w-3 h-3 text-gray-400" /> PAN
-                          </button>
-                        )}
-
-                        {/* Bank */}
-                        {revealedPii[s.id]?.bank ? (
-                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 font-bold text-gray-800 dark:text-gray-200">
-                            A/C: {revealedPii[s.id]!.bank}
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleReveal(s.id, "bank")}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100/80 dark:bg-white/[0.04] dark:bg-muted/60 text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
-                            title="Reveal encrypted Bank Account"
-                          >
-                            <Lock className="w-3 h-3 text-gray-400" /> Bank
-                          </button>
-                        )}
+                      <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-border/50 bg-muted/25 text-[10px] text-muted-foreground">
+                        <Lock className="w-3 h-3 shrink-0 opacity-75" />
+                        <button
+                          type="button"
+                          onClick={() => handleReveal(s.id, "pan")}
+                          className="hover:text-foreground transition font-medium"
+                          title="Click to reveal encrypted PAN"
+                        >
+                          {revealedPii[s.id]?.pan ? revealedPii[s.id]!.pan : "PAN"}
+                        </button>
+                        <span aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          onClick={() => handleReveal(s.id, "bank")}
+                          className="hover:text-foreground transition font-medium"
+                          title="Click to reveal encrypted Bank Account"
+                        >
+                          {revealedPii[s.id]?.bank ? revealedPii[s.id]!.bank : "Bank"}
+                        </button>
                       </div>
                     </td>
 
-                    {/* Actions */}
+                    {/* Quiet Ghost Actions */}
                     <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex items-center justify-end gap-0.5 opacity-75 group-hover:opacity-100 transition-opacity">
                         <Link
                           href={`/hr/staff/${s.id}`}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-primary hover:bg-slate-100/80 dark:bg-white/[0.04] dark:hover:bg-muted/60 transition-colors"
+                          className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                          aria-label={`View profile for ${fullName}`}
                           title="View Staff 360"
                         >
-                          <ExternalLink className="w-4 h-4" />
+                          <ExternalLink className="w-3.5 h-3.5" />
                         </Link>
 
                         {isAuthorizedHR && s.isActive && (
@@ -995,10 +1054,11 @@ export function StaffTab({
                               <button
                                 type="button"
                                 onClick={() => handleConfirmProbation(s.id, fullName)}
-                                className="p-1.5 rounded-lg text-amber-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
+                                className="p-1.5 rounded-lg text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors"
+                                aria-label={`Confirm probation for ${fullName}`}
                                 title="Confirm probation to permanent"
                               >
-                                <CheckCircle2 className="w-4 h-4" />
+                                <CheckCircle2 className="w-3.5 h-3.5" />
                               </button>
                             )}
                             <button
@@ -1022,10 +1082,11 @@ export function StaffTab({
                                   experience: s.experience || "",
                                 });
                               }}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-slate-100/80 dark:bg-white/[0.04] dark:hover:bg-muted/60 transition-colors"
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                              aria-label={`Edit ${fullName}`}
                               title="Edit profile"
                             >
-                              <Edit className="w-4 h-4" />
+                              <Edit className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
@@ -1038,10 +1099,11 @@ export function StaffTab({
                                   forceReassign: false,
                                 });
                               }}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                              aria-label={`Offboard ${fullName}`}
                               title="Offboard staff member"
                             >
-                              <UserX className="w-4 h-4" />
+                              <UserX className="w-3.5 h-3.5" />
                             </button>
                           </>
                         )}
@@ -1053,9 +1115,9 @@ export function StaffTab({
 
               {filteredStaff.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-gray-400 dark:text-gray-500">
-                    <Users className="w-8 h-8 mx-auto mb-2 text-gray-300 dark:text-gray-600" />
-                    <p className="font-semibold text-sm">No staff members match the filters.</p>
+                  <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                    <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                    <p className="font-medium text-sm">No staff members match these filters.</p>
                   </td>
                 </tr>
               )}

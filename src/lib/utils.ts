@@ -29,6 +29,40 @@ export function getAvatarColor(name: string = ""): string {
   return AVATAR_COLORS[index] ?? DEFAULT_AVATAR_COLOR;
 }
 
+// Apple HIG deterministic soft-tinted monogram palette (light & dark mode)
+const SOFT_AVATAR_COLORS: readonly string[] = [
+  "bg-blue-500/15 text-blue-600 dark:text-blue-300 ring-1 ring-blue-500/20",
+  "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 ring-1 ring-indigo-500/20",
+  "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/20",
+  "bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/20",
+  "bg-rose-500/15 text-rose-600 dark:text-rose-300 ring-1 ring-rose-500/20",
+  "bg-teal-500/15 text-teal-700 dark:text-teal-300 ring-1 ring-teal-500/20",
+  "bg-sky-500/15 text-sky-700 dark:text-sky-300 ring-1 ring-sky-500/20",
+  "bg-violet-500/15 text-violet-600 dark:text-violet-300 ring-1 ring-violet-500/20",
+];
+
+const DEFAULT_SOFT_AVATAR_COLOR =
+  "bg-blue-500/15 text-blue-600 dark:text-blue-300 ring-1 ring-blue-500/20";
+
+export function getSoftAvatarColor(name: string = ""): string {
+  if (!name) return DEFAULT_SOFT_AVATAR_COLOR;
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % SOFT_AVATAR_COLORS.length;
+  return SOFT_AVATAR_COLORS[index] ?? DEFAULT_SOFT_AVATAR_COLOR;
+}
+
+export function formatTitleCase(raw?: string | null): string {
+  if (!raw) return "";
+  return raw
+    .trim()
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export function getInitials(name: string = ""): string {
   if (!name) return "?";
   const parts = name.trim().split(/\s+/).filter(Boolean);

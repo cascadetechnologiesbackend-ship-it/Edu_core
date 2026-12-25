@@ -3,7 +3,7 @@
 import { useState, useMemo, useDeferredValue, useTransition, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Search, UserPlus, Users, ChevronRight, Filter, ShieldAlert, KeyRound, Download } from "lucide-react";
+import { Search, UserPlus, Users, ChevronRight, ShieldAlert, KeyRound, Download, Trash2 } from "lucide-react";
 import { searchStudentsAction, exportStudentsAction } from "./actions";
 import dynamic from "next/dynamic";
 import { EmptyStateCTA } from "@/components/ui/EmptyStateCTA";
@@ -15,7 +15,7 @@ const ExportDialog = dynamic(
 );
 import { toast } from "sonner";
 import { deleteStudentCompletely } from "./actions";
-import { getAvatarColor, getInitials } from "@/lib/utils";
+import { getSoftAvatarColor, getInitials, formatTitleCase } from "@/lib/utils";
 
 export interface StudentListItem {
   id: string;
@@ -191,33 +191,114 @@ export function StudentDirectoryClient({
     }
   };
 
+  const hasActiveFilters =
+    Boolean(searchTerm.trim()) ||
+    selectedClassId !== "ALL" ||
+    selectedStatus !== "ALL" ||
+    complianceFilter !== "ALL";
+
+  const clearAllFilters = () => {
+    setSearchTerm("");
+    setSelectedClassId("ALL");
+    setSelectedStatus("ALL");
+    setComplianceFilter("ALL");
+  };
+
+  const getComplianceBadge = (student: StudentListItem) => {
+    if (
+      student.apaarIdStatus === "DEMOGRAPHIC_MISMATCH" ||
+      student.aadhaarNameMatch === false ||
+      student.aadhaarDobMatch === false ||
+      student.aadhaarGenderMatch === false
+    ) {
+      return {
+        label: "Aadhaar Mismatch",
+        className: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
+      };
+    }
+    if (
+      student.udiseTransferStatus === "WAITING_PREVIOUS_SCHOOL_DROPBOX" ||
+      student.udiseTransferStatus === "READY_FOR_IMPORT"
+    ) {
+      return {
+        label: "Dropbox Pending",
+        className: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
+      };
+    }
+    if (!student.penStatus || student.penStatus === "MISSING") {
+      return {
+        label: "PEN Pending",
+        className: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
+      };
+    }
+    if (student.apaarIdStatus === "GENERATED" || student.apaarIdStatus === "VERIFIED") {
+      return {
+        label: "APAAR Verified",
+        className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
+      };
+    }
+    if (
+      student.apaarConsentStatus === "NOT_COLLECTED" ||
+      student.apaarIdStatus === "CONSENT_PENDING"
+    ) {
+      return {
+        label: "Consent Pending",
+        className: "bg-blue-500/10 text-blue-600 dark:text-blue-300 border-blue-500/20",
+      };
+    }
+    return {
+      label: "APAAR Ready",
+      className: "bg-muted text-muted-foreground border-border/50",
+    };
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Search & Filter Bar (Law L1: 320px search input pinned left) */}
-      <div className="bg-card rounded-2xl p-4 shadow-level-1 border border-border/40 flex flex-col md:flex-row flex-wrap gap-3 items-stretch md:items-center justify-between">
-        {/* Search Input (320px width) */}
-        <div className="w-full md:w-80 relative">
-          <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search students by name or admission #..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleServerSearch();
-            }}
-            className="w-full pl-9 pr-4 py-2 text-xs rounded-full border border-border/60 bg-muted/40 hover:bg-muted/60 text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/30 min-h-[44px] transition"
-          />
+    <div className="space-y-5">
+      {/* Unified 2-Row Frosted Toolbar Card (Apple HIG) */}
+      <div className="rounded-2xl border border-border/60 bg-card/95 backdrop-blur-sm p-3.5 space-y-3 shadow-xs">
+        {/* Row 1: Search left + Export & Primary CTA right */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="relative flex-1 min-w-0 max-w-md">
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search students by name or admission #..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleServerSearch();
+              }}
+              className="w-full h-9 pl-9 pr-3 text-xs rounded-xl border border-border/60 bg-muted/40 hover:bg-muted/60 focus:bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setExportOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium border border-border/60 bg-muted/30 hover:bg-muted/60 text-foreground transition"
+            >
+              <Download className="w-3.5 h-3.5 text-muted-foreground" />
+              <span>Export</span>
+            </button>
+            <Link
+              href="/admissions/new"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white transition shadow-xs"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Enroll Student</span>
+            </Link>
+          </div>
         </div>
 
-        {/* Filter Dropdowns + Add Student Primary Action */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-semibold uppercase text-muted-foreground">Class:</span>
+        {/* Row 2: Class & Status Filters left | Quiet Queue Links right */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-border/40">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               value={selectedClassId}
               onChange={(e) => setSelectedClassId(e.target.value)}
-              className="py-2 px-3 text-xs font-semibold rounded-xl border border-border/60 bg-muted/40 hover:bg-muted/60 text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/30 min-h-[44px]"
+              aria-label="Filter by class"
+              className="h-9 px-3 text-xs font-medium rounded-xl border border-border/60 bg-muted/30 hover:bg-muted/60 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
             >
               <option value="ALL">All Classes</option>
               {classes.map((c) => (
@@ -226,145 +307,184 @@ export function StudentDirectoryClient({
                 </option>
               ))}
             </select>
-          </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-semibold uppercase text-muted-foreground">Status:</span>
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="py-2 px-3 text-xs font-semibold rounded-xl border border-border/60 bg-muted/40 hover:bg-muted/60 text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/30 min-h-[44px]"
+              aria-label="Filter by status"
+              className="h-9 px-3 text-xs font-medium rounded-xl border border-border/60 bg-muted/30 hover:bg-muted/60 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
             >
               <option value="ALL">All Status</option>
               <option value="ACTIVE">Active</option>
               <option value="INACTIVE">Inactive</option>
             </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="h-9 px-2.5 rounded-xl text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 transition"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
 
-          {/* Parent Linkage Repair Queue Action */}
-          <Link
-            href="/students/linkage"
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition inline-flex items-center gap-1.5 min-h-[44px]"
-          >
-            <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
-            <span>Parent Linkage</span>
-          </Link>
-
-          {/* ID & Roll Issuance Console Link */}
-          <Link
-            href="/students/id-issuance"
-            prefetch={false}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition inline-flex items-center gap-1.5 min-h-[44px]"
-          >
-            <span>ID &amp; Roll Issuance</span>
-          </Link>
-
-          {/* Student Access Queue Action */}
-          <Link
-            href="/students/access"
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-blue-500/25 bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition inline-flex items-center gap-1.5 min-h-[44px]"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-blue-500" />
-            <span>Student Access</span>
-          </Link>
-
-          {/* Export Students */}
-          <button
-            type="button"
-            onClick={() => setExportOpen(true)}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-border/60 bg-muted/40 hover:bg-muted/60 text-foreground transition inline-flex items-center gap-1.5 min-h-[44px]"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export</span>
-          </button>
-
-          {/* Primary Action Button: Add Student */}
-          <Link
-            href="/admissions/new"
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white transition shadow-sm inline-flex items-center gap-1.5 min-h-[44px]"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Enroll Student</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Link
+              href="/students/linkage"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-medium border border-border/60 bg-muted/25 hover:bg-muted/60 text-foreground transition"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
+              <span>Parent Linkage</span>
+            </Link>
+            <Link
+              href="/students/id-issuance"
+              prefetch={false}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-medium border border-border/60 bg-muted/25 hover:bg-muted/60 text-foreground transition"
+            >
+              <span>ID &amp; Roll Issuance</span>
+            </Link>
+            <Link
+              href="/students/access"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-medium border border-border/60 bg-muted/25 hover:bg-muted/60 text-foreground transition"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-blue-500" />
+              <span>Student Access</span>
+            </Link>
+          </div>
         </div>
       </div>
 
-      {/* UDISE+ / PEN / APAAR Compliance Filter Pills */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          [
-            { key: "ALL", label: "All Students" },
-            { key: "MISSING_PEN", label: "Missing PEN" },
-            { key: "PENDING_DROPBOX", label: "Pending UDISE Dropbox" },
-            { key: "APAAR_READY", label: "APAAR Ready" },
-            { key: "MISMATCH", label: "Demographic Mismatch" },
-            { key: "CONSENT_PENDING", label: "Consent Pending" },
-          ] as Array<{ key: ComplianceFilterKey; label: string }>
-        ).map((pill) => {
-          const active = complianceFilter === pill.key;
-          return (
-            <button
-              key={pill.key}
-              type="button"
-              onClick={() => setComplianceFilter(pill.key)}
-              className={`min-h-[34px] px-3 rounded-full text-xs font-semibold border transition ${
-                active
-                  ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                  : "bg-card text-muted-foreground border-border/60 hover:bg-muted/60 hover:text-foreground"
-              }`}
-            >
-              {pill.label}
-            </button>
-          );
-        })}
+      {/* Compliance Filter Pills + Live Count */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+          {(
+            [
+              { key: "ALL", label: "All Students" },
+              { key: "MISSING_PEN", label: "Missing PEN" },
+              { key: "PENDING_DROPBOX", label: "Pending UDISE Dropbox" },
+              { key: "APAAR_READY", label: "APAAR Ready" },
+              { key: "MISMATCH", label: "Demographic Mismatch" },
+              { key: "CONSENT_PENDING", label: "Consent Pending" },
+            ] as Array<{ key: ComplianceFilterKey; label: string }>
+          ).map((pill) => {
+            const active = complianceFilter === pill.key;
+            return (
+              <button
+                key={pill.key}
+                type="button"
+                onClick={() => setComplianceFilter(pill.key)}
+                className={`h-8 px-3 rounded-full text-xs font-medium whitespace-nowrap border transition ${
+                  active
+                    ? "bg-foreground text-background border-foreground"
+                    : "bg-card text-muted-foreground border-border/60 hover:text-foreground"
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
+          {filteredStudents.length} student{filteredStudents.length === 1 ? "" : "s"}
+          {isPending && <span className="ml-2 text-blue-500 animate-pulse">Searching…</span>}
+        </span>
       </div>
 
-      {/* Results Count & Data Container */}
-      <div className="bg-card rounded-2xl shadow-level-1 border border-border/40 overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-border/40 flex justify-between items-center bg-muted/30">
-          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            Showing <strong className="text-foreground">{filteredStudents.length}</strong> enrolled students
-            {isPending && <span className="ml-2 text-xs text-blue-500 animate-pulse">(Searching…)</span>}
-          </span>
-          {searchTerm && (
-            <button
-              onClick={() => {
-                setSearchTerm("");
-                handleServerSearch();
-              }}
-              className="text-xs text-blue-500 font-semibold hover:underline"
-            >
-              Clear Search
-            </button>
+      {/* Data Container: Mobile Inset Grouped List (< md) + Desktop 5-Column Table (>= md) */}
+      <div className="bg-card rounded-2xl shadow-xs border border-border/60 overflow-hidden">
+        {/* Mobile iOS Inset Grouped List */}
+        <div className="md:hidden divide-y divide-border/50">
+          {filteredStudents.length === 0 ? (
+            <div className="px-4 py-12">
+              <EmptyStateCTA
+                icon={Users}
+                title="No students match criteria"
+                hint="Try adjusting your search terms or clearing the filters."
+                ctaLabel="Reset Filter"
+                onCta={() => {
+                  clearAllFilters();
+                  handleServerSearch();
+                }}
+              />
+            </div>
+          ) : (
+            filteredStudents.map((student) => {
+              const avatarClass = getSoftAvatarColor(student.fullName);
+              const initials = getInitials(student.fullName);
+              const comp = getComplianceBadge(student);
+              return (
+                <div
+                  key={student.id}
+                  onClick={() => router.push(`/students/${student.id}`)}
+                  className="p-3.5 flex items-center gap-3 hover:bg-muted/30 transition cursor-pointer"
+                >
+                  {student.photoUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={student.photoUrl}
+                      alt={student.fullName}
+                      className="w-10 h-10 rounded-full object-cover shrink-0 border border-border/50"
+                    />
+                  ) : (
+                    <span
+                      className={`w-10 h-10 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 ${avatarClass}`}
+                    >
+                      {initials}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-sm text-foreground truncate">
+                        {student.fullName}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground shrink-0">
+                        <span className={`w-1.5 h-1.5 rounded-full ${student.isActive ? "bg-emerald-500" : "bg-rose-500"}`} />
+                        {student.isActive ? "Active" : "Inactive"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {student.className ? `${student.className} · Sec ${student.sectionName || "A"}` : "Unassigned"} · {formatTitleCase(student.gender)}
+                    </p>
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <span className="text-[10px] font-mono text-muted-foreground">{student.admissionNumber}</span>
+                      <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-medium border ${comp.className}`}>
+                        {comp.label}
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-muted-foreground/60 shrink-0" />
+                </div>
+              );
+            })
           )}
         </div>
 
-        {/* Single Responsive DOM Tree: Card grid < md, Data Table >= md */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left block md:table">
-            <thead className="hidden md:table-header-group bg-muted/30 text-muted-foreground font-semibold uppercase text-[11px] tracking-wider border-b border-border/40">
+        {/* Desktop Spacious 5-Column Apple HIG Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-muted/30 text-muted-foreground font-medium text-[11px] border-b border-border/50">
               <tr>
-                <th className="px-6 py-3.5">Student</th>
-                <th className="px-6 py-3.5">Admission Number</th>
-                <th className="px-6 py-3.5">Current Placement</th>
-                <th className="px-6 py-3.5">Gender</th>
-                <th className="px-6 py-3.5 text-center">Status</th>
-                <th className="px-6 py-3.5 text-right">Action</th>
+                <th className="px-5 py-3">Student</th>
+                <th className="px-5 py-3">Class &amp; Section</th>
+                <th className="px-5 py-3">ID &amp; Compliance</th>
+                <th className="px-5 py-3">Status</th>
+                <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="block md:table-row-group p-3 md:p-0 space-y-3 md:space-y-0 md:divide-y md:divide-border/40">
+            <tbody className="divide-y divide-border/40">
               {filteredStudents.length === 0 ? (
-                <tr className="block md:table-row">
-                  <td colSpan={6} className="block md:table-cell px-6 py-12">
+                <tr>
+                  <td colSpan={5} className="px-6 py-12">
                     <EmptyStateCTA
                       icon={Users}
                       title="No students match criteria"
                       hint="Try adjusting your search terms or clearing the class filter."
                       ctaLabel="Reset Filter"
                       onCta={() => {
-                        setSelectedClassId("ALL");
-                        setSelectedStatus("ALL");
-                        setSearchTerm("");
+                        clearAllFilters();
                         handleServerSearch();
                       }}
                     />
@@ -372,83 +492,80 @@ export function StudentDirectoryClient({
                 </tr>
               ) : (
                 filteredStudents.map((student) => {
-                  const avatarBg = getAvatarColor(student.fullName);
+                  const avatarClass = getSoftAvatarColor(student.fullName);
                   const initials = getInitials(student.fullName);
+                  const comp = getComplianceBadge(student);
 
                   return (
                     <tr
                       key={student.id}
                       onClick={() => router.push(`/students/${student.id}`)}
-                      className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2.5 p-4 md:p-0 bg-card md:bg-transparent rounded-2xl md:rounded-none border border-border/40 md:border-0 shadow-level-1 md:shadow-none md:table-row hover:bg-primary/5 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
+                      className="hover:bg-muted/35 transition-colors cursor-pointer group"
                     >
-                      {/* Avatar + Loud Name (Law L12) */}
-                      <td className="block col-span-1 min-w-0 md:table-cell md:px-6 md:py-4">
+                      {/* Student Identity (merged Admission # · Gender) */}
+                      <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3 min-w-0">
                           {student.photoUrl ? (
                             /* eslint-disable-next-line @next/next/no-img-element */
                             <img
                               src={student.photoUrl}
                               alt={student.fullName}
-                              className="w-10 h-10 rounded-xl object-cover shadow-xs shrink-0 border border-border/40"
+                              className="w-9 h-9 rounded-full object-cover shrink-0 border border-border/50"
                             />
                           ) : (
                             <span
-                              className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs text-white shadow-xs shrink-0"
-                              style={{ backgroundColor: avatarBg }}
+                              className={`w-9 h-9 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 ${avatarClass}`}
                             >
                               {initials}
                             </span>
                           )}
                           <span className="min-w-0">
-                            <span className="font-bold text-sm text-gray-900 dark:text-white block truncate group-hover:text-primary transition">
+                            <span className="font-semibold text-[13px] text-foreground block truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
                               {student.fullName}
                             </span>
-                            <span className="text-[11px] text-gray-400 font-mono block">
-                              Adm: {student.admissionNumber}
+                            <span className="text-[11px] text-muted-foreground block">
+                              <span className="font-mono">{student.admissionNumber}</span>
+                              {student.gender ? ` · ${formatTitleCase(student.gender)}` : ""}
                             </span>
                           </span>
                         </div>
                       </td>
 
-                      {/* Admission Number (Desktop column; Admission already shown in mobile identity cell) */}
-                      <td className="hidden md:table-cell px-6 py-4 font-mono font-semibold text-gray-700 dark:text-gray-300">
-                        {student.admissionNumber}
-                      </td>
-
-                      {/* Class & Section placement */}
-                      <td className="block col-span-1 md:table-cell md:px-6 md:py-4">
+                      {/* Class & Section */}
+                      <td className="px-5 py-3.5">
                         {student.className ? (
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-gray-100 dark:bg-slate-800 text-gray-800 dark:text-gray-200">
-                            {student.className} • Sec {student.sectionName || "A"}
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-muted/60 text-foreground border border-border/50">
+                            {student.className} · Sec {student.sectionName || "A"}
                           </span>
                         ) : (
-                          <span className="text-gray-400 text-xs italic">
+                          <span className="text-muted-foreground text-xs italic">
                             Unassigned
                           </span>
                         )}
                       </td>
 
-                      {/* Gender */}
-                      <td className="block col-start-2 justify-self-end self-center md:table-cell md:px-6 md:py-4 text-gray-500 font-medium">
-                        {student.gender}
+                      {/* ID & Compliance */}
+                      <td className="px-5 py-3.5">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${comp.className}`}>
+                          {comp.label}
+                        </span>
                       </td>
 
-                      {/* Status badge */}
-                      <td className="block col-start-2 row-start-1 justify-self-end self-center md:table-cell md:px-6 md:py-4 md:text-center">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                            student.isActive
-                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                              : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                          }`}
-                        >
+                      {/* Status (6px emerald/rose dot + Title Case) */}
+                      <td className="px-5 py-3.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              student.isActive ? "bg-emerald-500" : "bg-rose-500"
+                            }`}
+                          />
                           {student.isActive ? "Active" : "Inactive"}
                         </span>
                       </td>
 
-                      {/* Action */}
-                      <td className="block col-span-2 md:table-cell md:px-6 md:py-4 md:text-right">
-                        <div className="flex items-center justify-end gap-3">
+                      {/* Quiet Ghost Actions */}
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
                             onClick={async (e) => {
@@ -468,15 +585,17 @@ export function StudentDirectoryClient({
                                 toast.error(res.message || "Failed to delete student");
                               }
                             }}
-                            className="px-2.5 py-1 rounded-lg border border-red-500/30 bg-red-500/10 text-red-500 hover:bg-red-500/20 text-xs font-semibold transition cursor-pointer"
+                            aria-label={`Delete ${student.fullName}`}
+                            title="Delete student"
+                            className="p-1.5 rounded-lg text-muted-foreground/70 hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer opacity-75 group-hover:opacity-100"
                           >
-                            Delete
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                           <Link
                             href={`/students/${student.id}`}
                             prefetch={false}
                             onClick={(e) => e.stopPropagation()}
-                            className="w-full md:w-auto min-h-[40px] md:min-h-0 flex md:inline-flex items-center justify-center md:justify-end gap-1 rounded-xl md:rounded-none bg-primary md:bg-transparent hover:bg-primary/95 md:hover:bg-transparent text-white md:text-blue-600 md:dark:text-blue-400 font-bold md:font-semibold md:hover:underline text-xs shadow-xs md:shadow-none transition"
+                            className="inline-flex items-center gap-0.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline transition"
                           >
                             Student 360
                             <ChevronRight className="w-3.5 h-3.5" />
