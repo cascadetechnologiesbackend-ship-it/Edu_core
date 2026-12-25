@@ -213,6 +213,7 @@ export function StewardshipStudio({
 
           <button
             type="button"
+            data-tour-id="cta-appoint-steward"
             onClick={() => setSheetRole("PRINCIPAL")}
             className="w-full py-2.5 px-4 rounded-xl bg-[#007AFF] dark:bg-[#0A84FF] hover:opacity-95 text-white text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
           >

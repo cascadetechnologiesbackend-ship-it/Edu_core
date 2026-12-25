@@ -1056,6 +1056,7 @@ export default function SchoolSetupPage() {
                   <input
                     type="text"
                     name="udiseCode"
+                    data-tour-id="cta-save-school-udise"
                     maxLength={11}
                     value={formData.udiseCode}
                     onChange={handleInputChange}

@@ -76,6 +76,7 @@ export default function VehiclesTab({
         </h2>
         {isAdmin && (
           <button
+            data-tour-id="cta-add-vehicle"
             onClick={() => setShowForm(true)}
             className="flex items-center gap-1.5 bg-[#D97706] dark:bg-[#FF9F0A] hover:opacity-90 text-white dark:text-black px-4 py-2 rounded-xl text-sm font-bold min-h-[44px] transition shadow-xs"
           >

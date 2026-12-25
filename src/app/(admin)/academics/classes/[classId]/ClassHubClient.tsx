@@ -1354,6 +1354,7 @@ export default function ClassHubClient({
                       {canAssign && (
                         <button
                           type="button"
+                          data-tour-id="cta-assign-subject-teacher"
                           onClick={() => handleOpenChangeLead(cs)}
                           className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 min-h-[36px] flex items-center gap-1.5 border ${
                             cs.teacher
@@ -1949,6 +1950,7 @@ export default function ClassHubClient({
                                 ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25 hover:bg-emerald-500/15"
                                 : "bg-primary/10 text-primary border-primary/25 hover:bg-primary/20"
                             }`}
+                            data-tour-id="cta-assign-class-teacher"
                             title={sec.classTeacher ? "Change or unassign Class Teacher" : "Assign Class Teacher"}
                           >
                             {sec.classTeacher ? (

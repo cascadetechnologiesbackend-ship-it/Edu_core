@@ -487,6 +487,7 @@ export function ClassFeePricingMatrix({
 
           <button
             type="button"
+            data-tour-id="cta-save-pricing-matrix"
             onClick={handleSaveMatrix}
             disabled={isPending}
             className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-bold text-white dark:text-black bg-[#248A3D] dark:bg-[#30D158] hover:opacity-90 rounded-xl transition-colors shadow-xs min-h-[44px] disabled:opacity-50 cursor-pointer"
