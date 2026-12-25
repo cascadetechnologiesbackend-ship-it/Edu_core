@@ -4,6 +4,7 @@ import React from "react";
 import { useOnboarding } from "../onboardContext";
 import { ShieldCheck, RefreshCw } from "lucide-react";
 import { PasswordStrengthInput } from "@/components/auth/PasswordStrengthInput";
+import { FieldHelpPopover } from "@/components/onboarding/FieldHelpPopover";
 
 export function Step6Admin() {
   const {
@@ -82,8 +83,13 @@ export function Step6Admin() {
         <div className="pt-4 border-t border-border/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
             <ShieldCheck className="w-4 h-4 text-semantic-money-in" />
-            <span className="text-xs text-foreground/80 font-medium">
-              Security verification: What is {captchaNum1} + {captchaNum2}? *
+            <span className="text-xs text-foreground/80 font-medium inline-flex items-center gap-1.5">
+              <span>Security verification: What is {captchaNum1} + {captchaNum2}? *</span>
+              <FieldHelpPopover
+                title="Human Verification Check"
+                what="A quick randomized math check to block automated school creation bots."
+                tip="Tap New to generate a different question."
+              />
             </span>
             <button
               type="button"

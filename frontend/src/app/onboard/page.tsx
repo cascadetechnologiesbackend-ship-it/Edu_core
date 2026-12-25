@@ -17,6 +17,8 @@ import { Step6Admin } from "./steps/Step6Admin";
 import { Step7Review } from "./steps/Step7Review";
 import { Step8Completion } from "./steps/Step8Completion";
 import { signInWithCredentials } from "@/lib/authClient";
+import { SetupGuideTrigger } from "@/components/onboarding/SetupGuideTrigger";
+import { ONBOARDING_WIZARD_TOUR } from "@/components/onboarding/guideCatalog";
 import {
   GraduationCap,
   ArrowRight,
@@ -103,12 +105,21 @@ function OnboardingWizardContent() {
           </div>
         </Link>
 
-        <Link
-          href="/login"
-          className="text-xs font-medium text-muted-foreground hover:text-foreground transition"
-        >
-          Sign in to existing school →
-        </Link>
+        <div className="flex items-center gap-3">
+          <SetupGuideTrigger
+            tourId="school-onboarding-wizard"
+            steps={ONBOARDING_WIZARD_TOUR}
+            label="Setup Guide"
+            autoOpenFirstVisit={activeStep <= 7}
+            compact
+          />
+          <Link
+            href="/login"
+            className="text-xs font-medium text-muted-foreground hover:text-foreground transition whitespace-nowrap"
+          >
+            Sign in →
+          </Link>
+        </div>
       </header>
 
       {/* ── Main Container ─────────────────────────────────────────────────── */}
@@ -159,6 +170,7 @@ function OnboardingWizardContent() {
 
             <button
               type="button"
+              data-tour-id="cta-onboard-continue"
               onClick={validateAndNext}
               className="px-6 py-2.5 text-xs font-semibold rounded-xl bg-semantic-interactive hover:bg-semantic-interactive/90 active:scale-[0.98] text-white transition inline-flex items-center gap-2 shadow-xs min-h-[44px]"
             >

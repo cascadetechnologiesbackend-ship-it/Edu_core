@@ -29,6 +29,7 @@ import {
   Languages,
   Layers,
 } from "lucide-react";
+import { InfoFlashCard } from "@/components/onboarding/InfoFlashCard";
 
 export function Step4ReviewDrawer() {
   const {
@@ -104,6 +105,14 @@ export function Step4ReviewDrawer() {
           is offered for that academic wing. Tap any chip to toggle. Zero clicks needed if defaults match your school.
         </p>
       </div>
+
+      <InfoFlashCard
+        cardId="onboard-step4-curriculum"
+        title="How Subjects, Regional Languages & PUC Streams Work"
+        what="Every language slot (L1/L2/L3) and stream subject is provisioned as a real core subject object used across timetables, homework, attendance, and exams."
+        why="Deduplicates shared subjects automatically (e.g., Physics across PCMB & PCMC) so teachers and marksheets stay clean."
+        tip="You can toggle any subject chip off/on now or refine mappings later in Academics → Subject Matrix."
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left / Main Column: Languages, PUC Streams & Wing-Wise Matrix (7 cols) */}

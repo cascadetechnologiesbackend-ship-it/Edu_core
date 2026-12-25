@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useOnboarding } from "../onboardContext";
 import { FeeHeadSetupItem } from "@/app/actions/onboard";
 import { DollarSign, Plus, X, Receipt } from "lucide-react";
+import { InfoFlashCard } from "@/components/onboarding/InfoFlashCard";
 
 export function Step5Fees() {
   const { feeHeadsList, addFeeHead, removeFeeHead } = useOnboarding();
@@ -35,6 +36,15 @@ export function Step5Fees() {
           Customize or add additional fee types as needed.
         </p>
       </div>
+
+      <InfoFlashCard
+        cardId="onboard-step5-fee-heads"
+        tone="emerald"
+        title="How Fee Heads Map to Your Accounts"
+        what="These heads define the line items on every student invoice (Tuition, Transport, Exam, Caution Deposit)."
+        why="Refundable heads like Caution Deposit post to Liabilities (not Revenue) so your Balance Sheet and Income & Expenditure stay audit-ready."
+        tip="You will enter exact rupee amounts per class in Finance → Fee Matrix right after onboarding."
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
         {feeHeadsList.map((head, idx) => (

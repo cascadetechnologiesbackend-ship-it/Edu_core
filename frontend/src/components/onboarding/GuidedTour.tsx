@@ -1,15 +1,14 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { X, ChevronRight, ChevronLeft, Sparkles, Check } from "lucide-react";
-import { GlassCard } from "@/components/ui/apple/GlassCard";
-import { AppleButton } from "@/components/ui/apple/AppleButton";
+import { useRouter } from "next/navigation";
+import {
+  SpotlightTourOverlay,
+  type SpotlightCardStep,
+} from "./SpotlightTourOverlay";
 
-export interface TourStep {
-  id: string;
-  title: string;
-  description: string;
-  targetSelector?: string;
+export interface TourStep extends SpotlightCardStep {
+  /** Legacy compatibility field retained for existing callers. */
   position?: "top" | "bottom" | "left" | "right" | "center";
 }
 
@@ -17,35 +16,109 @@ export interface GuidedTourProps {
   tourId: string;
   steps: TourStep[];
   isOpen: boolean;
+  /** When true, ignores prior completion/dismissal so users can replay via `? Guide`. */
+  forceOpen?: boolean;
   onComplete?: () => void;
   onDismiss?: () => void;
+}
+
+const RESUME_KEY = "schoolmitra_tour_resume";
+
+function readTourStatus(tourId: string): string | null {
+  try {
+    return window.localStorage.getItem(`tour_completed_${tourId}`);
+  } catch {
+    return null;
+  }
+}
+
+function writeTourStatus(tourId: string, status: "true" | "dismissed"): void {
+  try {
+    window.localStorage.setItem(`tour_completed_${tourId}`, status);
+  } catch {
+    // Ignore storage errors in private/restricted browsers.
+  }
+}
+
+function saveResumeState(tourId: string, stepIndex: number, pendingTargetId?: string): void {
+  try {
+    window.sessionStorage.setItem(
+      RESUME_KEY,
+      JSON.stringify({ tourId, stepIndex, pendingTargetId }),
+    );
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function consumeResumeState(tourId: string): { stepIndex: number } | null {
+  try {
+    const raw = window.sessionStorage.getItem(RESUME_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { tourId?: string; stepIndex?: number };
+    if (parsed?.tourId === tourId && typeof parsed.stepIndex === "number") {
+      window.sessionStorage.removeItem(RESUME_KEY);
+      return { stepIndex: Math.max(0, parsed.stepIndex) };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function clearResumeState(): void {
+  try {
+    window.sessionStorage.removeItem(RESUME_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
 }
 
 export const GuidedTour: React.FC<GuidedTourProps> = ({
   tourId,
   steps,
   isOpen,
+  forceOpen = false,
   onComplete,
   onDismiss,
 }) => {
+  const router = useRouter();
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
-  const [active, setActive] = useState(isOpen);
+  const [active, setActive] = useState(false);
 
   useEffect(() => {
-    // Check if tour was already completed
-    const isCompleted = localStorage.getItem(`tour_completed_${tourId}`);
-    if (isCompleted === "true") {
+    const resume = consumeResumeState(tourId);
+    if (resume) {
+      setCurrentStepIndex(Math.min(resume.stepIndex, Math.max(0, steps.length - 1)));
+      setActive(true);
+      return;
+    }
+
+    if (forceOpen && isOpen) {
+      setCurrentStepIndex(0);
+      setActive(true);
+      return;
+    }
+
+    if (!isOpen) {
+      setActive(false);
+      return;
+    }
+
+    const status = readTourStatus(tourId);
+    if (status === "true" || status === "dismissed") {
       setActive(false);
     } else {
-      setActive(isOpen);
+      setActive(true);
     }
-  }, [tourId, isOpen]);
+  }, [tourId, isOpen, forceOpen, steps.length]);
 
   const handleNext = useCallback(() => {
     if (currentStepIndex < steps.length - 1) {
       setCurrentStepIndex((prev) => prev + 1);
     } else {
-      localStorage.setItem(`tour_completed_${tourId}`, "true");
+      writeTourStatus(tourId, "true");
+      clearResumeState();
       setActive(false);
       onComplete?.();
     }
@@ -58,14 +131,24 @@ export const GuidedTour: React.FC<GuidedTourProps> = ({
   }, [currentStepIndex]);
 
   const handleDismiss = useCallback(() => {
-    localStorage.setItem(`tour_completed_${tourId}`, "dismissed");
+    writeTourStatus(tourId, "dismissed");
+    clearResumeState();
     setActive(false);
     onDismiss?.();
   }, [tourId, onDismiss]);
 
+  const handleActionNavigate = useCallback(
+    (href: string, targetId?: string) => {
+      saveResumeState(tourId, currentStepIndex, targetId);
+      setActive(false);
+      router.push(href);
+    },
+    [tourId, currentStepIndex, router],
+  );
+
   useEffect(() => {
+    if (!active) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!active) return;
       if (e.key === "Escape") handleDismiss();
       if (e.key === "ArrowRight") handleNext();
       if (e.key === "ArrowLeft") handlePrev();
@@ -78,92 +161,23 @@ export const GuidedTour: React.FC<GuidedTourProps> = ({
 
   const currentStep = steps[currentStepIndex];
   if (!currentStep) return null;
-  const isLastStep = currentStepIndex === steps.length - 1;
+
+  const normalizedPlacement =
+    currentStep.placement ??
+    (currentStep.position && currentStep.position !== "center"
+      ? currentStep.position
+      : "auto");
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Soft translucent backdrop */}
-      <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
-        onClick={handleDismiss}
-      />
-
-      {/* Floating Guided Card */}
-      <div className="relative z-10 w-full max-w-md animate-in fade-in zoom-in-95 duration-200">
-        <GlassCard variant="elevated" padding="lg" className="border-apple-blue/30 shadow-2xl">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-apple-blue/10 text-apple-blue flex items-center justify-center">
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <span className="text-xs font-semibold text-apple-blue uppercase tracking-wider">
-                Guided Tour • Step {currentStepIndex + 1} of {steps.length}
-              </span>
-            </div>
-            <button
-              onClick={handleDismiss}
-              className="p-1 rounded-full text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="mt-4">
-            <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
-              {currentStep.title}
-            </h3>
-            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              {currentStep.description}
-            </p>
-          </div>
-
-          {/* Stepper Progress Dots */}
-          <div className="flex items-center justify-between mt-6 pt-4 border-t border-zinc-200/60 dark:border-zinc-800/60">
-            <div className="flex items-center gap-1.5">
-              {steps.map((s, idx) => (
-                <div
-                  key={s.id}
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    idx === currentStepIndex
-                      ? "w-6 bg-apple-blue"
-                      : idx < currentStepIndex
-                      ? "w-2 bg-apple-blue/40"
-                      : "w-2 bg-zinc-200 dark:bg-zinc-800"
-                  }`}
-                />
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2">
-              {currentStepIndex > 0 && (
-                <AppleButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={handlePrev}
-                  leftIcon={<ChevronLeft className="w-3.5 h-3.5" />}
-                >
-                  Back
-                </AppleButton>
-              )}
-              <AppleButton
-                variant="primary"
-                size="sm"
-                moduleColor="blue"
-                onClick={handleNext}
-                rightIcon={
-                  isLastStep ? (
-                    <Check className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  )
-                }
-              >
-                {isLastStep ? "Got it" : "Next"}
-              </AppleButton>
-            </div>
-          </div>
-        </GlassCard>
-      </div>
-    </div>
+    <SpotlightTourOverlay
+      step={{ ...currentStep, placement: normalizedPlacement }}
+      stepIndex={currentStepIndex}
+      totalSteps={steps.length}
+      isLastStep={currentStepIndex === steps.length - 1}
+      onNext={handleNext}
+      onPrev={handlePrev}
+      onDismiss={handleDismiss}
+      onActionNavigate={handleActionNavigate}
+    />
   );
 };
