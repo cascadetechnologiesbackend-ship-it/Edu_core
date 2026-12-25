@@ -3727,29 +3727,28 @@ export async function getStaffAllocationOverview() {
     const schoolId = school.id;
 
     return await withTenant(schoolId, async (tx) => {
-      const [ctaRows, sstRows, sectionList] = await Promise.all([
-        tx.query.classTeacherAssignments.findMany({
-          where: and(
-            eq(classTeacherAssignments.schoolId, schoolId),
-            eq(classTeacherAssignments.isActive, true),
-          ),
-          with: { section: { with: { class: true } } },
-        }),
-        tx.query.sectionSubjectTeachers.findMany({
-          where: and(
-            eq(sectionSubjectTeachers.schoolId, schoolId),
-            eq(sectionSubjectTeachers.isActive, true),
-          ),
-          with: { classSubject: { with: { subject: true } } },
-        }),
-        tx.query.sections.findMany({
-          where: and(
-            eq(sections.schoolId, schoolId),
-            eq(sections.isActive, true),
-          ),
-          with: { class: true },
-        }),
-      ]);
+      // Sequential queries inside single withTenant transaction client
+      const ctaRows = await tx.query.classTeacherAssignments.findMany({
+        where: and(
+          eq(classTeacherAssignments.schoolId, schoolId),
+          eq(classTeacherAssignments.isActive, true),
+        ),
+        with: { section: { with: { class: true } } },
+      });
+      const sstRows = await tx.query.sectionSubjectTeachers.findMany({
+        where: and(
+          eq(sectionSubjectTeachers.schoolId, schoolId),
+          eq(sectionSubjectTeachers.isActive, true),
+        ),
+        with: { classSubject: { with: { subject: true } } },
+      });
+      const sectionList = await tx.query.sections.findMany({
+        where: and(
+          eq(sections.schoolId, schoolId),
+          eq(sections.isActive, true),
+        ),
+        with: { class: true },
+      });
 
       return { success: true, ctaRows, sstRows, sectionList };
     });
