@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { AppModal } from "@/components/ui/AppModal";
 import { Combobox, type ComboboxOption } from "@/components/forms/Combobox";
+import { getInitials, getSoftAvatarColor } from "@/lib/utils";
 import { INDIAN_STATES, getStateByCode } from "@/lib/reference/indiaReferenceData";
 import { createSalaryTemplate, associateSalaryTemplate } from "../actions";
 
@@ -67,7 +68,7 @@ export function TemplatesTab({
     }));
   }, []);
 
-  // Staff options for assignment (using canonical ComboboxOption description & badge)
+  // Staff options for assignment (Apple HIG person rows: avatar + Name + Designation + Code)
   const staffOptions: ComboboxOption[] = useMemo(() => {
     return staffList.map((s) => {
       const fullName = `${s.firstName || ""} ${s.lastName || ""}`.trim();
@@ -75,12 +76,15 @@ export function TemplatesTab({
       const desig = s.designation?.name || "Staff";
       const dept = s.department?.name || "";
       const label = fullName || empCode || s.email || "Staff Member";
-      const descParts = [fullName ? empCode : "", desig, dept].filter(Boolean);
+      const descParts = [desig, dept, fullName ? empCode : ""].filter(Boolean);
       return {
         value: s.id,
         label,
         badge: s.designation?.isTeaching ? "Teaching" : "Non-Teaching",
         description: descParts.join(" · "),
+        avatarInitials: getInitials(label),
+        avatarClassName: getSoftAvatarColor(label),
+        searchText: `${fullName} ${empCode} ${desig} ${dept}`,
       };
     });
   }, [staffList]);
