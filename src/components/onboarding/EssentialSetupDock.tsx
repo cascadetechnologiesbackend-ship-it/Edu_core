@@ -108,6 +108,7 @@ export function triggerCtaSpotlight(targetId: string, route?: string, title?: st
 }
 
 const DAILY_EXCLUDED_ROLES = new Set(["TEACHER", "DRIVER", "PARENT", "STUDENT"]);
+const OPTIONAL_MODULE_IDS = new Set(["staff-geofence", "library-ready", "transport-ready"]);
 
 export interface EssentialSetupDockProps {
   role?: string | null | undefined;
@@ -182,20 +183,54 @@ export function EssentialSetupDock({ role }: EssentialSetupDockProps) {
     };
   }, [fetchReadiness, isExcludedRole]);
 
+  const roleSummaryForEffect = data?.roleSummary;
+  const milestonesForEffect = data?.milestones ?? [];
+  const optionalForEffect = milestonesForEffect.filter((m) => OPTIONAL_MODULE_IDS.has(m.id));
+  const optionalDoneForEffect = optionalForEffect.filter((m) => m.completed).length;
+  const allCompleteForEffect =
+    Boolean(roleSummaryForEffect?.essentialComplete) &&
+    (optionalForEffect.length === 0 || optionalDoneForEffect === optionalForEffect.length);
+
+  useEffect(() => {
+    if (!allCompleteForEffect || celebrationHidden) return;
+    const timer = window.setTimeout(() => {
+      setCelebrationHidden(true);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [allCompleteForEffect, celebrationHidden]);
+
   if (isExcludedRole || !data) return null;
 
   const { roleSummary, milestones } = data;
   // Never distract roles with 0 required setup tasks
   if (roleSummary.totalRequiredCount === 0) return null;
 
-  // When essential setup is complete, show a compact dismissible celebration once
+  const optionalMilestones = milestones.filter((m) => OPTIONAL_MODULE_IDS.has(m.id));
+  const optionalDoneCount = optionalMilestones.filter((m) => m.completed).length;
+  const optionalTotalCount = optionalMilestones.length;
+  const optionalPercent =
+    optionalTotalCount > 0 ? Math.round((optionalDoneCount / optionalTotalCount) * 100) : 100;
+  const allComplete =
+    roleSummary.essentialComplete &&
+    (optionalTotalCount === 0 || optionalDoneCount === optionalTotalCount);
+
+  // When essential setup is complete, show a compact dismissible celebration (auto-retires when 100% optional too)
   if (roleSummary.essentialComplete) {
     if (celebrationHidden) return null;
     return (
-      <div className="fixed bottom-20 md:bottom-5 right-4 z-[55] max-w-xs">
+      <div className="fixed bottom-20 md:bottom-5 right-4 z-[55] max-w-xs print:hidden">
         <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/35 bg-card/95 backdrop-blur-xl px-3.5 py-2.5 shadow-xl text-foreground">
           <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-          <span className="text-xs font-semibold">Essential Setup Complete</span>
+          <div className="flex flex-col">
+            <span className="text-xs font-semibold">
+              {allComplete ? "School Setup 100% Complete" : "Required Setup 100% Complete"}
+            </span>
+            {!allComplete && optionalTotalCount > 0 && (
+              <span className="text-[10px] text-muted-foreground">
+                Optional modules: {optionalDoneCount}/{optionalTotalCount} ({optionalPercent}%)
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setCelebrationHidden(true)}
@@ -230,28 +265,69 @@ export function EssentialSetupDock({ role }: EssentialSetupDockProps) {
       {/* Expanded Stage Drawer */}
       {expanded && (
         <div className="w-[340px] max-w-[calc(100vw-2rem)] max-h-[68vh] flex flex-col rounded-3xl border border-border/60 bg-card/95 backdrop-blur-xl text-foreground shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <div className="p-4 border-b border-border/50 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-semantic-interactive/12 border border-semantic-interactive/25 text-semantic-interactive flex items-center justify-center shrink-0">
-                <Compass className="w-4 h-4" />
+          <div className="p-4 border-b border-border/50 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-semantic-interactive/12 border border-semantic-interactive/25 text-semantic-interactive flex items-center justify-center shrink-0">
+                  <Compass className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-foreground truncate">
+                    Essential School Setup
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {roleSummary.completedCount} of {roleSummary.totalRequiredCount} required done ({roleSummary.percent}%)
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-foreground truncate">
-                  Essential School Setup
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {roleSummary.completedCount} of {roleSummary.totalRequiredCount} required done ({roleSummary.percent}%)
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => setExpanded(false)}
+                aria-label="Minimize setup dock"
+                className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setExpanded(false)}
-              aria-label="Minimize setup dock"
-              className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition"
-            >
-              <ChevronDown className="w-4 h-4" />
-            </button>
+
+            {/* Dual Dynamic Progress Bars */}
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-semibold">
+                  <span className="text-foreground/85">Required Core Setup</span>
+                  <span className="tabular-nums text-semantic-interactive">
+                    {roleSummary.completedCount}/{roleSummary.totalRequiredCount} · {roleSummary.percent}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuenow={roleSummary.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Required Core Setup Progress">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ease-out ${
+                      roleSummary.percent >= 100 ? "bg-emerald-500" : "bg-semantic-interactive"
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(0, roleSummary.percent))}%` }}
+                  />
+                </div>
+              </div>
+
+              {optionalTotalCount > 0 && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-medium">
+                    <span className="text-muted-foreground">Optional Modules (Geofence · Library · Transport)</span>
+                    <span className="tabular-nums text-muted-foreground">
+                      {optionalDoneCount}/{optionalTotalCount} · {optionalPercent}%
+                    </span>
+                  </div>
+                  <div className="h-1 w-full rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuenow={optionalPercent} aria-valuemin={0} aria-valuemax={100} aria-label="Optional Modules Progress">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ease-out ${
+                        optionalPercent >= 100 ? "bg-emerald-500" : "bg-amber-500"
+                      }`}
+                      style={{ width: `${Math.min(100, Math.max(0, optionalPercent))}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Active Next Step Highlight */}
@@ -365,14 +441,22 @@ export function EssentialSetupDock({ role }: EssentialSetupDockProps) {
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="inline-flex items-center gap-2 rounded-full border border-semantic-interactive/40 bg-card/95 backdrop-blur-xl px-3.5 py-2 shadow-xl hover:border-semantic-interactive transition-all text-xs font-semibold text-foreground min-h-[40px]"
+        className="inline-flex items-center gap-2.5 rounded-full border border-semantic-interactive/40 bg-card/95 backdrop-blur-xl px-3.5 py-2 shadow-xl hover:border-semantic-interactive transition-all text-xs font-semibold text-foreground min-h-[40px]"
       >
-        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-semantic-interactive/12 text-semantic-interactive text-[10px] font-bold font-mono shrink-0">
-          {roleSummary.completedCount}/{roleSummary.totalRequiredCount}
+        <span className="inline-flex items-center justify-center px-2 h-6 rounded-full bg-semantic-interactive/12 text-semantic-interactive text-[10px] font-bold font-mono tabular-nums shrink-0">
+          {roleSummary.percent}%
         </span>
-        <span className="truncate max-w-[175px] sm:max-w-[220px]">
-          {nextStep ? `Next: ${nextStep.title}` : "Setup"}
-        </span>
+        <div className="flex flex-col items-start min-w-0">
+          <span className="truncate max-w-[160px] sm:max-w-[200px] leading-tight">
+            {nextStep ? `Next: ${nextStep.title}` : "Setup"}
+          </span>
+          <span className="w-28 h-1 rounded-full bg-muted overflow-hidden mt-1">
+            <span
+              className="block h-full rounded-full bg-semantic-interactive transition-all duration-500 ease-out"
+              style={{ width: `${Math.min(100, Math.max(0, roleSummary.percent))}%` }}
+            />
+          </span>
+        </div>
         {expanded ? (
           <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
         ) : (

@@ -276,6 +276,7 @@ export function QuickTimetable({
   const [activeSlot, setActiveSlot] = useState<{
     day: DayOfWeek;
     periodNumber: number;
+    periodName: string;
     startTime: string;
     endTime: string;
     existingEntry?: TimetableRecord | undefined;
@@ -311,6 +312,7 @@ export function QuickTimetable({
     setActiveSlot({
       day,
       periodNumber: period.periodNumber,
+      periodName: period.name || `Period ${period.periodNumber}`,
       startTime: period.startTime,
       endTime: period.endTime,
       existingEntry: existing,
@@ -352,8 +354,8 @@ export function QuickTimetable({
     setFormData((prev) => ({
       ...prev,
       subjectId: subjId,
-      // Auto-suggest assigned teacher for this subject
-      teacherId: cs?.assignedTeacherId || prev.teacherId,
+      // Auto-suggest assigned lead teacher for this subject (reset if none assigned)
+      teacherId: cs?.assignedTeacherId || cs?.teacher?.id || "",
     }));
   };
 
@@ -387,11 +389,11 @@ export function QuickTimetable({
         }
 
         toast.success(
-          `Period ${activeSlot.periodNumber} (${activeSlot.day.slice(0, 3)}) saved`,
+          `${activeSlot.periodName} (${activeSlot.day.slice(0, 3)}) saved`,
         );
         setSlotModalOpen(false);
         setLastActionOutcome(
-          `Saved Period ${activeSlot.periodNumber} for ${activeSlot.day.slice(0, 3)}`,
+          `Saved ${activeSlot.periodName} for ${activeSlot.day.slice(0, 3)}`,
         );
 
         if (onTimetableChanged) {
@@ -412,10 +414,10 @@ export function QuickTimetable({
     startTransition(async () => {
       try {
         await deleteTimetablePeriod(activeSlot.existingEntry!.id);
-        toast.success(`Removed Period ${activeSlot.periodNumber}`);
+        toast.success(`Removed ${activeSlot.periodName}`);
         setDeleteSlotConfirmOpen(false);
         setSlotModalOpen(false);
-        setLastActionOutcome(`Cleared Period ${activeSlot.periodNumber}`);
+        setLastActionOutcome(`Cleared ${activeSlot.periodName}`);
 
         if (onTimetableChanged) {
           onTimetableChanged();
@@ -1198,7 +1200,7 @@ export function QuickTimetable({
         size="sm"
         title={
           activeSlot
-            ? `Schedule ${activeSlot.day} • Period ${activeSlot.periodNumber}`
+            ? `Schedule ${activeSlot.day} • ${activeSlot.periodName}`
             : "Schedule Period"
         }
         footer={
@@ -1309,9 +1311,19 @@ export function QuickTimetable({
               <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>
                 <strong>Assigned Teacher:</strong>{" "}
-                {selectedClassSubject?.teacher?.email ||
-                  selectedTeacher?.email ||
-                  "None configured (set in Advanced below)"}
+                {(() => {
+                  const matched =
+                    teachers.find((t) => t.id === (selectedClassSubject?.assignedTeacherId || formData.teacherId)) ||
+                    selectedTeacher;
+                  return (
+                    matched?.name ||
+                    (selectedClassSubject?.teacher as any)?.name ||
+                    matched?.displayName ||
+                    selectedClassSubject?.teacher?.email ||
+                    selectedTeacher?.email ||
+                    "None configured (set in Advanced below)"
+                  );
+                })()}
               </span>
             </div>
           )}

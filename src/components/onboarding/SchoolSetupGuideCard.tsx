@@ -51,6 +51,13 @@ export function SchoolSetupGuideCard({ checks: _initialChecks }: SchoolSetupGuid
   const milestones: DockSetupMilestone[] = readiness?.milestones ?? [];
   const completedCount = readiness?.completedRequiredCount ?? 0;
   const totalRequiredCount = readiness?.totalRequiredCount ?? 0;
+  const requiredPercent = readiness?.percent ?? 0;
+  const optionalIds = new Set(["staff-geofence", "library-ready", "transport-ready"]);
+  const optionalMilestones = milestones.filter((m) => optionalIds.has(m.id));
+  const optionalCompletedCount = optionalMilestones.filter((m) => m.completed).length;
+  const optionalTotalCount = optionalMilestones.length;
+  const optionalPercent =
+    optionalTotalCount > 0 ? Math.round((optionalCompletedCount / optionalTotalCount) * 100) : 100;
 
   const handleGoAndShow = (milestone: DockSetupMilestone) => {
     const targetPath = milestone.route.split("?")[0] || milestone.route;
@@ -103,6 +110,62 @@ export function SchoolSetupGuideCard({ checks: _initialChecks }: SchoolSetupGuid
           autoOpenFirstVisit
         />
       </div>
+
+      {/* Dual Dynamic Progress Bars */}
+      {readiness && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl border border-border/50 bg-muted/20 p-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span className="text-foreground">Required Core Setup</span>
+              <span className={`tabular-nums ${requiredPercent >= 100 ? "text-emerald-600 dark:text-emerald-400" : "text-semantic-interactive"}`}>
+                {completedCount}/{totalRequiredCount} · {requiredPercent}%
+              </span>
+            </div>
+            <div
+              className="h-2.5 w-full rounded-full bg-muted overflow-hidden"
+              role="progressbar"
+              aria-valuenow={requiredPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Required Core Setup Progress"
+            >
+              <div
+                className={`h-full rounded-full transition-all duration-500 ease-out ${
+                  requiredPercent >= 100 ? "bg-emerald-500" : "bg-semantic-interactive"
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, requiredPercent))}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span className="text-foreground">Optional Modules</span>
+              <span className={`tabular-nums ${optionalPercent >= 100 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+                {optionalCompletedCount}/{optionalTotalCount} · {optionalPercent}%
+              </span>
+            </div>
+            <div
+              className="h-2.5 w-full rounded-full bg-muted overflow-hidden"
+              role="progressbar"
+              aria-valuenow={optionalPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Optional Modules Progress"
+            >
+              <div
+                className={`h-full rounded-full transition-all duration-500 ease-out ${
+                  optionalPercent >= 100 ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, optionalPercent))}%` }}
+              />
+            </div>
+            <p className="text-[10px] text-muted-foreground">
+              Staff Geofence · Library Catalog · Transport Fleet
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Milestone List */}
       {loadError ? (

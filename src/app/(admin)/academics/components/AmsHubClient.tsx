@@ -114,6 +114,7 @@ export default function AmsHubClient({
   mappings,
   teachers,
   rooms = [],
+  timetableCountByClass = {},
   pendingSubstitutionsCount,
   role,
   userId,
@@ -125,6 +126,7 @@ export default function AmsHubClient({
   mappings: ClassSubject[];
   teachers: Teacher[];
   rooms?: RoomOption[] | undefined;
+  timetableCountByClass?: Record<string, number> | undefined;
   pendingSubstitutionsCount: number;
   role: string;
   userId: string;
@@ -536,7 +538,10 @@ export default function AmsHubClient({
                               ? "partial"
                               : "empty"
                             : "empty",
-                          timetable: hasSubjects && hasSections ? "done" : "empty",
+                          timetable:
+                            (timetableCountByClass[cls.id] ?? 0) > 0
+                              ? "done"
+                              : "empty",
                         }}
                       />
                     </div>
