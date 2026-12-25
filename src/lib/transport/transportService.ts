@@ -1152,7 +1152,12 @@ export async function createDriverForActor(data: CreateDriverAccountInput): Prom
   }
 
   try {
-    const appBaseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3002";
+    const appBaseUrl =
+      process.env.NEXT_PUBLIC_APP_URL ||
+      (process.env.NODE_ENV === "production" ? "" : "http://localhost:3002");
+    if (!appBaseUrl) {
+      throw new Error("FATAL: NEXT_PUBLIC_APP_URL must be configured in production.");
+    }
     await sendSMSWithStatus(
       `+91${cleanMobile}`,
       `Welcome to ${school.name} Transport Team! Login at ${appBaseUrl}/login with ID: ${txRes.loginEmail} and Password: ${txRes.defaultPassword}`,

@@ -227,6 +227,14 @@ export async function getPresignedUploadUrl(
   validateUpload(contentType);
 
   if (!hasS3Credentials()) {
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_LOCAL_STORAGE_FALLBACK !== "true"
+    ) {
+      throw new Error(
+        "FATAL: S3 storage credentials are required in production (local upload fallback disabled).",
+      );
+    }
     // Local dev mode fallback: Direct upload endpoint
     return `/api/upload?key=${encodeURIComponent(key)}`;
   }
@@ -493,6 +501,14 @@ export async function uploadMultipartPart(
 ): Promise<{ PartNumber: number; ETag: string }> {
   assertSafeStorageKey(key);
   if (uploadId.startsWith("local-") || !hasS3Credentials()) {
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_LOCAL_STORAGE_FALLBACK !== "true"
+    ) {
+      throw new Error(
+        "FATAL: S3 storage credentials are required for multipart upload in production.",
+      );
+    }
     const localPath = resolveLocalStoragePath(key);
     await fs.appendFile(localPath, body);
     return { PartNumber: partNumber, ETag: `"local-part-${partNumber}"` };
@@ -520,6 +536,14 @@ export async function finishMultipartUpload(
 ): Promise<void> {
   assertSafeStorageKey(key);
   if (uploadId.startsWith("local-") || !hasS3Credentials()) {
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_LOCAL_STORAGE_FALLBACK !== "true"
+    ) {
+      throw new Error(
+        "FATAL: S3 storage credentials are required to complete multipart upload in production.",
+      );
+    }
     return;
   }
 
@@ -540,6 +564,14 @@ export async function abortMultipartUploadSafe(
   assertSafeStorageKey(key);
   try {
     if (uploadId.startsWith("local-") || !hasS3Credentials()) {
+      if (
+        process.env.NODE_ENV === "production" &&
+        process.env.ALLOW_LOCAL_STORAGE_FALLBACK !== "true"
+      ) {
+        throw new Error(
+          "FATAL: S3 storage credentials are required to abort multipart upload in production.",
+        );
+      }
       const localPath = resolveLocalStoragePath(key);
       await fs.rm(localPath, { force: true });
       return;
@@ -559,6 +591,14 @@ export async function abortMultipartUploadSafe(
 export async function deleteStorageObject(key: string): Promise<void> {
   assertSafeStorageKey(key);
   if (!hasS3Credentials()) {
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_LOCAL_STORAGE_FALLBACK !== "true"
+    ) {
+      throw new Error(
+        "FATAL: S3 storage credentials are required to delete objects in production.",
+      );
+    }
     const localPath = resolveLocalStoragePath(key);
     await fs.rm(localPath, { force: true });
     return;
@@ -581,6 +621,14 @@ export async function storageObjectExists(
     throw new Error("Access Denied: Cannot access storage key outside tenant scope.");
   }
   if (!hasS3Credentials()) {
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_LOCAL_STORAGE_FALLBACK !== "true"
+    ) {
+      throw new Error(
+        "FATAL: S3 storage credentials are required to check object existence in production.",
+      );
+    }
     const localPath = resolveLocalStoragePath(key);
     try {
       await fs.access(localPath);

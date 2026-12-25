@@ -1356,7 +1356,14 @@ export async function enrollApplicantWithWelcome(
           }
         });
 
-        const portalUrl = `${process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "http://localhost:3002"}/portal`;
+        const basePortalUrl =
+          process.env.NEXT_PUBLIC_APP_URL ||
+          process.env.NEXTAUTH_URL ||
+          (process.env.NODE_ENV === "production" ? "" : "http://localhost:3002");
+        if (!basePortalUrl) {
+          throw new Error("FATAL: NEXT_PUBLIC_APP_URL must be configured in production.");
+        }
+        const portalUrl = `${basePortalUrl.replace(/\/+$/, "")}/portal`;
         welcomeDelivery = await sendParentWelcomeNotification({
           parentEmail,
           parentMobile,

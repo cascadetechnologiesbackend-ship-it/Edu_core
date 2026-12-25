@@ -101,11 +101,18 @@ export async function checkRateLimit(
       return result === 1;
     } catch (err) {
       recordValkeyFailure(err);
-      // Fall through to in-memory sliding window fallback
+      if (process.env.NODE_ENV === "production") {
+        // Fail closed in production rather than silently degrading to per-pod memory
+        return false;
+      }
+      // Fall through to in-memory sliding window fallback (dev/test only)
     }
+  } else if (process.env.NODE_ENV === "production") {
+    // Fail closed in production when Valkey/Redis is unavailable
+    return false;
   }
 
-  // In-memory sliding window fallback
+  // In-memory sliding window fallback (dev/test only)
     const timestamps = memoryRateLimitMap.get(key) || [];
     const validTimestamps = timestamps.filter((t) => t > now - windowMs);
 

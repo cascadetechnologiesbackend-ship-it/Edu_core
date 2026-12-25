@@ -120,8 +120,8 @@ export function getRedisClient(customOptions: RedisOptions = {}): Redis {
   }
 
   if (process.env.NODE_ENV === "production" && process.env.NEXT_PHASE !== "phase-production-build") {
-    console.warn(
-      "⚠️ Warning: REDIS_URL or VALKEY_URL is not configured in production environment. Falling back to local in-memory caching and rate limiting."
+    throw new Error(
+      "FATAL: REDIS_URL or VALKEY_URL (or host+port) must be configured in production.",
     );
   }
 
