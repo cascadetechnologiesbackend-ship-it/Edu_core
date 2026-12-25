@@ -17,6 +17,7 @@ const withTenant = <T>(
 };
 import {
   schools,
+  academicCalendarEvents,
   academicYears,
   classes,
   sections,
@@ -24,7 +25,6 @@ import {
   feeHeads,
   feeStructures,
   salaryTemplates,
-  events,
   schoolProvisions,
   bellSchedule,
   timetablePeriods,
@@ -37,7 +37,7 @@ import {
   reportCardTemplates,
   auditLogs,
 } from "@schoolmitra/database/schema";
-import { eq, and, asc, desc, sql } from "drizzle-orm";
+import { eq, and, asc, desc, inArray, isNull, sql } from "drizzle-orm";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { invalidateSchoolCache } from "@/lib/schoolCache";
 import { z } from "zod";
@@ -468,11 +468,13 @@ export async function getSchoolConfigurationHealthAction(): Promise<Configuratio
       .where(eq(salaryTemplates.schoolId, school.id));
     const r7 = await client
       .select({ count: sql<number>`count(*)::int` })
-      .from(events)
+      .from(academicCalendarEvents)
       .where(
         and(
-          eq(events.schoolId, school.id),
-          eq(events.eventType, "HOLIDAY" as any),
+          eq(academicCalendarEvents.schoolId, school.id),
+          eq(academicCalendarEvents.isActive, true),
+          isNull(academicCalendarEvents.deletedAt),
+          inArray(academicCalendarEvents.eventType, ["HOLIDAY", "VACATION"]),
         ),
       );
     const r8 = await queryClient.query.schoolProvisions.findFirst({
