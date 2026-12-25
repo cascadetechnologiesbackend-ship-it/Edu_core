@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { computeMobileSearchHash } from "../auth/mobilePasswordResetService";
 import { and, desc, eq, gt, gte, isNull, ne, sql } from "drizzle-orm";
 import {
   withAuthContext,
@@ -2326,6 +2327,7 @@ export async function updateSelfProfileForActor(
     }
     if (validated.mobile) {
       userUpdates.mobileEncrypted = encryptData(validated.mobile);
+      userUpdates.mobileSearchHash = computeMobileSearchHash(validated.mobile);
     }
 
     await tx.update(users).set(userUpdates).where(eq(users.id, userId));

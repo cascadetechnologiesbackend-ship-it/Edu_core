@@ -497,3 +497,34 @@ export async function getPendingPunchOverridesForSchool(
     });
   });
 }
+
+/**
+ * Computes student attendance percentage across mixed ONCE_DAILY and EVERY_PERIOD
+ * rows by collapsing each calendar date (IST) to a single daily presence outcome,
+ * guaranteeing multi-period rows NEVER double-count or exceed 100%.
+ */
+export function computeAttendancePercentageByDistinctDate(
+  rows: Array<{ attendanceDate: Date | string; status: string }>,
+): { presentDays: number; totalDays: number; percentage: number } {
+  const byDate = new Map<string, string[]>();
+  for (const r of rows) {
+    const dt = typeof r.attendanceDate === "string" ? new Date(r.attendanceDate) : r.attendanceDate;
+    const key = getTodayIstDateString(dt);
+    const list = byDate.get(key) || [];
+    list.push(r.status);
+    byDate.set(key, list);
+  }
+  let presentDays = 0;
+  let totalDays = 0;
+  for (const statuses of byDate.values()) {
+    if (statuses.every((s) => s === "HOLIDAY")) continue;
+    totalDays++;
+    const hasPresent = statuses.some((s) => s === "PRESENT" || s === "LATE");
+    const hasHalfDay = statuses.some((s) => s === "HALF_DAY");
+    if (hasPresent) presentDays += 1;
+    else if (hasHalfDay) presentDays += 0.5;
+  }
+  if (totalDays === 0) return { presentDays: 0, totalDays: 0, percentage: 0 };
+  const percentage = Math.min(100, Math.round((presentDays / totalDays) * 1000) / 10);
+  return { presentDays, totalDays, percentage };
+}

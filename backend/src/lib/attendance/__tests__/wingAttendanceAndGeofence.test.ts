@@ -57,6 +57,7 @@ vi.mock("@/lib/pii/scanEnforcement", () => ({
 }));
 
 import {
+  computeAttendancePercentageByDistinctDate,
   computeHaversineDistanceMeters,
   getMyPunchStatus,
   getTodayIstDateString,
@@ -232,5 +233,22 @@ describe("Wing-wise attendance policy & geofenced staff punch-in", () => {
         { attendanceId: ATT_ID, decision: "APPROVED" },
       ),
     ).rejects.toThrow("FORBIDDEN");
+  });
+
+  it("collapses EVERY_PERIOD multi-row attendance per IST day so percentage never exceeds 100%", () => {
+    const rows = [
+      // 7 period rows on 2026-12-25 -> counts as 1 present day, NOT 7!
+      ...Array.from({ length: 7 }, () => ({
+        attendanceDate: new Date("2026-12-25T05:00:00.000Z"),
+        status: "PRESENT",
+      })),
+      // 1 absent day on 2026-12-26
+      { attendanceDate: new Date("2026-12-26T05:00:00.000Z"), status: "ABSENT" },
+    ];
+    const summary = computeAttendancePercentageByDistinctDate(rows);
+    expect(summary.totalDays).toBe(2);
+    expect(summary.presentDays).toBe(1);
+    expect(summary.percentage).toBe(50);
+    expect(summary.percentage).toBeLessThanOrEqual(100);
   });
 });
