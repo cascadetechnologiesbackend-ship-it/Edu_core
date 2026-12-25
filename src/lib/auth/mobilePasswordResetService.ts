@@ -333,13 +333,30 @@ export async function backfillUserMobileSearchHashes(): Promise<{
   scanned: number;
   updated: number;
 }> {
+  const { staff: staffTable, persons: personsTable } = await import(
+    "@schoolmitra/database/schema"
+  );
   const rows = await db.query.users.findMany({
     where: isNull(users.mobileSearchHash),
-    columns: { id: true, mobileEncrypted: true },
+    columns: { id: true, schoolId: true, mobileEncrypted: true },
   });
   let updated = 0;
   for (const row of rows) {
-    const mobile = safeDecrypt(row.mobileEncrypted).trim();
+    let mobile = safeDecrypt(row.mobileEncrypted).trim();
+    if (!mobile && row.schoolId) {
+      const s = await db.query.staff.findFirst({
+        where: and(eq(staffTable.schoolId, row.schoolId), eq(staffTable.userId, row.id)),
+        columns: { mobileEncrypted: true },
+      });
+      mobile = safeDecrypt(s?.mobileEncrypted).trim();
+    }
+    if (!mobile && row.schoolId) {
+      const p = await db.query.persons.findFirst({
+        where: and(eq(personsTable.schoolId, row.schoolId), eq(personsTable.userId, row.id)),
+        columns: { primaryMobileEncrypted: true },
+      });
+      mobile = safeDecrypt(p?.primaryMobileEncrypted).trim();
+    }
     const last10 = normalizeIndianMobileLast10(mobile);
     if (!/^[6-9]\d{9}$/.test(last10)) continue;
     await db
