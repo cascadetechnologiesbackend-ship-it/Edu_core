@@ -493,7 +493,7 @@ export function buildSetupMilestones(
       what: "Define your first term exam or periodic test.",
       why: "Unlocks teacher marks entry, seating allocations, and report card publishing.",
       unlocksNext: "Grading & Report Cards",
-      route: "/exams",
+      route: "/exams/new",
       navTourId: "nav-exams",
       ctaTourId: "cta-create-exam",
       ctaLabel: "Create Exam",

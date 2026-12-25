@@ -117,6 +117,7 @@ export function DepartmentsTab({
           <div className="flex items-center gap-2 self-start md:self-auto">
             <button
               type="button"
+              data-tour-id="cta-quick-add-packs"
               onClick={() => setModalType("packs")}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#007AFF]/30 bg-[#007AFF]/10 text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/15 transition-all"
             >

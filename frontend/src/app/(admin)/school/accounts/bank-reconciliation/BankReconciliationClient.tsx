@@ -406,7 +406,7 @@ export function BankReconciliationClient({
         </div>
 
         {/* Bank Account Switcher */}
-        <div className="flex items-center gap-3">
+        <div data-tour-id="cta-add-bank-account" className="flex items-center gap-3">
           <div className="text-right hidden md:block">
             <p className="text-xs text-muted-foreground">Ledger Book Balance</p>
             <p className="text-lg font-bold text-foreground">

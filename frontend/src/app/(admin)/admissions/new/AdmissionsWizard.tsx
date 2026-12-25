@@ -1514,6 +1514,7 @@ export function AdmissionsWizard({
           </button>
         ) : (
           <button
+            data-tour-id="cta-submit-admission"
             onClick={handleSubmit}
             disabled={loading}
             className="px-8 py-2.5 bg-[#34C759] dark:bg-[#30D158] hover:bg-[#248A3D] text-white font-bold rounded-xl shadow-sm transition active:scale-95 disabled:opacity-50 min-h-[44px] cursor-pointer"

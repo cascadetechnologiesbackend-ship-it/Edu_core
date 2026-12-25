@@ -1117,6 +1117,7 @@ export default function BellScheduleClient({
             </button>
             <button
               type="submit"
+              data-tour-id="cta-save-bell-schedule"
               form="bell-period-form"
               disabled={isPending || Boolean(inlineValidationError)}
               className="px-4 py-1.5 rounded-xl text-xs font-bold bg-primary text-primary-foreground disabled:opacity-50 flex items-center gap-1.5"

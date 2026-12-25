@@ -243,6 +243,7 @@ export default function TimetableGeneratorClient({
       {/* Step 1: Config */}
       {step === 1 && (
         <form
+          data-tour-id="cta-build-timetable"
           onSubmit={handleSaveAndGenerate}
           className="space-y-5 rounded-2xl border border-border/60 bg-card p-6 shadow-xs"
         >

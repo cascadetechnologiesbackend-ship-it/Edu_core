@@ -1116,6 +1116,7 @@ export function IdIssuanceConsoleClient({
           <div className="relative">
             <button
               type="button"
+              data-tour-id="cta-sync-udise"
               onClick={() => {
                 setSyncMenuOpen((v) => !v);
                 setMoreMenuOpen(false);
@@ -1186,6 +1187,7 @@ export function IdIssuanceConsoleClient({
           <div className="relative">
             <button
               type="button"
+              data-tour-id="cta-sync-udise"
               onClick={() => {
                 setMoreMenuOpen((v) => !v);
                 setSyncMenuOpen(false);

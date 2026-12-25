@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { MapPin, CheckCircle2, Loader2, SlidersHorizontal } from "lucide-react";
 import { InfoFlashCard } from "@/components/onboarding/InfoFlashCard";
+import { dispatchSetupUpdated } from "@/components/onboarding/EssentialSetupDock";
 import { trpcMutation, trpcQuery } from "@/lib/apiClient";
 import type {
   AttendanceMode,
@@ -69,6 +70,7 @@ export function AttendanceAndGeofenceSettingsCard() {
       try {
         await trpcMutation("attendance.updatePolicy", policy);
         setMsg("Wing attendance modes saved.");
+        dispatchSetupUpdated();
       } catch (e: any) {
         setErr(e?.message || "Failed to save attendance policy.");
       }
@@ -82,6 +84,7 @@ export function AttendanceAndGeofenceSettingsCard() {
       try {
         await trpcMutation("attendance.updateGeofenceConfig", geo);
         setMsg("Campus geofence settings saved.");
+        dispatchSetupUpdated();
       } catch (e: any) {
         setErr(e?.message || "Failed to save geofence settings.");
       }
@@ -195,6 +198,7 @@ export function AttendanceAndGeofenceSettingsCard() {
         <div className="flex justify-end">
           <button
             type="button"
+            data-tour-id="cta-save-attendance-policy"
             disabled={isPending}
             onClick={handleSavePolicy}
             className="min-h-[40px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
@@ -306,6 +310,7 @@ export function AttendanceAndGeofenceSettingsCard() {
         <div className="flex justify-end">
           <button
             type="button"
+            data-tour-id="cta-save-geofence"
             disabled={isPending}
             onClick={handleSaveGeofence}
             className="min-h-[40px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
