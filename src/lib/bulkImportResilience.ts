@@ -11,6 +11,7 @@
  */
 
 import { db, type Db } from "@schoolmitra/database";
+import { computeMobileSearchHash } from "./auth/mobilePasswordResetService";
 import { postFeeInvoiceAccrualVoucher } from "./erpAccountingPostingService";
 import { generateEmployeeCode, normalizeEmployeeCode } from "./sequenceGenerator";
 import {
@@ -1239,6 +1240,7 @@ export async function executeStaffImportBatch(
               schoolId,
               email: norm.email,
               mobileEncrypted: encryptData(norm.phone),
+              mobileSearchHash: norm.phone ? computeMobileSearchHash(norm.phone) : null,
               passwordHash,
               mustChangePassword: true,
               isActive: true,

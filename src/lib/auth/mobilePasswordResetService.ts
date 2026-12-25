@@ -17,7 +17,7 @@ import {
   normalizeIndianMobileLast10,
 } from "@schoolmitra/validators";
 import { getJwtSecret } from "./jwtSecret";
-import { decryptData } from "../encryption";
+import { decryptData, encryptData } from "../encryption";
 import { sendSMS } from "../sms";
 
 export const RESET_OTP_TTL_MS = 5 * 60 * 1000;
@@ -333,9 +333,11 @@ export async function backfillUserMobileSearchHashes(): Promise<{
   scanned: number;
   updated: number;
 }> {
-  const { staff: staffTable, persons: personsTable } = await import(
-    "@schoolmitra/database/schema"
-  );
+  const {
+    staff: staffTable,
+    persons: personsTable,
+    studentFamilyMembers: sfmTable,
+  } = await import("@schoolmitra/database/schema");
   const rows = await db.query.users.findMany({
     where: isNull(users.mobileSearchHash),
     columns: { id: true, schoolId: true, mobileEncrypted: true },
@@ -357,12 +359,26 @@ export async function backfillUserMobileSearchHashes(): Promise<{
       });
       mobile = safeDecrypt(p?.primaryMobileEncrypted).trim();
     }
+    if (!mobile && row.schoolId) {
+      const fam = await db.query.studentFamilyMembers.findFirst({
+        where: and(
+          eq(sfmTable.schoolId, row.schoolId),
+          eq(sfmTable.userId, row.id),
+        ),
+        columns: { mobileEncrypted: true },
+      });
+      mobile = safeDecrypt(fam?.mobileEncrypted).trim();
+    }
     const last10 = normalizeIndianMobileLast10(mobile);
     if (!/^[6-9]\d{9}$/.test(last10)) continue;
-    await db
-      .update(users)
-      .set({ mobileSearchHash: computeMobileSearchHash(last10) })
-      .where(eq(users.id, row.id));
+    const setPatch: { mobileSearchHash: string; mobileEncrypted?: string } = {
+      mobileSearchHash: computeMobileSearchHash(last10),
+    };
+    // Keep users.mobileEncrypted consistent when resolved from staff/persons/studentFamilyMembers
+    if (!row.mobileEncrypted) {
+      setPatch.mobileEncrypted = encryptData(last10);
+    }
+    await db.update(users).set(setPatch).where(eq(users.id, row.id));
     updated++;
   }
   return { scanned: rows.length, updated };

@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { withTenant } from "./tenant";
 import { uploadBufferToS3, downloadBufferFromS3 } from "./storage";
 import { decryptData, encryptData, computeSearchHash } from "./encryption";
+import { computeMobileSearchHash } from "./auth/mobilePasswordResetService";
 import { generateRoleTempPassword } from "./tempPassword";
 import { generateEmployeeCode, normalizeEmployeeCode } from "./sequenceGenerator";
 import { SchoolDocumentHeader, type SchoolInfo } from "./pdf/components/SchoolDocumentHeader";
@@ -1792,6 +1793,7 @@ async function handleImport(payload: ImportExportJobPayload): Promise<{
                       schoolId,
                       email,
                       mobileEncrypted: encryptData(cleanPhone),
+                      mobileSearchHash: cleanPhone ? computeMobileSearchHash(cleanPhone) : null,
                       passwordHash,
                       mustChangePassword: true,
                       isActive: true,

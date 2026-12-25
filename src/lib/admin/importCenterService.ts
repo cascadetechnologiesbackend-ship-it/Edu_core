@@ -2,6 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { withTenant } from "@schoolmitra/database/tenant";
 import { db, type Db } from "@schoolmitra/database";
+import { computeMobileSearchHash } from "@/lib/auth/mobilePasswordResetService";
 import {
   academicYears,
   auditLogs,
@@ -607,6 +608,7 @@ export async function commitStaffImportForActor(
             schoolId,
             email: emailNormalized,
             mobileEncrypted: encryptData(cleanMobile),
+            mobileSearchHash: cleanMobile ? computeMobileSearchHash(cleanMobile) : null,
             passwordHash,
             mustChangePassword: true,
             isActive: true,
