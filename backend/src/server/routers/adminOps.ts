@@ -22,6 +22,7 @@ import {
   triggerManualRetentionRunForActor,
   updateVendorDpaStatusForActor,
 } from "@/lib/admin/adminOpsService";
+import { getEssentialSetupReadinessForActor } from "@/lib/settings/setupReadinessService";
 import {
   commitStaffImportForActor,
   commitStudentImportForActor,
@@ -44,6 +45,10 @@ export const adminOpsRouter = createTRPCRouter({
     .query(async ({ input }) => {
       return await getDayOnePageDataForActor(input?.schoolId);
     }),
+
+  getEssentialSetupReadiness: protectedProcedure.query(async () => {
+    return await getEssentialSetupReadinessForActor();
+  }),
 
   getNotificationDeliveryHealth: protectedProcedure.query(async () => {
     return await getNotificationDeliveryHealthForActor();

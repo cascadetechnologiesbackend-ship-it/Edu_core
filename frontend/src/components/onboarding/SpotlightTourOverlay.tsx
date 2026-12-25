@@ -143,7 +143,7 @@ export function SpotlightTourOverlay({
         stopTimer = window.setTimeout(() => {
           mutationObserver?.disconnect();
           mutationObserver = null;
-        }, 1500);
+        }, 2000);
       }
     } else {
       setTargetRect(null);

@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { Sidebar, type SidebarCurrentUser } from "./Sidebar";
 import { Header } from "./Header";
 import { MobileBottomNav } from "./MobileBottomNav";
+import { EssentialSetupDock } from "@/components/onboarding/EssentialSetupDock";
+import { PendingSpotlightListener } from "@/components/onboarding/PendingSpotlightListener";
 
 interface AdminShellProps {
   children: React.ReactNode;
@@ -98,6 +100,10 @@ export function AdminShell({
         isMenuOpen={mobileMenuOpen}
         onOpenMenu={() => setMobileMenuOpen((prev) => !prev)}
       />
+
+      {/* Persistent Live Essential Setup Dock (auto-hides when complete or for daily roles) */}
+      <EssentialSetupDock role={effectiveRole} />
+      <PendingSpotlightListener />
     </div>
   );
 }
