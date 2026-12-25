@@ -38,6 +38,7 @@ import {
   withdrawApaarConsentAction,
   getAnnexure1HtmlAction,
   updateDemographicMatchAction,
+  syncAadhaarParityAction,
   getCorrectionSlipHtmlAction,
   requestApaarAction,
   recordApaarAction,
@@ -179,6 +180,11 @@ export function IdIssuanceConsoleClient({
     penNumber: string;
     stateStudentCode: string;
     udiseEnrolledUnder: string;
+    udiseTransferStatus?:
+      | "NOT_APPLICABLE"
+      | "WAITING_PREVIOUS_SCHOOL_DROPBOX"
+      | "READY_FOR_IMPORT"
+      | "IMPORTED_IN_UDISE";
     isVerifiedOverride: boolean;
     reason: string;
   } | null>(null);
@@ -216,6 +222,12 @@ export function IdIssuanceConsoleClient({
     aadhaarLast4: string;
     udiseEnrolledUnder: string;
     stateStudentCode: string;
+    nameAsPerAadhaar?: string;
+    dobAsPerAadhaar?: string;
+    genderAsPerAadhaar?: "MALE" | "FEMALE" | "OTHER";
+    syncSchoolRecord?: boolean;
+    confirmedFirstName?: string;
+    confirmedLastName?: string;
   } | null>(null);
 
   // Record APAAR / NOGEN / Mismatch Modal
@@ -424,6 +436,9 @@ export function IdIssuanceConsoleClient({
             ...(penModal.udiseEnrolledUnder
               ? { udiseEnrolledUnder: penModal.udiseEnrolledUnder }
               : {}),
+            ...(penModal.udiseTransferStatus
+              ? { udiseTransferStatus: penModal.udiseTransferStatus }
+              : {}),
           });
 
       if (!res.success) {
@@ -477,6 +492,14 @@ export function IdIssuanceConsoleClient({
   };
 
   const handlePrintAnnexure1 = (studentId: string) => {
+    if (typeof window !== "undefined") {
+      const popup = window.open(
+        `/api/students/${encodeURIComponent(studentId)}/annexure-1-pdf`,
+        "_blank",
+        "noopener,noreferrer",
+      );
+      if (popup) return;
+    }
     startTransition(async () => {
       const res = await getAnnexure1HtmlAction(studentId, "both");
       if (!res.success) {
@@ -516,6 +539,38 @@ export function IdIssuanceConsoleClient({
     if (!parityModal) return;
     setBannerError(null);
     startTransition(async () => {
+      if (
+        parityModal.nameAsPerAadhaar?.trim() &&
+        parityModal.dobAsPerAadhaar &&
+        parityModal.genderAsPerAadhaar
+      ) {
+        const syncRes = await syncAadhaarParityAction({
+          studentId: parityModal.studentId,
+          nameAsPerAadhaar: parityModal.nameAsPerAadhaar.trim(),
+          dobAsPerAadhaar: parityModal.dobAsPerAadhaar,
+          genderAsPerAadhaar: parityModal.genderAsPerAadhaar,
+          syncSchoolRecord: Boolean(parityModal.syncSchoolRecord),
+          ...(parityModal.syncSchoolRecord
+            ? {
+                confirmedFirstName: parityModal.confirmedFirstName?.trim() || "",
+                confirmedLastName: parityModal.confirmedLastName?.trim() || "",
+              }
+            : {}),
+        });
+        if (!syncRes.success) {
+          setBannerError(syncRes.error);
+          toast.error(syncRes.error);
+          return;
+        }
+        toast.success(
+          parityModal.syncSchoolRecord
+            ? "School record synced to match Aadhaar (encrypted & audit-logged)."
+            : `Aadhaar parity saved (${syncRes.demographicParityStatus}).`,
+        );
+        setParityModal(null);
+        await refreshWorkspace(selectedSectionId);
+        return;
+      }
       const res = await updateDemographicMatchAction({
         studentId: parityModal.studentId,
         aadhaarNameMatch: parityModal.aadhaarNameMatch,
@@ -1891,6 +1946,28 @@ export function IdIssuanceConsoleClient({
                     ))}
                   </select>
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1">
+                    UDISE+ Transfer Dropbox Status (For Transfer Students)
+                  </label>
+                  <select
+                    value={penModal.udiseTransferStatus || "NOT_APPLICABLE"}
+                    onChange={(e) =>
+                      setPenModal({
+                        ...penModal,
+                        udiseTransferStatus: e.target.value as any,
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-border bg-background px-3 text-sm"
+                  >
+                    <option value="NOT_APPLICABLE">Not Applicable (Fresh Admission)</option>
+                    <option value="WAITING_PREVIOUS_SCHOOL_DROPBOX">
+                      Waiting Previous School Dropbox
+                    </option>
+                    <option value="READY_FOR_IMPORT">Ready for UDISE+ Import</option>
+                    <option value="IMPORTED_IN_UDISE">Imported in UDISE+ (Verify PEN)</option>
+                  </select>
+                </div>
               </div>
             ) : (
               <div>
@@ -2276,6 +2353,129 @@ export function IdIssuanceConsoleClient({
                 </select>
               </div>
             </div>
+            {/* Side-by-Side Encrypted Aadhaar Parity Entry & 1-Click School Record Sync */}
+            <div className="rounded-xl border border-purple-500/25 bg-purple-500/5 p-3 space-y-3">
+              <p className="text-xs font-bold text-foreground">
+                Aadhaar Reference Values (AES-256-GCM Encrypted at Rest)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Name as per Aadhaar
+                  </label>
+                  <input
+                    type="text"
+                    value={parityModal.nameAsPerAadhaar || ""}
+                    onChange={(e) =>
+                      setParityModal({
+                        ...parityModal,
+                        nameAsPerAadhaar: e.target.value,
+                      })
+                    }
+                    placeholder="B. G. Vaibhava"
+                    className="w-full min-h-[38px] rounded-lg border border-border bg-background px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">
+                    DOB as per Aadhaar
+                  </label>
+                  <input
+                    type="date"
+                    value={parityModal.dobAsPerAadhaar || ""}
+                    onChange={(e) =>
+                      setParityModal({
+                        ...parityModal,
+                        dobAsPerAadhaar: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[38px] rounded-lg border border-border bg-background px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Gender as per Aadhaar
+                  </label>
+                  <select
+                    value={parityModal.genderAsPerAadhaar || "MALE"}
+                    onChange={(e) =>
+                      setParityModal({
+                        ...parityModal,
+                        genderAsPerAadhaar: e.target.value as "MALE" | "FEMALE" | "OTHER",
+                      })
+                    }
+                    className="w-full min-h-[38px] rounded-lg border border-border bg-background px-2.5 text-xs"
+                  >
+                    <option value="MALE">Male</option>
+                    <option value="FEMALE">Female</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+              </div>
+              {parityModal.nameAsPerAadhaar?.trim() && (
+                <div className="space-y-2 pt-1 border-t border-purple-500/20">
+                  <label className="flex items-center gap-2 text-xs font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(parityModal.syncSchoolRecord)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const parts = (parityModal.nameAsPerAadhaar || "").trim().split(/\s+/);
+                        setParityModal({
+                          ...parityModal,
+                          syncSchoolRecord: checked,
+                          confirmedFirstName:
+                            parityModal.confirmedFirstName || parts[0] || "",
+                          confirmedLastName:
+                            parityModal.confirmedLastName ||
+                            (parts.length > 1 ? parts.slice(1).join(" ") : parts[0] || ""),
+                        });
+                      }}
+                    />
+                    <span>1-Click Sync School Record to Match Aadhaar</span>
+                  </label>
+                  {parityModal.syncSchoolRecord && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">
+                          Confirmed First Name
+                        </label>
+                        <input
+                          type="text"
+                          value={parityModal.confirmedFirstName || ""}
+                          onChange={(e) =>
+                            setParityModal({
+                              ...parityModal,
+                              confirmedFirstName: e.target.value,
+                            })
+                          }
+                          className="w-full min-h-[36px] rounded-lg border border-border bg-background px-2.5 text-xs"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">
+                          Confirmed Last Name
+                        </label>
+                        <input
+                          type="text"
+                          value={parityModal.confirmedLastName || ""}
+                          onChange={(e) =>
+                            setParityModal({
+                              ...parityModal,
+                              confirmedLastName: e.target.value,
+                            })
+                          }
+                          className="w-full min-h-[36px] rounded-lg border border-border bg-background px-2.5 text-xs"
+                          required
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="flex justify-between gap-2 pt-2">
               {(!parityModal.aadhaarNameMatch ||
                 !parityModal.aadhaarDobMatch ||

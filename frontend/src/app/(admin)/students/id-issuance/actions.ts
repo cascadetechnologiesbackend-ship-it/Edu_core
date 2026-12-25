@@ -346,12 +346,33 @@ export async function recordPenAction(input: {
   penNumber: string;
   stateStudentCode?: string;
   udiseEnrolledUnder?: string;
+  udiseTransferStatus?:
+    | "NOT_APPLICABLE"
+    | "WAITING_PREVIOUS_SCHOOL_DROPBOX"
+    | "READY_FOR_IMPORT"
+    | "IMPORTED_IN_UDISE";
   notes?: string;
 }): Promise<any> {
   try {
     return await trpcMutation("identity.recordPen", input);
   } catch (err: any) {
     return toFailResult(err, "Unable to save PEN right now.");
+  }
+}
+
+export async function syncAadhaarParityAction(input: {
+  studentId: string;
+  nameAsPerAadhaar: string;
+  dobAsPerAadhaar: string;
+  genderAsPerAadhaar: "MALE" | "FEMALE" | "OTHER";
+  syncSchoolRecord: boolean;
+  confirmedFirstName?: string;
+  confirmedLastName?: string;
+}): Promise<any> {
+  try {
+    return await trpcMutation("students.syncAadhaarParity", input);
+  } catch (err: any) {
+    return toFailResult(err, "Unable to sync Aadhaar demographic parity.");
   }
 }
 

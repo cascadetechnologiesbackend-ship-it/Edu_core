@@ -683,6 +683,35 @@ export class StudentLifecycleEngine {
       const rawAadhaar = decryptData(application.aadhaarNumberEncrypted);
       const aadhaarLast4 = rawAadhaar ? rawAadhaar.slice(-4) : null;
 
+      // UDISE+ admission type & transfer Dropbox carryover
+      const isTransferAdmission =
+        isMidYearApp || Boolean((application as any).isTransferStudent);
+      const resolvedAdmissionType: "FRESH" | "TRANSFER" = isTransferAdmission
+        ? "TRANSFER"
+        : "FRESH";
+      const appDropboxStatus = (application as any).sdmsDropboxStatus as
+        | string
+        | null
+        | undefined;
+      const resolvedUdiseTransferStatus:
+        | "NOT_APPLICABLE"
+        | "WAITING_PREVIOUS_SCHOOL_DROPBOX"
+        | "READY_FOR_IMPORT"
+        | "IMPORTED_IN_UDISE" = !isTransferAdmission
+        ? "NOT_APPLICABLE"
+        : appDropboxStatus === "IMPORTED_TO_SCHOOL"
+          ? "IMPORTED_IN_UDISE"
+          : appDropboxStatus === "READY_FOR_IMPORT"
+            ? "READY_FOR_IMPORT"
+            : "WAITING_PREVIOUS_SCHOOL_DROPBOX";
+      const carryoverPrevUdise =
+        (application as any).previousSchoolUdiseCode?.trim() || null;
+      const carryoverPrevTcNumber =
+        (application as any).previousSchoolTcNumber?.trim() || null;
+      const carryoverPrevTcDate = (application as any).tcVerifiedAt
+        ? new Date((application as any).tcVerifiedAt).toISOString().slice(0, 10)
+        : null;
+
       // Mid-year transfer UDISE+ PEN & APAAR ID carryover validation (WP3 consolidated knownPenNumber/knownApaarId)
       const carryoverPen =
         (application as any).knownPenNumber?.trim() ||
@@ -796,6 +825,7 @@ export class StudentLifecycleEngine {
             bloodGroup: application.bloodGroup,
             category: application.category,
             motherTongue: applicantMotherTongue,
+            hasAadhaar: Boolean(aadhaarLast4),
             aadhaarLast4,
             penNumber: carryoverPen,
             penStatus: initialPenStatus,
@@ -812,7 +842,12 @@ export class StudentLifecycleEngine {
             rollNumberStatus: "PROVISIONAL",
             admissionDate: admissionDateObj,
             effectiveFromDate: effectiveFromDateVal,
+            admissionType: resolvedAdmissionType,
             previousSchool: carryoverPrevSchool,
+            previousSchoolUdiseCode: carryoverPrevUdise,
+            previousTcNumber: carryoverPrevTcNumber,
+            previousTcDate: carryoverPrevTcDate,
+            udiseTransferStatus: resolvedUdiseTransferStatus,
             previousSchoolDaysPresent: priorPresentDaysVal,
             previousSchoolWorkingDays: priorWorkingDaysVal,
             admissionApplicationId: application.id,

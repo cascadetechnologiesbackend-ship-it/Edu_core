@@ -226,7 +226,12 @@ export type RecordPenResult =
       success: true;
       studentId: string;
       penNumber: string;
-      penStatus: "VERIFIED";
+      penStatus: "VERIFIED" | "PENDING_SDMS_IMPORT";
+      udiseTransferStatus?:
+        | "NOT_APPLICABLE"
+        | "WAITING_PREVIOUS_SCHOOL_DROPBOX"
+        | "READY_FOR_IMPORT"
+        | "IMPORTED_IN_UDISE";
     }
   | {
       success: false;
@@ -247,6 +252,12 @@ export async function recordPen(
     penNumber: string;
     stateStudentCode?: string | undefined;
     udiseEnrolledUnder?: string | undefined;
+    udiseTransferStatus?:
+      | "NOT_APPLICABLE"
+      | "WAITING_PREVIOUS_SCHOOL_DROPBOX"
+      | "READY_FOR_IMPORT"
+      | "IMPORTED_IN_UDISE"
+      | undefined;
     notes?: string | undefined;
   },
   actor: IdentityActor,
@@ -339,18 +350,29 @@ export async function recordPen(
         (stu.apaarIdStatus === "CONSENT_PENDING" || stu.apaarIdStatus === "NOT_REQUESTED") &&
         hasParity;
 
+      const nextPenStatus: "VERIFIED" | "PENDING_SDMS_IMPORT" =
+        input.udiseTransferStatus === "WAITING_PREVIOUS_SCHOOL_DROPBOX" ||
+        input.udiseTransferStatus === "READY_FOR_IMPORT"
+          ? "PENDING_SDMS_IMPORT"
+          : "VERIFIED";
+
       await tx
         .update(students)
         .set({
           penNumber: cleanPen,
-          penStatus: "VERIFIED",
+          penStatus: nextPenStatus,
+          ...(input.udiseTransferStatus !== undefined
+            ? { udiseTransferStatus: input.udiseTransferStatus }
+            : {}),
           ...(input.stateStudentCode !== undefined
             ? { stateStudentCode: input.stateStudentCode.trim() || null }
             : {}),
           ...(input.udiseEnrolledUnder !== undefined
             ? { udiseEnrolledUnder: input.udiseEnrolledUnder.trim() || null }
             : {}),
-          ...(shouldAdvanceToPendingUdise ? { apaarIdStatus: "PENDING_UDISE" } : {}),
+          ...(shouldAdvanceToPendingUdise && nextPenStatus === "VERIFIED"
+            ? { apaarIdStatus: "PENDING_UDISE" }
+            : {}),
           updatedAt: now,
         })
         .where(and(eq(students.id, stu.id), eq(students.schoolId, schoolId)));
@@ -389,7 +411,10 @@ export async function recordPen(
         success: true,
         studentId: stu.id,
         penNumber: cleanPen,
-        penStatus: "VERIFIED",
+        penStatus: nextPenStatus,
+        ...(input.udiseTransferStatus !== undefined
+          ? { udiseTransferStatus: input.udiseTransferStatus }
+          : {}),
       };
     });
   } catch (err) {
