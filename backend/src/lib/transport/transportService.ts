@@ -22,6 +22,7 @@ import {
 } from "@schoolmitra/database/schema";
 import { requireAuth, requireSchool } from "@/lib/serverAuth";
 import { decryptData, encryptData } from "@/lib/encryption";
+import { computeMobileSearchHash } from "@/lib/auth/mobilePasswordResetService";
 import { assertConsent } from "@/server/middleware/consent";
 import { ConsentRequiredError } from "@/lib/dpdp";
 import { generateEmployeeCode, normalizeEmployeeCode } from "@/lib/sequenceGenerator";
@@ -1058,6 +1059,7 @@ export async function createDriverForActor(data: CreateDriverAccountInput): Prom
         schoolId: school.id,
         email: loginEmail,
         mobileEncrypted: encryptData(cleanMobile),
+        mobileSearchHash: cleanMobile ? computeMobileSearchHash(cleanMobile) : null,
         passwordHash,
         mustChangePassword: true,
         isActive: true,

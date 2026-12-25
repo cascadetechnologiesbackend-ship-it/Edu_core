@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+// @ts-expect-error JS script module without declaration file
 import { parseEnvContent } from "../../../scripts/envLoader.mjs";
 
 describe("envLoader.mjs parseEnvContent", () => {

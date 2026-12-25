@@ -43,7 +43,12 @@ export default async function ParentApaarConsentPage({
     { studentId },
   );
 
-  const locale = searchParams?.locale === "kn" ? "kn" : "en";
+  const locale: "en" | "kn" | "hi" =
+    searchParams?.locale === "kn"
+      ? "kn"
+      : searchParams?.locale === "hi"
+        ? "hi"
+        : "en";
 
   return (
     <ParentApaarConsentClient initialStatus={initialStatus} locale={locale} />

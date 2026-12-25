@@ -13,6 +13,7 @@
 import { validateStrongPassword } from "@schoolmitra/validators/passwordPolicy";
 
 import { db } from "@schoolmitra/database";
+import { computeMobileSearchHash } from "./auth/mobilePasswordResetService";
 import {
   users,
   roles,
@@ -142,6 +143,9 @@ export async function provisionOrLinkStudent(
           schoolId,
           email: studentIdentifier,
           mobileEncrypted: primaryMobile ? encryptData(primaryMobile.trim()) : null,
+          mobileSearchHash: primaryMobile
+            ? computeMobileSearchHash(primaryMobile.trim())
+            : null,
           passwordHash,
           mustChangePassword: true,
           isActive: true,

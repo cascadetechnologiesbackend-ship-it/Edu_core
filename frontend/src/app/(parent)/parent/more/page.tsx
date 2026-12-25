@@ -18,7 +18,12 @@ export default async function ParentMorePage({
 }) {
   const result = await getUnifiedParentWorkflows(searchParams?.studentId);
   const activeWardId = searchParams?.studentId || result.wards?.[0]?.id || "";
-  const locale = searchParams?.locale === "kn" ? "kn" : "en";
+  const locale =
+    searchParams?.locale === "kn"
+      ? "kn"
+      : searchParams?.locale === "hi"
+        ? "hi"
+        : "en";
 
   return (
     <div className="space-y-4">

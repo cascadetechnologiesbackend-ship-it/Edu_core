@@ -165,20 +165,47 @@ export async function getLibraryPageDataForActor() {
           })),
         }));
 
-        const issuesList = issuesRaw.map((i) => ({
-          id: i.id,
-          barcodeNumber: i.copy?.barcodeNumber || "-",
-          title: i.copy?.book?.title || "Unknown Title",
-          memberCardNumber: i.member?.memberCardNumber || "-",
-          memberName: i.member?.memberRefId
-            ? memberNameMap.get(i.member.memberRefId) ||
-              `Card ${i.member.memberCardNumber}`
-            : "Unknown Member",
-          issuedAt: i.issuedAt.toISOString(),
-          dueDate: i.dueDate.toISOString(),
-          returnedAt: i.returnedAt ? i.returnedAt.toISOString() : null,
-          status: i.status,
-        }));
+        const finesRaw = await tx
+          .select({
+            id: bookFines.id,
+            bookIssueId: bookFines.bookIssueId,
+            fineAmount: bookFines.fineAmount,
+            isPaid: bookFines.isPaid,
+          })
+          .from(bookFines)
+          .where(eq(bookFines.schoolId, school.id));
+        const fineByIssueId = new Map<
+          string,
+          { id: string; fineAmount: string; isPaid: boolean }
+        >();
+        for (const f of finesRaw) {
+          fineByIssueId.set(f.bookIssueId, {
+            id: f.id,
+            fineAmount: String(f.fineAmount),
+            isPaid: Boolean(f.isPaid),
+          });
+        }
+
+        const issuesList = issuesRaw.map((i) => {
+          const fine = fineByIssueId.get(i.id);
+          return {
+            id: i.id,
+            barcodeNumber: i.copy?.barcodeNumber || "-",
+            title: i.copy?.book?.title || "Unknown Title",
+            memberCardNumber: i.member?.memberCardNumber || "-",
+            memberName: i.member?.memberRefId
+              ? memberNameMap.get(i.member.memberRefId) ||
+                `Card ${i.member.memberCardNumber}`
+              : "Unknown Member",
+            issuedAt: i.issuedAt.toISOString(),
+            dueDate: i.dueDate.toISOString(),
+            returnedAt: i.returnedAt ? i.returnedAt.toISOString() : null,
+            status: i.status,
+            fineId: fine?.id ?? null,
+            fineAmount: fine?.fineAmount ?? null,
+            finePaid: fine?.isPaid ?? null,
+          };
+        });
 
         return {
           booksList,

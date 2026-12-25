@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Loader2,
 } from "lucide-react";
+import { StaffPunchCard } from "@/components/attendance/StaffPunchCard";
 
 const LiveMap = dynamic(() => import("@/app/(admin)/transport/LiveMap"), {
   ssr: false,
@@ -195,6 +196,9 @@ export default function DriverDashboardClient({
 
   return (
     <div className="space-y-4">
+      {/* ─── 0. Daily Staff Geofenced Attendance Punch-In ─────────────────────── */}
+      <StaffPunchCard />
+
       {/* ─── 1. Vehicle & Route Hero Card ────────────────────────────────────── */}
       <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-indigo-950/60 backdrop-blur-xl border border-white/[0.12] shadow-level-2 relative overflow-hidden">
         <div className="flex items-start justify-between">
