@@ -24,6 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { secureSignOut } from "@/lib/authClient";
+import { SetupGuideTrigger } from "@/components/onboarding/SetupGuideTrigger";
 
 interface PlatformHeaderProps {
   breadcrumbs?: { label: string; href?: string }[];
@@ -111,7 +112,10 @@ export function PlatformHeader({
 
   return (
     <>
-      <header className="header-fabric h-16 border-b border-border/80 bg-background/90 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 text-foreground">
+      <header
+        data-tour-id="cta-platform-header"
+        className="header-fabric h-16 border-b border-border/80 bg-background/90 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 text-foreground"
+      >
         {/* Left Section: Mobile Menu Trigger + Breadcrumbs */}
         <div className="flex items-center gap-2.5 min-w-0">
           {/* Hamburger trigger for phones & tablets */}
@@ -178,6 +182,9 @@ export function PlatformHeader({
               className="w-56 lg:w-64 pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/30 transition-all"
             />
           </form>
+
+          {/* Super Admin Guide Trigger */}
+          <SetupGuideTrigger role="SUPER_ADMIN" compact className="hidden sm:inline-flex" />
 
           {/* Telemetry pill */}
           <div className="hidden lg:flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/60 border border-slate-800 text-[11px] text-slate-400 font-mono">

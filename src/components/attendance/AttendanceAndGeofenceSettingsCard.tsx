@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { MapPin, CheckCircle2, Loader2, SlidersHorizontal } from "lucide-react";
+import { InfoFlashCard } from "@/components/onboarding/InfoFlashCard";
 import { trpcMutation, trpcQuery } from "@/lib/apiClient";
 import type {
   AttendanceMode,
@@ -130,6 +131,14 @@ export function AttendanceAndGeofenceSettingsCard() {
           {err}
         </div>
       )}
+
+      <InfoFlashCard
+        cardId="attendance-modes-geofence-guide"
+        title="How Wing Attendance Modes & Campus Geofence Work"
+        what="Wing modes control whether teachers take a single daily register or mark every period. Campus Geofence verifies staff GPS distance when clocking in/out on their mobile PWA."
+        why="Every Period attendance requires a configured Bell Schedule in Academics. Outside-geofence punches queue for Principal/HR override review instead of blocking staff."
+        tip="Stand inside your school office and tap Use Current Location, then set a 150–250m radius to account for indoor GPS drift."
+      />
 
       {/* Wing-Wise Attendance Modes */}
       <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4">

@@ -7,7 +7,7 @@ import { getGuideForRole } from "./guideCatalog";
 
 export interface SetupGuideTriggerProps {
   /** Role key to look up default guide steps from `guideCatalog`. */
-  role?: string | null;
+  role?: string | null | undefined;
   /** Optional explicit tourId override. */
   tourId?: string;
   /** Optional explicit steps override. */
