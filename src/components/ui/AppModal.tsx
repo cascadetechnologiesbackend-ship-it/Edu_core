@@ -4,10 +4,14 @@ import React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BackButton } from "@/components/layout/BackButton";
 
 export interface AppModalProps {
   open: boolean;
   onClose: () => void;
+  onBack?: (() => void) | undefined;
+  backLabel?: string | undefined;
+  showBack?: boolean | undefined;
   title?: React.ReactNode | undefined;
   description?: React.ReactNode | undefined;
   size?: ("sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "full") | undefined;
@@ -32,6 +36,9 @@ const sizeClasses: Record<NonNullable<AppModalProps["size"]>, string> = {
 export function AppModal({
   open,
   onClose,
+  onBack,
+  backLabel = "Back",
+  showBack,
   title,
   description,
   size = "md",
@@ -40,6 +47,9 @@ export function AppModal({
   className,
   contentClassName,
 }: AppModalProps) {
+  // Apple HIG restraint: show ‹ Back automatically on multi-step/nested modals (onBack provided)
+  // or when explicitly opted-in via showBack={true}. Avoid triple-dismiss clutter on single-step modals.
+  const shouldShowBack = showBack ?? Boolean(onBack);
   return (
     <DialogPrimitive.Root
       open={open}
@@ -66,24 +76,33 @@ export function AppModal({
             <div className="w-10 h-1.5 rounded-full bg-muted-foreground/25 mx-auto mb-3 sm:hidden shrink-0" aria-hidden="true" />
 
             {/* Header */}
-            {(title || description) && (
-              <div className="flex items-start justify-between gap-3 border-b border-border/40 pb-3.5 mb-4 shrink-0">
-                <div className="space-y-1 min-w-0 pr-2">
-                  {title && (
-                    <DialogPrimitive.Title className="text-base sm:text-lg font-semibold text-foreground tracking-tight leading-tight">
-                      {title}
-                    </DialogPrimitive.Title>
+            {(title || description || shouldShowBack) && (
+              <div className="flex items-start justify-between gap-2 border-b border-border/40 pb-3.5 mb-4 shrink-0">
+                <div className="flex items-start gap-1.5 min-w-0 flex-1 pr-2">
+                  {shouldShowBack && (
+                    <BackButton
+                      variant="modal"
+                      label={backLabel}
+                      onClick={onBack ?? onClose}
+                    />
                   )}
-                  {description && (
-                    <DialogPrimitive.Description className="text-xs text-muted-foreground">
-                      {description}
-                    </DialogPrimitive.Description>
-                  )}
+                  <div className="space-y-1 min-w-0 flex-1">
+                    {title && (
+                      <DialogPrimitive.Title className="text-base sm:text-lg font-semibold text-foreground tracking-tight leading-tight truncate">
+                        {title}
+                      </DialogPrimitive.Title>
+                    )}
+                    {description && (
+                      <DialogPrimitive.Description className="text-xs text-muted-foreground">
+                        {description}
+                      </DialogPrimitive.Description>
+                    )}
+                  </div>
                 </div>
                 <DialogPrimitive.Close
                   type="button"
                   onClick={onClose}
-                  className="rounded-xl p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition -mr-1 -mt-1 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className="rounded-xl p-2 min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition -mr-1 -mt-1 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                   aria-label="Close"
                 >
                   <X className="w-4 h-4" />
