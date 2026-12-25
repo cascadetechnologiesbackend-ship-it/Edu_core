@@ -70,16 +70,18 @@ async function resolveActiveAcademicYearId(schoolId: string): Promise<string | n
 
 async function isMultiSectionAllowed(schoolId: string): Promise<boolean> {
   try {
-    if (typeof (db.query as any)?.schools?.findFirst !== "function") {
-      return false;
-    }
-    const schoolRow = await db.query.schools.findFirst({
-      where: eq(schools.id, schoolId),
-      columns: { featureFlags: true },
+    return await withTenant(schoolId, async (tx) => {
+      if (typeof (tx.query as any)?.schools?.findFirst !== "function") {
+        return false;
+      }
+      const schoolRow = await tx.query.schools.findFirst({
+        where: eq(schools.id, schoolId),
+        columns: { featureFlags: true },
+      });
+      return Boolean(
+        (schoolRow?.featureFlags as any)?.allowMultiSectionClassTeacher === true,
+      );
     });
-    return Boolean(
-      (schoolRow?.featureFlags as any)?.allowMultiSectionClassTeacher === true,
-    );
   } catch {
     return false;
   }
@@ -100,10 +102,12 @@ export async function checkClassTeacherConflictCore(
     return null;
   }
 
-  const sec = await db.query.sections.findFirst({
-    where: and(eq(sections.id, sectionId), eq(sections.schoolId, schoolId)),
-    with: { class: true },
-  });
+  const sec = await withTenant(schoolId, async (tx) =>
+    tx.query.sections.findFirst({
+      where: and(eq(sections.id, sectionId), eq(sections.schoolId, schoolId)),
+      with: { class: true },
+    }),
+  );
 
   if (!sec) return null;
 
@@ -111,20 +115,22 @@ export async function checkClassTeacherConflictCore(
     sec.class?.academicYearId || (await resolveActiveAcademicYearId(schoolId));
   if (!academicYearId) return null;
 
-  const existing = await db.query.classTeacherAssignments.findFirst({
-    where: and(
-      eq(classTeacherAssignments.schoolId, schoolId),
-      eq(classTeacherAssignments.academicYearId, academicYearId),
-      eq(classTeacherAssignments.teacherId, teacherId),
-      eq(classTeacherAssignments.isActive, true),
-      eq(classTeacherAssignments.role, "PRIMARY"),
-    ),
-    with: {
-      section: {
-        with: { class: true },
+  const existing = await withTenant(schoolId, async (tx) =>
+    tx.query.classTeacherAssignments.findFirst({
+      where: and(
+        eq(classTeacherAssignments.schoolId, schoolId),
+        eq(classTeacherAssignments.academicYearId, academicYearId),
+        eq(classTeacherAssignments.teacherId, teacherId),
+        eq(classTeacherAssignments.isActive, true),
+        eq(classTeacherAssignments.role, "PRIMARY"),
+      ),
+      with: {
+        section: {
+          with: { class: true },
+        },
       },
-    },
-  });
+    }),
+  );
 
   if (existing && existing.sectionId !== sectionId) {
     const className = existing.section?.class?.displayName || "Grade";
@@ -152,10 +158,12 @@ export async function upsertClassTeacherAssignmentCore(
   const effectiveFromDate =
     params.effectiveFrom || new Date().toISOString().split("T")[0]!;
 
-  const sec = await db.query.sections.findFirst({
-    where: and(eq(sections.id, params.sectionId), eq(sections.schoolId, schoolId)),
-    with: { class: true },
-  });
+  const sec = await withTenant(schoolId, async (tx) =>
+    tx.query.sections.findFirst({
+      where: and(eq(sections.id, params.sectionId), eq(sections.schoolId, schoolId)),
+      with: { class: true },
+    }),
+  );
 
   if (!sec) {
     return { success: false, error: "Section not found or access denied." };
@@ -188,15 +196,17 @@ export async function upsertClassTeacherAssignmentCore(
     }
 
     if (params.checkSectionConflict) {
-      const sectionConflict = await db.query.classTeacherAssignments.findFirst({
-        where: and(
-          eq(classTeacherAssignments.schoolId, schoolId),
-          eq(classTeacherAssignments.academicYearId, academicYearId),
-          eq(classTeacherAssignments.sectionId, params.sectionId),
-          eq(classTeacherAssignments.isActive, true),
-          eq(classTeacherAssignments.role, "PRIMARY"),
-        ),
-      });
+      const sectionConflict = await withTenant(schoolId, async (tx) =>
+        tx.query.classTeacherAssignments.findFirst({
+          where: and(
+            eq(classTeacherAssignments.schoolId, schoolId),
+            eq(classTeacherAssignments.academicYearId, academicYearId),
+            eq(classTeacherAssignments.sectionId, params.sectionId),
+            eq(classTeacherAssignments.isActive, true),
+            eq(classTeacherAssignments.role, "PRIMARY"),
+          ),
+        }),
+      );
       if (sectionConflict && sectionConflict.teacherId !== params.teacherId) {
         return {
           success: false,
