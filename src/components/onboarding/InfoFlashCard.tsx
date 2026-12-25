@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Info, Lightbulb, X } from "lucide-react";
+import { ArrowRight, Info, Lightbulb, X } from "lucide-react";
+import { triggerCtaSpotlight } from "./EssentialSetupDock";
 
 export interface InfoFlashCardProps {
   /** Unique ID used for persistent dismissal in localStorage (`flash_dismissed_${cardId}`). */
@@ -15,6 +16,9 @@ export interface InfoFlashCardProps {
   className?: string;
   /** Optional `data-tour-id` anchor so spotlight tours can point directly at this callout. */
   tourId?: string;
+  /** Optional target button `data-tour-id` for a "Show me where to click" shortcut. */
+  spotTargetId?: string;
+  spotLabel?: string;
 }
 
 function readDismissed(cardId: string): boolean {
@@ -71,6 +75,8 @@ export function InfoFlashCard({
   dismissible = true,
   className = "",
   tourId,
+  spotTargetId,
+  spotLabel = "Show me where to click",
 }: InfoFlashCardProps) {
   // Start visible on SSR to avoid layout shift, then hydrate persisted state cleanly.
   const [mounted, setMounted] = useState(false);
@@ -139,6 +145,19 @@ export function InfoFlashCard({
               <Lightbulb className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${styles.icon}`} />
               <span>{tip}</span>
             </div>
+          )}
+
+          {spotTargetId && (
+            <button
+              type="button"
+              onClick={() =>
+                triggerCtaSpotlight(spotTargetId, undefined, title, what, why)
+              }
+              className={`mt-1 inline-flex items-center gap-1 text-[11px] font-semibold hover:underline ${styles.badge}`}
+            >
+              <span>{spotLabel}</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
           )}
         </div>
       </div>
