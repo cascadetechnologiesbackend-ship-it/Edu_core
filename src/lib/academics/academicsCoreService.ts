@@ -9,6 +9,7 @@ import {
   assignmentSubmissions,
   lessonPlans,
   syllabusTopics,
+  timetablePeriods,
   timetableSubstitutions,
   rooms,
   schools,
@@ -129,12 +130,39 @@ export async function getAcademicsHubPageData(actor: AcademicsActor) {
         }),
       ]);
 
+    const activePeriodRows = await tx
+      .select({ sectionId: timetablePeriods.sectionId, c: count() })
+      .from(timetablePeriods)
+      .where(
+        and(
+          eq(timetablePeriods.schoolId, schoolId),
+          eq(timetablePeriods.isActive, true),
+        ),
+      )
+      .groupBy(timetablePeriods.sectionId)
+      .catch(() => [] as Array<{ sectionId: string; c: number }>);
+
+    const periodCountBySection = new Map<string, number>();
+    for (const r of activePeriodRows) {
+      periodCountBySection.set(r.sectionId, Number(r.c ?? 0));
+    }
+
+    const timetableCountByClass: Record<string, number> = {};
+    for (const cls of classroomsList) {
+      let total = 0;
+      for (const sec of cls.sections || []) {
+        total += periodCountBySection.get(sec.id) ?? 0;
+      }
+      timetableCountByClass[cls.id] = total;
+    }
+
     return {
       classroomsList,
       subjectsList,
       mappingsList,
       pendingSubstitutionsCount: Number(pendingSubsResult[0]?.c ?? 0),
       roomsList,
+      timetableCountByClass,
     };
   });
 
@@ -151,6 +179,7 @@ export async function getAcademicsHubPageData(actor: AcademicsActor) {
     mappingsList: filteredMappings,
     pendingSubstitutionsCount: tenantData.pendingSubstitutionsCount,
     roomsList: tenantData.roomsList,
+    timetableCountByClass: tenantData.timetableCountByClass,
   };
 }
 

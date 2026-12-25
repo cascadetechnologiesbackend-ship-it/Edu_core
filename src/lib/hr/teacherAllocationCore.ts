@@ -230,7 +230,9 @@ export async function upsertClassTeacherAssignmentCore(
   let priorActiveTeacherId: string | null = null;
   const reqCtx = getClientRequestContext();
 
-  const result = await withTenant(schoolId, async (tx) => {
+  let result: UpsertClassTeacherResult;
+  try {
+    result = await withTenant(schoolId, async (tx) => {
     if (typeof (tx as any).select === "function") {
       try {
         await (tx as any)
@@ -588,6 +590,26 @@ export async function upsertClassTeacherAssignmentCore(
       return { success: true, assignmentId };
     }
   });
+  } catch (err: any) {
+    const pgCode = err?.code || err?.cause?.code;
+    if (pgCode === "23505") {
+      return {
+        success: false,
+        conflict: {
+          type: params.teacherId ? "teacher_already_assigned" : "section_has_teacher",
+          teacherId: params.teacherId || "",
+          existingSectionId: params.sectionId,
+          existingSectionName: sec.name || "",
+          existingClassName: sec.class?.displayName || "",
+          message:
+            "This assignment conflicts with an existing active class teacher record. Please refresh and confirm transfer.",
+        },
+        error:
+          "This assignment conflicts with an existing active class teacher record. Please refresh and confirm transfer.",
+      };
+    }
+    throw err;
+  }
 
   if (!(result as any).unchanged) {
     try {
