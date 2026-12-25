@@ -143,7 +143,7 @@ const ROLE_PWA_DASHBOARD_PATHS: Record<string, string> = {
  * Stewardship Studio, and HR onboarding confirmation cards.
  */
 export function getRolePwaInstallUrl(role: string, baseUrl: string): string {
-  const cleanBase = (baseUrl || "http://localhost:3002").replace(/\/+$/, "");
+  const cleanBase = (baseUrl || "").replace(/\/+$/, "");
   const path = ROLE_PWA_DASHBOARD_PATHS[role.toUpperCase()] || "/dashboard";
   return `${cleanBase}${path}?install=1`;
 }

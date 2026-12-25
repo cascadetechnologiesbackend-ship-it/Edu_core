@@ -575,7 +575,8 @@ export function SubstitutionCard({
                           <input
                             type="checkbox"
                             checked={isSelected}
-                            onChange={() => {}}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() => togglePeriodSelection(p.id)}
                             className="rounded border-border text-emerald-500 focus:ring-0"
                           />
                         </div>

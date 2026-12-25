@@ -35,13 +35,16 @@ export function maskMobileNumber(raw?: string | null): string | null {
 }
 
 function resolveAppBaseUrl(override?: string): string {
-  return (
+  const base =
     override ||
     process.env.NEXT_PUBLIC_APP_URL ||
     process.env.APP_URL ||
     process.env.NEXT_PUBLIC_PWA_URL ||
-    "http://localhost:3002"
-  ).replace(/\/+$/, "");
+    (process.env.NODE_ENV === "production" ? "" : "http://localhost:3002");
+  if (!base) {
+    throw new Error("FATAL: NEXT_PUBLIC_APP_URL (or APP_URL) must be configured in production.");
+  }
+  return base.replace(/\/+$/, "");
 }
 
 /**

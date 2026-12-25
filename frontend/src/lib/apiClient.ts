@@ -48,7 +48,12 @@ export function getBackendInternalUrl(): string {
   const raw =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
-    "http://127.0.0.1:4000";
+    (process.env.NODE_ENV === "production" ? "" : "http://127.0.0.1:4000");
+  if (!raw) {
+    throw new Error(
+      "FATAL: BACKEND_INTERNAL_URL or NEXT_PUBLIC_API_URL must be configured in production.",
+    );
+  }
   return raw.replace(/\/+$/, "");
 }
 

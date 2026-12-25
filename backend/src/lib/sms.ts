@@ -113,8 +113,11 @@ export async function sendSMSWithStatus(
 ): Promise<SmsDeliveryResult> {
   const formattedMobile = normalizeIndianMobile(mobileNumber);
 
-  // Demo mode safeguard: short-circuit synthetic demo numbers (+91 981100xxxx, +91 980000xxxx)
-  if (formattedMobile.startsWith("+91981100") || formattedMobile.startsWith("+91980000")) {
+  // Demo mode safeguard (dev/test ONLY — never short-circuit in production)
+  if (
+    process.env.NODE_ENV !== "production" &&
+    (formattedMobile.startsWith("+91981100") || formattedMobile.startsWith("+91980000"))
+  ) {
     const redactedMsg = message.replace(/(Temp\s*[Pp]assword\s*:\s*)\S+/g, "$1[REDACTED]");
     console.log("[SMS DEMO SHORT-CIRCUIT]", { mobile: formattedMobile, message: redactedMsg });
     return {

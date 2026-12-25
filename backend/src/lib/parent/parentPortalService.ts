@@ -1,4 +1,5 @@
 import { createHash, randomInt, timingSafeEqual } from "crypto";
+import { ephemeralDelete, ephemeralGet, ephemeralSet } from "@/lib/security/ephemeralStore";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@schoolmitra/database";
 import {
@@ -876,18 +877,11 @@ export async function generateConsentChangeOtpForActor(
     const otpHash = createHash("sha256")
       .update(`${session.user.id}:${studentId}:${purposeId}:${generatedOtp}`)
       .digest("hex");
-    const g = globalThis as unknown as {
-      __dpdpOtpStore?: Map<
-        string,
-        { hash: string; expiresAt: number; attempts: number }
-      >;
-    };
-    if (!g.__dpdpOtpStore) g.__dpdpOtpStore = new Map();
-    g.__dpdpOtpStore.set(`${session.user.id}:${studentId}:${purposeId}`, {
-      hash: otpHash,
-      expiresAt: Date.now() + 5 * 60 * 1000,
-      attempts: 0,
-    });
+    await ephemeralSet(
+      `dpdp-otp:${session.user.id}:${studentId}:${purposeId}`,
+      JSON.stringify({ hash: otpHash, expiresAt: Date.now() + 5 * 60 * 1000, attempts: 0 }),
+      5 * 60,
+    );
 
     const sent = await sendSMS(
       parentMobile,
@@ -955,16 +949,13 @@ export async function submitConsentChangeForActor(input: {
         }
       }
 
-      const g = globalThis as unknown as {
-        __dpdpOtpStore?: Map<
-          string,
-          { hash: string; expiresAt: number; attempts: number }
-        >;
-      };
-      const otpKey = `${parentUserId}:${input.studentId}:${input.purposeId}`;
-      const otpRecord = g.__dpdpOtpStore?.get(otpKey);
+      const otpKey = `dpdp-otp:${parentUserId}:${input.studentId}:${input.purposeId}`;
+      const rawOtp = await ephemeralGet(otpKey);
+      const otpRecord = rawOtp
+        ? (JSON.parse(rawOtp) as { hash: string; expiresAt: number; attempts: number })
+        : null;
       if (!otpRecord || Date.now() > otpRecord.expiresAt) {
-        g.__dpdpOtpStore?.delete(otpKey);
+        await ephemeralDelete(otpKey);
         return {
           success: false,
           message: "OTP has expired or was not requested. Please request a new OTP.",
@@ -972,12 +963,17 @@ export async function submitConsentChangeForActor(input: {
       }
       otpRecord.attempts += 1;
       if (otpRecord.attempts > 5) {
-        g.__dpdpOtpStore?.delete(otpKey);
+        await ephemeralDelete(otpKey);
         return {
           success: false,
           message: "Too many invalid OTP attempts. Please request a new OTP.",
         };
       }
+      await ephemeralSet(
+        otpKey,
+        JSON.stringify(otpRecord),
+        Math.max(1, Math.ceil((otpRecord.expiresAt - Date.now()) / 1000)),
+      );
       const candidateHash = createHash("sha256")
         .update(
           `${parentUserId}:${input.studentId}:${input.purposeId}:${input.otpCode.trim()}`,
@@ -991,7 +987,7 @@ export async function submitConsentChangeForActor(input: {
       ) {
         return { success: false, message: "Invalid OTP code. Please try again." };
       }
-      g.__dpdpOtpStore?.delete(otpKey);
+      await ephemeralDelete(otpKey);
 
       if (!input.granted) {
         await tx

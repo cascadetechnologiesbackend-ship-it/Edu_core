@@ -205,11 +205,16 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
     keepAliveTimeout: 65_000,
   });
 
-  const allowedOrigins = (
+  const rawOrigins =
     process.env.CORS_ORIGIN ||
     process.env.NEXT_PUBLIC_APP_URL ||
-    "http://localhost:3002"
-  )
+    (process.env.NODE_ENV === "production" ? "" : "http://localhost:3002");
+  if (process.env.NODE_ENV === "production" && !rawOrigins.trim()) {
+    throw new Error(
+      "FATAL: CORS_ORIGIN or NEXT_PUBLIC_APP_URL must be configured in production.",
+    );
+  }
+  const allowedOrigins = rawOrigins
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
@@ -232,7 +237,7 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
   await app.register(fastifyRateLimit, {
     max: process.env.NODE_ENV === "test" ? 10_000 : 300,
     timeWindow: "1 minute",
-    skipOnError: true,
+    skipOnError: process.env.NODE_ENV !== "production",
     redis: redis.status === "ready" ? redis : undefined,
     allowList: (req) => {
       if (!localBenchBypass || process.env.NODE_ENV === "production") return false;

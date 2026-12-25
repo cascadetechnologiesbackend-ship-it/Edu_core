@@ -121,8 +121,7 @@ export function evaluateMiddlewareRequest(params: {
     pathname.startsWith("/api/health") ||
     pathname.startsWith("/api/version") ||
     pathname.startsWith("/api/telemetry") ||
-    pathname.startsWith("/api/pincode") ||
-    pathname.startsWith("/api/demo")
+    pathname.startsWith("/api/pincode")
   ) {
     return { action: "allow" };
   }

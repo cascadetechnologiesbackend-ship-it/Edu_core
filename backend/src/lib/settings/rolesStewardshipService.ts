@@ -769,7 +769,10 @@ export async function resetStaffCredentialAction(input: {
       process.env.NEXT_PUBLIC_APP_URL ||
       process.env.APP_URL ||
       process.env.NEXT_PUBLIC_PWA_URL ||
-      "http://localhost:3002";
+      (process.env.NODE_ENV === "production" ? "" : "http://localhost:3002");
+    if (!baseUrl) {
+      throw new Error("FATAL: NEXT_PUBLIC_APP_URL (or APP_URL) must be configured in production.");
+    }
     const cleanPhone = phone.replace(/\D/g, "").slice(-10);
     const installUrl = getRolePwaInstallUrl(primaryRole, baseUrl);
 
