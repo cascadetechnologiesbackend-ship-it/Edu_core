@@ -735,7 +735,7 @@ export async function getEssentialSetupReadinessForActor(): Promise<EssentialSet
         ) AS routes_count,
         (
           SELECT COUNT(*)::int FROM ${routeStops} rs
-          WHERE rs.school_id = ${schoolId}::uuid AND rs.is_active = true
+          WHERE rs.school_id = ${schoolId}::uuid
         ) AS route_stops_count,
         (
           (
