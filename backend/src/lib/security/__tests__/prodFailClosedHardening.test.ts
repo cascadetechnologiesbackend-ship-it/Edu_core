@@ -11,6 +11,8 @@ import { getRedisClient } from "../../redisConnection";
 import { sendSMSWithStatus } from "../../sms";
 import { sendEmail } from "../../email";
 import { getPresignedUploadUrl, deleteStorageObject } from "../../storage";
+import { requestMobileResetOtp } from "../../auth/mobilePasswordResetService";
+import { submitDigitalApaarConsentForParent } from "../../students/parentDigitalConsentService";
 
 describe("Production Fail-Closed Hardening (P0 + P1)", () => {
   const origEnv = { ...process.env };
@@ -106,5 +108,36 @@ describe("Production Fail-Closed Hardening (P0 + P1)", () => {
     await expect(deleteStorageObject("school/doc.pdf")).rejects.toThrow(
       /S3 storage credentials/,
     );
+  });
+
+  it("mobilePasswordResetService and parentDigitalConsentService fail closed via ephemeralStore in production without Redis", async () => {
+    process.env.NODE_ENV = "production";
+    delete process.env.NEXT_PHASE;
+    delete process.env.REDIS_URL;
+    delete process.env.VALKEY_URL;
+    delete process.env.REDIS_HOST;
+    delete process.env.VALKEY_HOST;
+
+    await expect(
+      requestMobileResetOtp({ mobile: "9876543210" }),
+    ).rejects.toThrow(/REDIS_URL|VALKEY_URL/);
+
+    await expect(
+      submitDigitalApaarConsentForParent(
+        "00000000-0000-0000-0000-000000000001",
+        {
+          userId: "00000000-0000-0000-0000-000000000002",
+          email: "parent@example.com",
+          role: "PARENT",
+        },
+        {
+          studentId: "00000000-0000-0000-0000-000000000003",
+          choice: "GRANTED",
+          otp: "123456",
+          detailsMatchConfirmed: true,
+          locale: "en",
+        },
+      ),
+    ).rejects.toThrow(/REDIS_URL|VALKEY_URL/);
   });
 });
