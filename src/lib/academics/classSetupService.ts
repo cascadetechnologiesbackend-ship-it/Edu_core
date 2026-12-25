@@ -623,7 +623,8 @@ export async function getClassHubPageData(actor: AcademicsActor, classId: string
       const fullName = `${firstName} ${lastName}`.trim();
 
       const sInvoices = invoices.filter((inv) => inv.studentId === s.id);
-      let feeStatus: "PAID" | "DUE" | "DEFAULTER" = "PAID";
+      let feeStatus: "PAID" | "DUE" | "DEFAULTER" | "UNBILLED" =
+        sInvoices.length === 0 ? "UNBILLED" : "PAID";
       for (const inv of sInvoices) {
         const bal = parseFloat(inv.balanceAmount || "0");
         if (bal > 0) {
