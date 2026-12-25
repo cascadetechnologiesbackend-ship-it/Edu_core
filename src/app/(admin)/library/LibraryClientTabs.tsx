@@ -23,6 +23,7 @@ import {
   registerLibraryMember,
   issueBook,
   returnBook,
+  settleFine,
 } from "./actions";
 
 interface BookCatalog {
@@ -63,6 +64,9 @@ interface BookIssue {
   dueDate: string;
   returnedAt: string | null;
   status: string;
+  fineId?: string | null;
+  fineAmount?: string | null;
+  finePaid?: boolean | null;
 }
 
 interface LibraryClientTabsProps {
@@ -112,7 +116,27 @@ export default function LibraryClientTabs({
   const [bookModalOpen, setBookModalOpen] = useState(false);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [settlingId, setSettlingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const canSettleFine = ["LIBRARIAN", "SCHOOL_ADMIN", "SUPER_ADMIN", "PRINCIPAL"].includes(role);
+
+  async function handleSettleFine(fineId: string) {
+    if (settlingId) return;
+    setSettlingId(fineId);
+    try {
+      const res = await settleFine({ fineId, settlementType: "COLLECTED" });
+      if (res?.success) {
+        toast.success("Library fine settled and posted to accounting.");
+        router.refresh();
+      } else {
+        toast.error(res?.message || "Failed to settle fine.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Error settling fine.");
+    } finally {
+      setSettlingId(null);
+    }
+  }
 
   // Forms States
   const [newBook, setNewBook] = useState({
@@ -644,6 +668,7 @@ export default function LibraryClientTabs({
                 <th className="p-4">Due Date</th>
                 <th className="p-4">Returned Date</th>
                 <th className="p-4">Status</th>
+                <th className="p-4">Fine / Action</th>
               </tr>
             </thead>
             <tbody className="text-sm divide-y divide-border">
@@ -682,6 +707,32 @@ export default function LibraryClientTabs({
                     >
                       {i.status}
                     </span>
+                  </td>
+                  <td className="p-4">
+                    {i.fineId && Number(i.fineAmount || 0) > 0 ? (
+                      i.finePaid ? (
+                        <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                          ₹{Number(i.fineAmount).toFixed(0)} · Paid
+                        </span>
+                      ) : canSettleFine ? (
+                        <button
+                          type="button"
+                          disabled={settlingId === i.fineId}
+                          onClick={() => handleSettleFine(i.fineId!)}
+                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition"
+                        >
+                          {settlingId === i.fineId
+                            ? "Settling..."
+                            : `Settle ₹${Number(i.fineAmount).toFixed(0)}`}
+                        </button>
+                      ) : (
+                        <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                          ₹{Number(i.fineAmount).toFixed(0)} · Unpaid
+                        </span>
+                      )
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
                   </td>
                 </tr>
               ))}

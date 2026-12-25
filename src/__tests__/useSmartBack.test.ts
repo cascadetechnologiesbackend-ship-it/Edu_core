@@ -13,7 +13,9 @@ describe("useSmartBack role-aware navigation helpers", () => {
     expect(isRoleRootDashboard("/school/fees-dashboard", "ACCOUNTANT")).toBe(true);
     expect(isRoleRootDashboard("/school/fees-dashboard", "SCHOOL_ADMIN")).toBe(false);
     expect(isRoleRootDashboard("/library", "LIBRARIAN")).toBe(true);
+    expect(isRoleRootDashboard("/librarian/dashboard", "LIBRARIAN")).toBe(true);
     expect(isRoleRootDashboard("/transport", "TRANSPORT_MANAGER")).toBe(true);
+    expect(isRoleRootDashboard("/transport/dashboard", "TRANSPORT_MANAGER")).toBe(true);
     expect(isRoleRootDashboard("/exams", "EXAM_COORDINATOR")).toBe(true);
     expect(isRoleRootDashboard("/teacher/dashboard", "TEACHER")).toBe(true);
     expect(isRoleRootDashboard("/teacher/homework", "TEACHER")).toBe(false);
@@ -40,6 +42,8 @@ describe("useSmartBack role-aware navigation helpers", () => {
     expect(resolveParentFallbackHref("/parent/profile", "PARENT")).toBe("/parent/dashboard");
     expect(resolveParentFallbackHref("/student/timetable", "STUDENT")).toBe("/student/dashboard");
     expect(resolveParentFallbackHref("/driver/profile", "DRIVER")).toBe("/driver/dashboard");
+    expect(resolveParentFallbackHref("/librarian/profile", "LIBRARIAN")).toBe("/librarian/dashboard");
+    expect(resolveParentFallbackHref("/transport-manager/manage", "TRANSPORT_MANAGER")).toBe("/transport/dashboard");
     expect(resolveParentFallbackHref("/super-admin/schools", "SUPER_ADMIN")).toBe(
       "/super-admin/dashboard",
     );

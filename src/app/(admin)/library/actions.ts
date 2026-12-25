@@ -54,3 +54,14 @@ export async function returnBook(data: {
     message?: string;
   }>("library.returnBook", data);
 }
+
+export async function settleFine(data: {
+  fineId: string;
+  settlementType: "COLLECTED" | "WAIVED";
+  reason?: string;
+}) {
+  return await serverTrpcMutation<{
+    success: boolean;
+    message?: string;
+  }>("library.settleFine", data);
+}

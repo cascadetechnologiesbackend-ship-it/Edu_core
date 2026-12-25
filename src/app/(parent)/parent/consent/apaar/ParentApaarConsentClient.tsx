@@ -88,6 +88,41 @@ const COPY = {
     alreadyWithdrawn: "ಸಮ್ಮತಿ ಹಿಂಪಡೆಯಲಾಗಿದೆ",
     optOutNoPenalty: "ಯಾವುದೇ ದಂಡವಿಲ್ಲ. ಪ್ರವೇಶ, ಹಾಜರಾತಿ ಮತ್ತು ಪರೀಕ್ಷೆಗಳು ಸಾಮಾನ್ಯವಾಗಿರುತ್ತವೆ.",
   },
+  hi: {
+    back: "डैशबोर्ड पर वापस जाएं",
+    title: "APAAR आईडी सहमति",
+    subtitle: "शिक्षा मंत्रालय · DPDP अधिनियम 2023",
+    whatTitle: "APAAR क्या है?",
+    bullet1: "रिपोर्ट कार्ड, टीसी और अंकपत्र रखने के लिए आजीवन डिजिलॉकर शैक्षणिक आईडी।",
+    bullet2: "छात्र की पहचान सत्यापित करने हेतु केवल शिक्षा मंत्रालय (UDISE+) के साथ साझा किया जाता है।",
+    bullet3: "पूरी तरह वैकल्पिक — बिना किसी दंड के आप मना कर सकते हैं या सहमति वापस ले सकते हैं।",
+    wardDetails: "छात्र विवरण (आधार से मिलान करें)",
+    mismatchToggle: "नाम की वर्तनी या जन्मतिथि आधार से मेल नहीं खाती",
+    mismatchPlaceholder: "संक्षेप में लिखें कि क्या सुधार करना है (आधार या फोन नंबर न लिखें)",
+    continue: "आगे बढ़ें",
+    chooseTitle: "अपना विकल्प चुनें",
+    chooseSub: "दोनों विकल्पों का समान महत्व है। मना करने पर कोई शैक्षणिक या शुल्क दंड नहीं है।",
+    optionATitle: "विकल्प A — सहमति दें",
+    optionADesc: "UDISE+ के माध्यम से मेरे बच्चे का APAAR आईडी बनाने की अनुमति दें।",
+    optionBTitle: "विकल्प B — मना करें (ऑप्ट-आउट)",
+    optionBDesc: "APAAR आईडी न बनाएं। कोई दंड नहीं — प्रवेश, उपस्थिति और परीक्षा अप्रभावित रहेंगी।",
+    otpTitle: "वन-टाइम कोड से सत्यापित करें",
+    sendOtp: "सत्यापन कोड भेजें",
+    resendOtp: "कोड पुनः भेजें",
+    otpSentTo: "6-अंकीय कोड भेजा गया:",
+    otpPlaceholder: "6-अंकीय कोड दर्ज करें",
+    confirmBox: "मैं पुष्टि करता/करती हूं कि मैं इस छात्र का माता-पिता / कानूनी अभिभावक हूं और यह निर्णय स्वैच्छिक है।",
+    submitBtn: "पुष्टि करें और सहेजें",
+    receiptTitle: "प्रतिक्रिया दर्ज की गई",
+    downloadReceipt: "हस्ताक्षरित अनुबंध-1 रसीद डाउनलोड करें",
+    withdrawLink: "किसी भी समय सहमति वापस लें या बदलें",
+    withdrawTitle: "APAAR सहमति वापस लें",
+    withdrawNote: "सहमति वापस लेते ही लंबित APAAR प्रक्रिया तुरंत रोक दी जाएगी।",
+    alreadyGranted: "सहमति प्रदान की गई",
+    alreadyOptedOut: "ऑप्ट-आउट (कोई दंड नहीं)",
+    alreadyWithdrawn: "सहमति वापस ली गई",
+    optOutNoPenalty: "कोई दंड लागू नहीं होता। आपके बच्चे का प्रवेश, उपस्थिति और परीक्षाएं पूरी तरह अप्रभावित रहेंगी।",
+  },
 } as const;
 
 export function ParentApaarConsentClient({
@@ -95,9 +130,9 @@ export function ParentApaarConsentClient({
   locale = "en",
 }: {
   initialStatus: WardApaarConsentStatus;
-  locale?: "en" | "kn";
+  locale?: "en" | "kn" | "hi";
 }) {
-  const t = COPY[locale === "kn" ? "kn" : "en"];
+  const t = COPY[locale === "kn" ? "kn" : locale === "hi" ? "hi" : "en"];
   const [status, setStatus] = useState<WardApaarConsentStatus>(initialStatus);
   const [isPending, startTransition] = useTransition();
 
@@ -172,7 +207,7 @@ export function ParentApaarConsentClient({
         ...(mismatchFlag && mismatchNote.trim()
           ? { mismatchNote: mismatchNote.trim() }
           : {}),
-        locale,
+        locale: locale === "kn" ? "kn" : "en",
       });
       if (!res.success) {
         setError(res.error);

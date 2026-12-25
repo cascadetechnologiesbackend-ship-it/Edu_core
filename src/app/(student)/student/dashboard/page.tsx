@@ -32,6 +32,9 @@ export default async function StudentDashboardPage({
     redirect("/login");
   }
   const role = authRes.user.role;
+  if (role === "PARENT") {
+    redirect("/parent/dashboard");
+  }
   const studentIdParam = searchParams?.studentId;
 
   const data = await serverTrpcQuery<

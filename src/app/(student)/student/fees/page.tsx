@@ -1,6 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import React from "react";
+import { redirect } from "next/navigation";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import { getStudentFeesAction } from "./feesActions";
 import { StudentFeesClient } from "@/components/student/fees/StudentFeesClient";
 import { ShieldAlert } from "lucide-react";
@@ -15,6 +17,10 @@ export default async function StudentFeesPage({
 }: {
   searchParams?: { studentId?: string };
 }) {
+  const authRes = await getBackendServerAuth();
+  if (authRes?.user?.role === "PARENT") {
+    redirect("/parent/dashboard");
+  }
   const result = await getStudentFeesAction(searchParams?.studentId);
 
   if (!result.success) {

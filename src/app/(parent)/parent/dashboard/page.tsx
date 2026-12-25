@@ -71,11 +71,18 @@ export default async function ParentDashboardPage({
     }
   }
 
+  const activeLocale =
+    searchParams?.locale === "kn" || data.locale === "kn"
+      ? "kn"
+      : searchParams?.locale === "hi" || data.locale === "hi"
+        ? "hi"
+        : "en";
+
   return (
     <div className="py-2 space-y-4">
       {apaarConsentPending && data.currentStudent?.id && (
         <Link
-          href={`/parent/consent/apaar?studentId=${encodeURIComponent(data.currentStudent.id)}&locale=${data.locale === "kn" ? "kn" : "en"}`}
+          href={`/parent/consent/apaar?studentId=${encodeURIComponent(data.currentStudent.id)}&locale=${activeLocale}`}
           prefetch={false}
           className="flex items-center justify-between rounded-2xl border border-blue-500/30 bg-blue-500/10 px-4 py-3.5 hover:bg-blue-500/15 transition-colors"
         >

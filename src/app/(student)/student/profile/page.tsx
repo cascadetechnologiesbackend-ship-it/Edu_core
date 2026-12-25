@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { getBackendServerAuth } from "@/lib/serverApiClient";
 import { getSelfProfileAction } from "@/app/actions/profile";
 import { UserProfileView } from "@/components/profile/UserProfileView";
 
@@ -11,6 +12,10 @@ export const metadata = {
 };
 
 export default async function StudentProfilePage() {
+  const authRes = await getBackendServerAuth();
+  if (authRes?.user?.role === "PARENT") {
+    redirect("/parent/dashboard");
+  }
   const result = await getSelfProfileAction();
 
   if (!result.success || !result.profile) {
