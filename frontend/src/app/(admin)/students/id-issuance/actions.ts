@@ -57,6 +57,8 @@ export interface SectionStudentIdentityRow {
     | "FAILED";
   apaarConsentStatus: "NOT_COLLECTED" | "GRANTED" | "OPTED_OUT";
   apaarConsentChoice: "OPTION_A_CONSENT" | "OPTION_B_REFUSED" | "WITHDRAWN" | null;
+  latestConsentChannel?: "PARENT_PWA_OTP" | "PAPER" | null;
+  hasParentMismatchFlag?: boolean;
   apaarConsentDate: string | null;
   thirdPartyServicesOptIn: boolean;
   isSelfConsent: boolean;

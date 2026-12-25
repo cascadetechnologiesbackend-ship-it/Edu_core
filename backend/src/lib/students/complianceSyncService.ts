@@ -18,6 +18,7 @@ import {
   formatDateDDMMYYYY,
   sanitizeCsvFormulaCell,
 } from "./complianceStateMachine";
+import { stripParentMismatchFlag } from "./parentDigitalConsentService";
 
 const COMPLIANCE_ROLES = new Set(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"]);
 
@@ -124,6 +125,9 @@ export async function syncStudentToAadhaarParity(
     patch.aadhaarDobMatch = state.aadhaarDobMatch;
     patch.aadhaarGenderMatch = state.aadhaarGenderMatch;
     patch.apaarIdStatus = state.apaarIdStatus;
+    if (state.demographicParityStatus === "MATCHED") {
+      patch.apaarNotes = stripParentMismatchFlag(existing.apaarNotes);
+    }
 
     await tx
       .update(students)

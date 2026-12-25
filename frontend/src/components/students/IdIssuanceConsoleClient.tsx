@@ -1599,6 +1599,18 @@ export function IdIssuanceConsoleClient({
                         <span className="font-medium text-foreground">
                           {status.plainStatus}
                         </span>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          {stu.latestConsentChannel === "PARENT_PWA_OTP" && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                              Digital · OTP Verified
+                            </span>
+                          )}
+                          {stu.hasParentMismatchFlag && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200">
+                              Parent Flagged Mismatch
+                            </span>
+                          )}
+                        </div>
                         {stu.penNumber && (
                           <span className="block text-[11px] text-muted-foreground font-mono mt-0.5">
                             PEN: {stu.penNumber}

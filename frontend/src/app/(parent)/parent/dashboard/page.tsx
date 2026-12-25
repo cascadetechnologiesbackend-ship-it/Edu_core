@@ -58,8 +58,41 @@ export default async function ParentDashboardPage({
     );
   }
 
+  let apaarConsentPending = false;
+  if (data.currentStudent?.id && !data.isPreviewNonParent) {
+    try {
+      const apaarStatus = await serverTrpcQuery<any>(
+        "parent.getWardApaarConsentStatus",
+        { studentId: data.currentStudent.id },
+      );
+      apaarConsentPending = apaarStatus?.apaarConsentStatus === "NOT_COLLECTED";
+    } catch {
+      apaarConsentPending = false;
+    }
+  }
+
   return (
     <div className="py-2 space-y-4">
+      {apaarConsentPending && data.currentStudent?.id && (
+        <Link
+          href={`/parent/consent/apaar?studentId=${encodeURIComponent(data.currentStudent.id)}&locale=${data.locale === "kn" ? "kn" : "en"}`}
+          prefetch={false}
+          className="flex items-center justify-between rounded-2xl border border-blue-500/30 bg-blue-500/10 px-4 py-3.5 hover:bg-blue-500/15 transition-colors"
+        >
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">
+              Action Needed: APAAR ID Consent for{" "}
+              {data.currentStudent.fullName || data.currentStudent.name || "your child"}
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Optional Ministry of Education student locker ID · Takes 1 minute
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 shrink-0 ml-3">
+            Review →
+          </span>
+        </Link>
+      )}
       <ParentFeedContainer
         initialCards={data.initialCards}
         currentStudent={data.currentStudent}

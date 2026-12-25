@@ -32,6 +32,9 @@ const mockTx = {
       findFirst: (...args: any[]) => mockFindFirstStudent(...args),
       findMany: (...args: any[]) => mockFindManyStudents(...args),
     },
+    studentFamilyMembers: {
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
     schools: {
       findFirst: (...args: any[]) => mockFindFirstSchool(...args),
     },
@@ -243,6 +246,12 @@ describe("UDISE+ / PEN / APAAR compliance sync, export & RBAC routes", () => {
 
   it("enforces 403 for TEACHER/ACCOUNTANT/PARENT and 200 with no-store, private for SCHOOL_ADMIN/PRINCIPAL", async () => {
     mockFindManyStudents.mockResolvedValue([]);
+    mockFindFirstStudent.mockResolvedValue({
+      id: STUDENT_ID,
+      schoolId: SCHOOL_ID,
+      primaryParentUserId: "99999999-9999-4999-8999-999999999999",
+      apaarConsentFormUrl: null,
+    });
     const app = await buildBackendApp();
     await app.ready();
 

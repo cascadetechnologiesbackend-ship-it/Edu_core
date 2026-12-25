@@ -678,3 +678,37 @@ export const udiseDropboxReleaseSchema = z.object({
 });
 export type UdiseDropboxReleaseInput = z.infer<typeof udiseDropboxReleaseSchema>;
 
+// ─── Parent PWA Digital Annexure-1 APAAR Consent Validators ──────────────────
+
+export const parentApaarConsentIntentSchema = z.enum([
+  "GRANT",
+  "OPT_OUT",
+  "WITHDRAW",
+]);
+export type ParentApaarConsentIntent = z.infer<
+  typeof parentApaarConsentIntentSchema
+>;
+
+export const parentRequestApaarOtpSchema = z.object({
+  studentId: z.string().uuid(),
+  intent: parentApaarConsentIntentSchema,
+});
+export type ParentRequestApaarOtpInput = z.infer<
+  typeof parentRequestApaarOtpSchema
+>;
+
+export const parentSubmitDigitalApaarConsentSchema = z.object({
+  studentId: z.string().uuid(),
+  choice: z.enum(["GRANTED", "OPTED_OUT", "WITHDRAWN"]),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Verification code must be 6 digits"),
+  detailsMatchConfirmed: z.boolean(),
+  mismatchNote: z.string().trim().max(300).optional(),
+  locale: z.enum(["en", "kn"]).optional(),
+});
+export type ParentSubmitDigitalApaarConsentInput = z.infer<
+  typeof parentSubmitDigitalApaarConsentSchema
+>;
+
