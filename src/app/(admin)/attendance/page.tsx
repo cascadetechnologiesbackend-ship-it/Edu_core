@@ -8,6 +8,8 @@ import {
   StaffAttendanceManager,
   type StaffAttendanceRow,
 } from "./StaffAttendanceManager";
+import { PunchOverrideReviewPanel } from "@/components/attendance/PunchOverrideReviewPanel";
+import { AttendanceAndGeofenceSettingsCard } from "@/components/attendance/AttendanceAndGeofenceSettingsCard";
 import { withDataPhaseTiming } from "@/lib/serverTiming";
 
 export const metadata: Metadata = {
@@ -45,7 +47,12 @@ export default async function AttendancePage({
   }
 
   const resolvedParams = searchParams ? await searchParams : {};
-  const activeTab = resolvedParams.tab === "staff" ? "staff" : "students";
+  const activeTab =
+    resolvedParams.tab === "staff"
+      ? "staff"
+      : resolvedParams.tab === "settings"
+        ? "settings"
+        : "students";
 
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
@@ -105,6 +112,16 @@ export default async function AttendancePage({
             >
               Staff Attendance
             </Link>
+            <Link
+              href="/attendance?tab=settings"
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                activeTab === "settings"
+                  ? "bg-semantic-interactive text-white"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Modes &amp; Geofence
+            </Link>
           </div>
         )}
       </div>
@@ -132,8 +149,13 @@ export default async function AttendancePage({
         </div>
       )}
 
-      {activeTab === "staff" && isAdminOrPrincipal ? (
-        <StaffAttendanceManager dateStr={todayStr} initialRows={staffRows} />
+      {activeTab === "settings" && isAdminOrPrincipal ? (
+        <AttendanceAndGeofenceSettingsCard />
+      ) : activeTab === "staff" && isAdminOrPrincipal ? (
+        <div className="space-y-4">
+          <PunchOverrideReviewPanel />
+          <StaffAttendanceManager dateStr={todayStr} initialRows={staffRows} />
+        </div>
       ) : (
         <AttendanceManager
           initialSections={initialSections}
