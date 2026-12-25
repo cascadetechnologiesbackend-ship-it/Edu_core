@@ -215,6 +215,16 @@ export const ROLE_GUIDES: Record<GuideRoleKey, TourStep[]> = {
       placement: "right",
     },
     {
+      id: "admin-timetables",
+      targetId: "nav-timetables",
+      title: "Timetables Command Center",
+      description: "Configure Bell Schedules, Class Grids, Auto-Generator, Substitutions & Clash Checks.",
+      what: "All timetable operations live in one single 5-tab workspace synced to Teacher & Student PWAs.",
+      actionHref: "/timetables",
+      actionLabel: "Open Timetables",
+      placement: "right",
+    },
+    {
       id: "admin-attendance",
       targetId: "nav-attendance",
       title: "Attendance Modes & Geofence",
@@ -234,6 +244,16 @@ export const ROLE_GUIDES: Record<GuideRoleKey, TourStep[]> = {
       what: "Monitor class readiness, syllabus progress, and substitutions.",
       actionHref: "/academics/classes",
       actionLabel: "Open Classes",
+      placement: "right",
+    },
+    {
+      id: "principal-timetables",
+      targetId: "nav-timetables",
+      title: "Timetables & Clash Review",
+      description: "Review weekly class schedules, bell timings, substitutions, and room/teacher clashes.",
+      what: "Publish updates live to teachers and students with zero double-bookings.",
+      actionHref: "/timetables",
+      actionLabel: "Open Timetables",
       placement: "right",
     },
     {

@@ -59,6 +59,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       { label: "Student Information", href: "/students", icon: "Users", group: "Core" },
       { label: "ID & Roll Issuance", href: "/students/id-issuance", icon: "UserCheck", group: "Core" },
       { label: "Academics & Classes", href: "/academics", icon: "GraduationCap", group: "Academic" },
+      { label: "Timetables", href: "/timetables", icon: "Clock", group: "Academic" },
       { label: "Exams & Evaluation", href: "/exams", icon: "Award", group: "Academic" },
       { label: "Attendance Control", href: "/attendance", icon: "CalendarCheck", group: "Academic" },
       { label: "Finance Hub", href: "/school/fees-dashboard", icon: "TrendingUp", group: "Finance & Accounts" },
@@ -81,6 +82,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
     navItems: [
       { label: "Academic Oversight", href: "/principal/dashboard", icon: "LayoutDashboard", group: "OVERSIGHT" },
       { label: "Class & Subject Hub", href: "/academics", icon: "GraduationCap", group: "ACADEMICS" },
+      { label: "Timetables", href: "/timetables", icon: "Clock", group: "ACADEMICS" },
       { label: "Attendance Insights", href: "/attendance", icon: "CalendarCheck", group: "ACADEMICS" },
       { label: "Exam Approvals", href: "/principal/exam-approvals", icon: "Award", group: "ACADEMICS" },
       { label: "Admissions Review", href: "/admissions", icon: "UserPlus", group: "ADMINISTRATION" },
@@ -101,6 +103,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       { label: "Leave Approvals", href: "/hr?tab=leaves", icon: "CalendarOff", group: "HR & PAYROLL" },
       { label: "Payroll & ECR Export", href: "/hr?tab=payroll", icon: "Banknote", group: "HR & PAYROLL" },
       { label: "Staff Attendance", href: "/attendance?tab=staff", icon: "Clock", group: "HR & PAYROLL" },
+      { label: "Timetables", href: "/timetables", icon: "Clock", group: "ACADEMICS", access: "read-only" },
       { label: "DPDP Staff Records", href: "/dpdp", icon: "ShieldCheck", group: "COMPLIANCE" },
     ],
   },
@@ -153,6 +156,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       { label: "Exam Schedule", href: "/exams/schedule", icon: "CalendarCheck", group: "EXAMINATIONS" },
       { label: "Admit Cards", href: "/exams/admit-cards", icon: "FileText", group: "EXAMINATIONS" },
       { label: "Rooms Master", href: "/school/rooms", icon: "Building2", group: "ACADEMICS", access: "read-only" },
+      { label: "Timetables", href: "/timetables", icon: "Clock", group: "ACADEMICS", access: "read-only" },
     ],
   },
 
