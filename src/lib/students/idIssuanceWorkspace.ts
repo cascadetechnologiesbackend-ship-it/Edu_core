@@ -58,6 +58,8 @@ export interface ConsentAndParityQueueItem {
   aadhaarGenderMatch: boolean | null;
   apaarConsentStatus: "NOT_COLLECTED" | "GRANTED" | "OPTED_OUT";
   apaarConsentChoice: "OPTION_A_CONSENT" | "OPTION_B_REFUSED" | "WITHDRAWN" | null;
+  latestConsentChannel: "PARENT_PWA_OTP" | "PAPER" | null;
+  hasParentMismatchFlag: boolean;
   apaarIdStatus: string;
   apaarNotes: string | null;
 }
@@ -401,6 +403,14 @@ export async function loadIdIssuanceWorkspace(
           aadhaarGenderMatch: stu.aadhaarGenderMatch ?? null,
           apaarConsentStatus: stu.apaarConsentStatus,
           apaarConsentChoice: latestConsent?.consentChoice ?? null,
+          latestConsentChannel: latestConsent?.signedPlace?.startsWith("PARENT_PWA_OTP:")
+            ? "PARENT_PWA_OTP"
+            : latestConsent
+              ? "PAPER"
+              : null,
+          hasParentMismatchFlag: Boolean(
+            stu.apaarNotes?.includes("[PARENT_MISMATCH_FLAG]"),
+          ),
           apaarIdStatus: stu.apaarIdStatus,
           apaarNotes: stu.apaarNotes,
         });

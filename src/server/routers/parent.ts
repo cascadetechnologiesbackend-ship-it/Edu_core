@@ -1,5 +1,15 @@
 import { z } from "zod";
-import { createTRPCRouter, publicProcedure } from "../trpc";
+import { createTRPCRouter, protectedProcedure, publicProcedure } from "../trpc";
+import { TRPCError } from "@trpc/server";
+import {
+  parentRequestApaarOtpSchema,
+  parentSubmitDigitalApaarConsentSchema,
+} from "@schoolmitra/validators";
+import {
+  getWardApaarConsentStatusForParent,
+  requestApaarConsentOtpForParent,
+  submitDigitalApaarConsentForParent,
+} from "@/lib/students/parentDigitalConsentService";
 import {
   acknowledgeNoticeForActor,
   applyStudentLeaveForActor,
@@ -416,5 +426,96 @@ export const parentRouter = createTRPCRouter({
     .input(z.object({ studentId: z.string().optional() }).optional())
     .query(async ({ input }) => {
       return await fetchParentStudentDocumentsForActor(input?.studentId);
+    }),
+
+  // ─── Digital Annexure-1 APAAR Consent (DPDP Act 2023 · PARENT ONLY) ────────
+  getWardApaarConsentStatus: protectedProcedure
+    .input(z.object({ studentId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const user = ctx.session!.user!;
+      if (user.role !== "PARENT" || !user.schoolId) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only linked parent accounts may access APAAR consent.",
+        });
+      }
+      try {
+        return await getWardApaarConsentStatusForParent(
+          user.schoolId,
+          { userId: user.id, email: user.email || "", role: user.role, name: user.name ?? null },
+          input.studentId,
+        );
+      } catch (e: any) {
+        const msg = String(e?.message || "Failed to load APAAR consent status");
+        throw new TRPCError({
+          code: msg.startsWith("FORBIDDEN")
+            ? "FORBIDDEN"
+            : msg.startsWith("NOT_FOUND")
+              ? "NOT_FOUND"
+              : "BAD_REQUEST",
+          message: msg,
+        });
+      }
+    }),
+
+  requestApaarConsentOtp: protectedProcedure
+    .input(parentRequestApaarOtpSchema)
+    .mutation(async ({ ctx, input }) => {
+      const user = ctx.session!.user!;
+      if (user.role !== "PARENT" || !user.schoolId) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only linked parent accounts may request APAAR consent OTP.",
+        });
+      }
+      try {
+        return await requestApaarConsentOtpForParent(
+          user.schoolId,
+          { userId: user.id, email: user.email || "", role: user.role, name: user.name ?? null },
+          input,
+        );
+      } catch (e: any) {
+        const msg = String(e?.message || "Failed to send verification code");
+        throw new TRPCError({
+          code: msg.startsWith("FORBIDDEN")
+            ? "FORBIDDEN"
+            : msg.startsWith("TOO_MANY_REQUESTS")
+              ? "TOO_MANY_REQUESTS"
+              : msg.startsWith("NOT_FOUND")
+                ? "NOT_FOUND"
+                : "BAD_REQUEST",
+          message: msg,
+        });
+      }
+    }),
+
+  submitDigitalApaarConsent: protectedProcedure
+    .input(parentSubmitDigitalApaarConsentSchema)
+    .mutation(async ({ ctx, input }) => {
+      const user = ctx.session!.user!;
+      if (user.role !== "PARENT" || !user.schoolId) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only linked parent accounts may submit APAAR consent.",
+        });
+      }
+      try {
+        return await submitDigitalApaarConsentForParent(
+          user.schoolId,
+          { userId: user.id, email: user.email || "", role: user.role, name: user.name ?? null },
+          input,
+          { ipAddress: ctx.ip, userAgent: ctx.userAgent },
+        );
+      } catch (e: any) {
+        const msg = String(e?.message || "Failed to record APAAR consent");
+        throw new TRPCError({
+          code: msg.startsWith("FORBIDDEN")
+            ? "FORBIDDEN"
+            : msg.startsWith("NOT_FOUND")
+              ? "NOT_FOUND"
+              : "BAD_REQUEST",
+          message: msg,
+        });
+      }
     }),
 });

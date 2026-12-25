@@ -1065,6 +1065,8 @@ export interface SectionStudentIdentityRow {
     | "FAILED";
   apaarConsentStatus: "NOT_COLLECTED" | "GRANTED" | "OPTED_OUT";
   apaarConsentChoice: ApaarConsentChoice | null;
+  latestConsentChannel: "PARENT_PWA_OTP" | "PAPER" | null;
+  hasParentMismatchFlag: boolean;
   apaarConsentDate: string | null;
   thirdPartyServicesOptIn: boolean;
   isSelfConsent: boolean;
@@ -1275,6 +1277,14 @@ export async function getSectionIdentityRoster(
         apaarIdStatus: s.apaarIdStatus,
         apaarConsentStatus: s.apaarConsentStatus,
         apaarConsentChoice: s.latestConsent?.consentChoice ?? null,
+        latestConsentChannel: s.latestConsent?.signedPlace?.startsWith("PARENT_PWA_OTP:")
+          ? "PARENT_PWA_OTP"
+          : s.latestConsent
+            ? "PAPER"
+            : null,
+        hasParentMismatchFlag: Boolean(
+          s.apaarNotes?.includes("[PARENT_MISMATCH_FLAG]"),
+        ),
         apaarConsentDate: s.apaarConsentDate
           ? new Date(s.apaarConsentDate).toISOString().slice(0, 10)
           : null,

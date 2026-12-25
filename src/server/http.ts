@@ -1892,18 +1892,73 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
       { session, rawImpersonationToken: impersonationToken },
       async () => {
         try {
-          const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const);
+          const ctx = await requireAuth(["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "PARENT"] as const);
           const school = await requireSchool(ctx);
           const params = (req.params || {}) as { id?: string };
           const studentId = String(params.id || "").trim();
           if (!/^[0-9a-f-]{36}$/i.test(studentId)) {
             return reply.code(400).send({ error: "Invalid student ID." });
           }
+
+          const { withTenant } = await import("../lib/tenant");
+          const { students } = await import("@schoolmitra/database/schema");
+          const { and, eq, isNull } = await import("drizzle-orm");
+          const { assertParentOwnsWard } = await import("../lib/students/parentDigitalConsentService");
+          const { downloadBufferFromS3 } = await import("../lib/storage");
+
+          const storedKey = await withTenant(school.id, async (tx) => {
+            if (ctx.role === "PARENT") {
+              await assertParentOwnsWard(tx, school.id, ctx.userId, studentId);
+            }
+            const stu = await tx.query.students.findFirst({
+              where: and(
+                eq(students.id, studentId),
+                eq(students.schoolId, school.id),
+                isNull(students.deletedAt),
+              ),
+              columns: { apaarConsentFormUrl: true },
+            });
+            return stu?.apaarConsentFormUrl ?? null;
+          });
+
+          const expectedPrefix = `${school.id}/students/${studentId}/`;
+          if (storedKey && storedKey.startsWith(expectedPrefix)) {
+            const buf = await downloadBufferFromS3(storedKey);
+            if (buf && buf.length > 0) {
+              const isPdf = storedKey.toLowerCase().endsWith(".pdf");
+              reply.header("Cache-Control", "no-store, private");
+              reply.header("X-Content-Type-Options", "nosniff");
+              if (isPdf) {
+                reply.header("Content-Type", "application/pdf");
+                reply.header(
+                  "Content-Disposition",
+                  `inline; filename="annexure-1-consent-${studentId.slice(0, 8)}.pdf"`,
+                );
+              } else {
+                reply.header("Content-Type", "text/html; charset=utf-8");
+                reply.header(
+                  "Content-Security-Policy",
+                  "default-src 'none'; style-src 'unsafe-inline'",
+                );
+                reply.header(
+                  "Content-Disposition",
+                  `inline; filename="annexure-1-consent-${studentId.slice(0, 8)}.html"`,
+                );
+              }
+              return reply.code(200).send(buf);
+            }
+          }
+
           const html = await buildAnnexure1FormHtml(school.id, studentId, "both");
           if (!html) {
             return reply.code(404).send({ error: "Student not found." });
           }
           reply.header("Cache-Control", "no-store, private");
+          reply.header("X-Content-Type-Options", "nosniff");
+          reply.header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'",
+          );
           reply.header("Content-Type", "text/html; charset=utf-8");
           reply.header(
             "Content-Disposition",
