@@ -6,7 +6,11 @@ import {
   withRole,
 } from "../trpc";
 import { z } from "zod";
-import { updateStudentProfileSchema } from "@schoolmitra/validators";
+import {
+  aadhaarParitySyncSchema,
+  updateStudentProfileSchema,
+} from "@schoolmitra/validators";
+import { syncStudentToAadhaarParity } from "@/lib/students/complianceSyncService";
 import { students, studentFamilyMembers } from "@schoolmitra/database/schema";
 import { getSignedDownloadUrl } from "@/lib/s3";
 import { eq, and } from "drizzle-orm";
@@ -460,6 +464,17 @@ export const studentsRouter = createTRPCRouter({
         );
       }),
   }),
+
+  syncAadhaarParity: principalProcedure
+    .input(aadhaarParitySyncSchema)
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = resolveTenantSchoolId(ctx);
+      return await syncStudentToAadhaarParity(schoolId, input, {
+        id: ctx.session!.user!.id,
+        email: ctx.session!.user!.email || "system@schoolmitra.internal",
+        role: ctx.session!.user!.role,
+      });
+    }),
 
   getStudentProfile: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
