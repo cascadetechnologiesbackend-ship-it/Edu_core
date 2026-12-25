@@ -138,12 +138,46 @@ export default function SubjectMappingTab({
 }) {
   const router = useRouter();
   const matrixScrollRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(true);
+
+  const updateScrollEdges = () => {
+    const el = matrixScrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  };
+
+  useEffect(() => {
+    updateScrollEdges();
+    const el = matrixScrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateScrollEdges);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [classrooms.length, subjects.length]);
+
   const scrollMatrix = (delta: number) => {
     matrixScrollRef.current?.scrollBy({ left: delta, behavior: "smooth" });
   };
+
   const formatSubjectType = (raw?: string | null) => {
     const clean = (raw || "THEORY").replace(/_/g, " ").toLowerCase();
     return clean.replace(/\b\w/g, (c) => c.toUpperCase());
+  };
+
+  const formatGradeLevel = (raw?: string | null) => {
+    if (!raw) return "";
+    const acronyms = new Set(["LKG", "UKG", "PUC", "KG", "PRE", "NUR"]);
+    return raw
+      .replace(/_/g, " ")
+      .split(/\s+/)
+      .map((w) => {
+        const up = w.toUpperCase();
+        if (acronyms.has(up)) return up;
+        return up.charAt(0) + up.slice(1).toLowerCase();
+      })
+      .join(" ");
   };
   const [isPending, startTransition] = useTransition();
 
@@ -794,74 +828,98 @@ export default function SubjectMappingTab({
       )}
 
       {/* ─── 4. Class x Subject Matrix Workbench (Surface 4 Matrix) ─────────── */}
-      <div className="bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-hidden shadow-xs">
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-gray-200 dark:border-border/40 bg-gray-50/70 dark:bg-muted/30">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            {sortedClassrooms.length} classes · Scroll horizontally or use arrows to view all columns
+      <div className="bg-card border border-slate-300/90 dark:border-white/[0.14] rounded-2xl overflow-hidden shadow-sm">
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-slate-300/80 dark:border-white/[0.12] bg-slate-100/90 dark:bg-[#161B26]">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+            {sortedClassrooms.length} classes · Use arrows or drag horizontally to view all classes
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => scrollMatrix(-420)}
+              disabled={!canScrollLeft}
               aria-label="Scroll matrix left"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-border/60 bg-card hover:bg-muted text-foreground transition active:scale-[0.98]"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border border-[#007AFF]/35 dark:border-[#0A84FF]/45 bg-[#007AFF]/12 dark:bg-[#0A84FF]/20 text-[#005FCC] dark:text-[#64B5FF] hover:bg-[#007AFF]/20 dark:hover:bg-[#0A84FF]/30 disabled:opacity-35 disabled:cursor-not-allowed disabled:bg-transparent disabled:border-slate-300 dark:disabled:border-white/[0.12] disabled:text-slate-400 dark:disabled:text-slate-500 transition shadow-xs active:scale-[0.97]"
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
+              <ChevronLeft className="w-4 h-4" />
               Left
             </button>
             <button
               type="button"
               onClick={() => scrollMatrix(420)}
+              disabled={!canScrollRight}
               aria-label="Scroll matrix right"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-border/60 bg-card hover:bg-muted text-foreground transition active:scale-[0.98]"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border border-[#007AFF]/35 dark:border-[#0A84FF]/45 bg-[#007AFF]/12 dark:bg-[#0A84FF]/20 text-[#005FCC] dark:text-[#64B5FF] hover:bg-[#007AFF]/20 dark:hover:bg-[#0A84FF]/30 disabled:opacity-35 disabled:cursor-not-allowed disabled:bg-transparent disabled:border-slate-300 dark:disabled:border-white/[0.12] disabled:text-slate-400 dark:disabled:text-slate-500 transition shadow-xs active:scale-[0.97]"
             >
               Right
-              <ChevronRight className="w-3.5 h-3.5" />
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
-        <div
-          ref={matrixScrollRef}
-          className="overflow-auto max-h-[68vh] scroll-smooth"
-        >
-          <table className="w-full border-collapse text-left text-xs">
-            {/* Table Header: Canonically ordered classes */}
-            <thead className="bg-gray-50 dark:bg-card sticky top-0 z-20 border-b border-gray-200 dark:border-border/60 shadow-xs">
-              <tr>
-                {/* Sticky Left Subject Column */}
-                <th className="sticky left-0 z-30 bg-gray-100 dark:bg-card p-3 min-w-[230px] max-w-[260px] font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider text-[11px] border-r border-gray-200 dark:border-border/60 shadow-sm">
-                  Subject Catalog ({sortedSubjects.length})
-                </th>
-
-                {sortedClassrooms.map((cls) => (
-                  <th
-                    key={cls.id}
-                    onClick={() => handleToggleClassColumn(cls)}
-                    title={`Click to bulk toggle all subjects for ${cls.displayName}`}
-                    className="p-3 min-w-[126px] bg-gray-50 dark:bg-card font-bold text-gray-900 dark:text-white text-center cursor-pointer hover:bg-primary/10 transition select-none border-r border-gray-100 dark:border-border/40 whitespace-nowrap"
-                  >
-                    <div className="font-semibold text-xs truncate">{cls.displayName}</div>
-                    <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                      {cls.gradeLevel.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}
-                    </div>
+        <div className="relative">
+          {canScrollLeft && (
+            <button
+              type="button"
+              onClick={() => scrollMatrix(-420)}
+              aria-label="Scroll left"
+              className="hidden md:flex items-center justify-center w-9 h-9 rounded-full absolute left-[240px] top-1/2 -translate-y-1/2 z-30 bg-white/95 dark:bg-[#1E2940]/95 border border-[#007AFF]/40 dark:border-[#0A84FF]/50 text-[#005FCC] dark:text-[#64B5FF] shadow-md hover:scale-105 active:scale-95 transition backdrop-blur-md"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          )}
+          {canScrollRight && (
+            <button
+              type="button"
+              onClick={() => scrollMatrix(420)}
+              aria-label="Scroll right"
+              className="hidden md:flex items-center justify-center w-9 h-9 rounded-full absolute right-3 top-1/2 -translate-y-1/2 z-30 bg-white/95 dark:bg-[#1E2940]/95 border border-[#007AFF]/40 dark:border-[#0A84FF]/50 text-[#005FCC] dark:text-[#64B5FF] shadow-md hover:scale-105 active:scale-95 transition backdrop-blur-md"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          )}
+          <div
+            ref={matrixScrollRef}
+            onScroll={updateScrollEdges}
+            className="overflow-auto max-h-[68vh] scroll-smooth"
+          >
+            <table className="w-full border-collapse text-left text-xs">
+              {/* Table Header: Canonically ordered classes */}
+              <thead className="bg-slate-200/80 dark:bg-[#182235] sticky top-0 z-20 border-b-2 border-blue-400/50 dark:border-blue-400/35 shadow-sm">
+                <tr>
+                  {/* Sticky Left Subject Column Corner */}
+                  <th className="sticky left-0 z-30 bg-indigo-100 dark:bg-[#1E2940] p-3 min-w-[230px] max-w-[260px] font-bold text-indigo-950 dark:text-blue-100 uppercase tracking-wider text-[11px] border-r-2 border-slate-300 dark:border-white/[0.16] border-b-2 border-blue-400/60 dark:border-blue-400/45 shadow-[4px_0_12px_-4px_rgba(15,23,42,0.14)] dark:shadow-[4px_0_12px_-4px_rgba(0,0,0,0.45)]">
+                    Subject Catalog ({sortedSubjects.length})
                   </th>
-                ))}
-              </tr>
-            </thead>
 
-            {/* Table Body: Rows = subjects, Cells = interactive toggle chips */}
-            <tbody className="divide-y divide-gray-100 dark:divide-border/40">
-              {sortedSubjects.map((sub) => (
-                <tr
-                  key={sub.id}
-                  className="hover:bg-gray-50/50 dark:hover:bg-muted/30 transition group"
-                >
-                  {/* Sticky Subject Header Cell */}
-                  <th
-                    onClick={() => handleToggleSubjectRow(sub)}
-                    title={`Click to bulk toggle ${sub.name} across all classes`}
-                    className="sticky left-0 z-10 bg-card group-hover:bg-gray-50 dark:group-hover:bg-muted/40 p-3 font-semibold text-gray-900 dark:text-white border-r border-gray-200 dark:border-border/40 cursor-pointer select-none"
+                  {sortedClassrooms.map((cls) => (
+                    <th
+                      key={cls.id}
+                      onClick={() => handleToggleClassColumn(cls)}
+                      title={`Click to bulk toggle all subjects for ${cls.displayName}`}
+                      className="p-3 min-w-[128px] bg-slate-200/95 dark:bg-[#182235] font-bold text-slate-900 dark:text-slate-50 text-center cursor-pointer hover:bg-blue-100/80 dark:hover:bg-[#22304A] transition select-none border-r border-slate-300/90 dark:border-white/[0.12] border-b-2 border-blue-400/40 dark:border-blue-400/35 whitespace-nowrap"
+                    >
+                      <div className="font-semibold text-xs truncate">{cls.displayName}</div>
+                      <div className="text-[10px] text-slate-600 dark:text-blue-200/75 font-medium mt-0.5">
+                        {formatGradeLevel(cls.gradeLevel)}
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+
+              {/* Table Body: Rows = subjects, Cells = interactive toggle chips */}
+              <tbody className="divide-y divide-slate-200 dark:divide-white/[0.10]">
+                {sortedSubjects.map((sub) => (
+                  <tr
+                    key={sub.id}
+                    className="bg-white dark:bg-[#0F1218] hover:bg-blue-50/40 dark:hover:bg-white/[0.03] transition group"
                   >
+                    {/* Sticky Subject Header Cell */}
+                    <th
+                      onClick={() => handleToggleSubjectRow(sub)}
+                      title={`Click to bulk toggle ${sub.name} across all classes`}
+                      className="sticky left-0 z-10 bg-slate-100 dark:bg-[#141A26] group-hover:bg-blue-50/90 dark:group-hover:bg-[#1A2233] p-3 font-semibold text-slate-900 dark:text-slate-100 border-r-2 border-slate-300 dark:border-white/[0.14] cursor-pointer select-none shadow-[4px_0_10px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_12px_-4px_rgba(0,0,0,0.45)]"
+                    >
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="min-w-0">
                         <span className="truncate block font-bold text-xs text-gray-800 dark:text-gray-100">
@@ -899,12 +957,12 @@ export default function SubjectMappingTab({
                       <td
                         key={key}
                         onClick={() => handleCellClick(cls, sub)}
-                        className={`p-2.5 text-center border-r border-gray-100 dark:border-border/40 cursor-pointer transition select-none relative ${
+                        className={`p-2.5 text-center border-r border-slate-200 dark:border-white/[0.09] cursor-pointer transition select-none relative ${
                           cell.isOffered
                             ? cell.isElective
-                              ? "bg-amber-50/40 dark:bg-amber-950/20"
-                              : "bg-blue-50/40 dark:bg-blue-950/20"
-                            : "hover:bg-gray-100/60 dark:hover:bg-muted/40/40"
+                              ? "bg-amber-50/70 dark:bg-amber-950/25"
+                              : "bg-blue-50/60 dark:bg-blue-500/[0.08]"
+                            : "hover:bg-slate-100/80 dark:hover:bg-white/[0.04]"
                         }`}
                       >
                         {/* Hierarchy Guard: amber corner marker if not in board blueprint */}
@@ -961,6 +1019,7 @@ export default function SubjectMappingTab({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
 
