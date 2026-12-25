@@ -21,6 +21,7 @@ export default async function AcademicCalendarPage() {
 
   const data = await serverTrpcQuery<{
     activeYearName: string;
+    schoolState?: string | null;
     terms: any[];
     events: any[];
   }>("academics.calendar.getPageData");
@@ -31,6 +32,7 @@ export default async function AcademicCalendarPage() {
         initialTerms={data.terms as any}
         initialEvents={data.events as any}
         activeYearName={data.activeYearName}
+        schoolState={data.schoolState}
         isAdmin={isAdmin}
       />
     </div>
