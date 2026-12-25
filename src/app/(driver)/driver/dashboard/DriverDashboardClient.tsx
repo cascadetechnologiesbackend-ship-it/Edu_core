@@ -86,11 +86,11 @@ export default function DriverDashboardClient({
     }
   }, [stops]);
 
-  // Dispatch ping to server
+  // Dispatch ping to server (fail closed — never count failed HTTP responses as sent)
   const sendPingToServer = async (lat: number, lng: number, speed: number) => {
     if (!vehicle?.id) return;
     try {
-      await fetch("/api/webhooks/gps-ping", {
+      const res = await fetch("/api/webhooks/gps-ping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -100,10 +100,18 @@ export default function DriverDashboardClient({
           speed,
         }),
       });
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => "");
+        console.error("GPS ping rejected by server:", res.status, errBody);
+        setGeoError(`GPS ping failed (HTTP ${res.status}). Check your connection and retry.`);
+        return;
+      }
+      setGeoError(null);
       setPingsSent((p) => p + 1);
       setLastPingTime(new Date().toLocaleTimeString());
     } catch (err) {
       console.error("Failed to send GPS ping:", err);
+      setGeoError("Network error sending GPS ping. Retrying on next location update.");
     }
   };
 
@@ -114,56 +122,55 @@ export default function DriverDashboardClient({
       return;
     }
 
+    if (!("geolocation" in navigator)) {
+      setGeoError("GPS is not supported on this device/browser. Please use a mobile device with Location enabled.");
+      return;
+    }
+
     setIsTripActive(true);
     setGeoError(null);
 
-    if ("geolocation" in navigator) {
-      try {
-        const id = navigator.geolocation.watchPosition(
-          (pos) => {
-            const lat = pos.coords.latitude;
-            const lng = pos.coords.longitude;
-            const speed = pos.coords.speed ? pos.coords.speed * 3.6 : 0; // m/s to km/h
+    try {
+      const id = navigator.geolocation.watchPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const speed = pos.coords.speed ? pos.coords.speed * 3.6 : 0; // m/s to km/h
 
-            setCurrentCoords({ lat, lng, speed });
-            sendPingToServer(lat, lng, speed);
-          },
-          (err) => {
-            console.warn("Geolocation watch error, activating fallback simulator:", err.message);
-            setGeoError("Using device simulation (GPS permission denied or unavailable).");
-            startFallbackSimulation();
-          },
-          { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
-        );
-        watchIdRef.current = id;
-      } catch {
-        startFallbackSimulation();
-      }
-    } else {
-      startFallbackSimulation();
+          setCurrentCoords({ lat, lng, speed });
+          void sendPingToServer(lat, lng, speed);
+        },
+        (err) => {
+          console.warn("Geolocation watch error:", err.message);
+          setGeoError("Location permission denied or GPS signal unavailable. Enable Location Services to broadcast live bus position.");
+          setIsTripActive(false);
+          if (watchIdRef.current !== null) {
+            navigator.geolocation.clearWatch(watchIdRef.current);
+            watchIdRef.current = null;
+          }
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+      );
+      watchIdRef.current = id;
+    } catch {
+      setGeoError("Unable to start GPS watcher. Please enable Location Services and try again.");
+      setIsTripActive(false);
     }
   };
 
-  // Fallback simulation for testing / desktop devices
-  const startFallbackSimulation = () => {
-    if (simulationIntervalRef.current) clearInterval(simulationIntervalRef.current);
-
-    let stopIdx = 0;
-    simulationIntervalRef.current = setInterval(() => {
-      const targetStop = stops[stopIdx % Math.max(1, stops.length)];
-      const baseLat = targetStop?.gpsLatitude ? parseFloat(targetStop.gpsLatitude) : 18.5204;
-      const baseLng = targetStop?.gpsLongitude ? parseFloat(targetStop.gpsLongitude) : 73.8567;
-
-      const lat = baseLat + (Math.random() - 0.5) * 0.003;
-      const lng = baseLng + (Math.random() - 0.5) * 0.003;
-      const speed = Math.floor(25 + Math.random() * 20);
-
-      setCurrentCoords({ lat, lng, speed });
-      sendPingToServer(lat, lng, speed);
-
-      stopIdx++;
-    }, 8000);
-  };
+  // Cleanup GPS watcher & timers on unmount so ghost pings never leak
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      if (simulationIntervalRef.current) {
+        clearInterval(simulationIntervalRef.current);
+        simulationIntervalRef.current = null;
+      }
+    };
+  }, []);
 
   // Stop Trip
   const handleStopTrip = () => {

@@ -24,8 +24,8 @@ export const ROLE_ROOT_ROUTES: Record<string, readonly string[]> = {
     "/school/accounting/dashboard",
   ],
   HR_MANAGER: ["/hr"],
-  LIBRARIAN: ["/library"],
-  TRANSPORT_MANAGER: ["/transport"],
+  LIBRARIAN: ["/librarian/dashboard", "/library"],
+  TRANSPORT_MANAGER: ["/transport/dashboard", "/transport"],
   EXAM_COORDINATOR: ["/exams"],
   TEACHER: ["/teacher/dashboard"],
   PARENT: ["/parent/dashboard", "/portal"],
@@ -39,8 +39,8 @@ export const ROLE_DEFAULT_HOME: Record<string, string> = {
   PRINCIPAL: "/principal/dashboard",
   ACCOUNTANT: "/school/fees-dashboard",
   HR_MANAGER: "/hr",
-  LIBRARIAN: "/library",
-  TRANSPORT_MANAGER: "/transport",
+  LIBRARIAN: "/librarian/dashboard",
+  TRANSPORT_MANAGER: "/transport/dashboard",
   EXAM_COORDINATOR: "/exams",
   TEACHER: "/teacher/dashboard",
   PARENT: "/parent/dashboard",
@@ -118,6 +118,8 @@ export function resolveParentFallbackHref(
   if (norm.startsWith("/parent/")) return "/parent/dashboard";
   if (norm.startsWith("/student/")) return "/student/dashboard";
   if (norm.startsWith("/driver/")) return "/driver/dashboard";
+  if (norm.startsWith("/librarian/")) return "/librarian/dashboard";
+  if (norm.startsWith("/transport-manager/")) return "/transport/dashboard";
   if (norm.startsWith("/super-admin/")) return "/super-admin/dashboard";
   if (norm.startsWith("/principal/")) return "/principal/dashboard";
 

@@ -110,7 +110,7 @@ export default function PwaHeader({
             data-tour-id="cta-pwa-home"
             href={
               role === "PARENT"
-                ? "/portal"
+                ? "/parent/dashboard"
                 : role === "STUDENT"
                   ? "/student/dashboard"
                   : role === "DRIVER"

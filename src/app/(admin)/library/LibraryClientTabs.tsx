@@ -2,8 +2,8 @@
 
 import { toast } from "sonner";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Book,
   BookOpen,
@@ -85,9 +85,24 @@ export default function LibraryClientTabs({
   userId,
 }: LibraryClientTabsProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<
     "overview" | "books" | "members" | "transactions"
-  >("overview");
+  >(() => {
+    const t = searchParams.get("tab")?.toLowerCase();
+    if (t === "books" || t === "catalog") return "books";
+    if (t === "members") return "members";
+    if (t === "transactions" || t === "issues" || t === "fines") return "transactions";
+    return "overview";
+  });
+
+  useEffect(() => {
+    const t = searchParams.get("tab")?.toLowerCase();
+    if (t === "books" || t === "catalog") setActiveTab("books");
+    else if (t === "members") setActiveTab("members");
+    else if (t === "transactions" || t === "issues" || t === "fines") setActiveTab("transactions");
+    else if (t === "overview") setActiveTab("overview");
+  }, [searchParams]);
 
   // Filter States
   const [bookSearch, setBookSearch] = useState("");
