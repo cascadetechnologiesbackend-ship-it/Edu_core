@@ -60,6 +60,9 @@ import {
   getCalendarEvents,
   saveCalendarEvent,
   archiveCalendarEvent,
+  previewHolidayImport,
+  bulkSaveCalendarEvents,
+  exportCalendarIcs,
 } from "@/lib/academics/calendarService";
 import {
   getSyllabusUnits,
@@ -746,6 +749,62 @@ export const academicsRouter = createTRPCRouter({
       .mutation(async ({ ctx, input }) => {
         const schoolId = await resolveSchoolId(ctx);
         return await archiveCalendarEvent(toActor(ctx, schoolId), input.id);
+      }),
+
+    previewHolidayImport: protectedProcedure
+      .input(
+        z.object({
+          source: z.enum(["PRESET", "GOOGLE_INDIA", "CUSTOM_ICS"]),
+          customUrl: z.string().max(1000).optional(),
+          stateCode: z.string().max(40).nullable().optional(),
+          academicYearId: z.string().uuid().optional(),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => {
+        const schoolId = await resolveSchoolId(ctx);
+        return await previewHolidayImport(toActor(ctx, schoolId), input);
+      }),
+
+    bulkSaveEvents: protectedProcedure
+      .input(
+        z.object({
+          academicYearId: z.string().uuid().optional(),
+          sourceLabel: z.string().max(100).optional(),
+          events: z
+            .array(
+              z.object({
+                title: z.string().min(1).max(160),
+                eventType: z.enum([
+                  "HOLIDAY",
+                  "EVENT",
+                  "EXAM",
+                  "PTM",
+                  "SPORTS",
+                  "CULTURAL",
+                  "WORKING_SATURDAY",
+                  "VACATION",
+                ]),
+                startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+                endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+                description: z.string().max(600).nullable().optional(),
+                isWorkingDay: z.boolean().optional(),
+                termId: z.string().uuid().nullable().optional(),
+              }),
+            )
+            .min(1)
+            .max(200),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => {
+        const schoolId = await resolveSchoolId(ctx);
+        return await bulkSaveCalendarEvents(toActor(ctx, schoolId), input);
+      }),
+
+    exportIcs: protectedProcedure
+      .input(z.object({ academicYearId: z.string().uuid().optional() }).optional())
+      .query(async ({ ctx, input }) => {
+        const schoolId = await resolveSchoolId(ctx);
+        return await exportCalendarIcs(schoolId, input?.academicYearId);
       }),
   }),
 
