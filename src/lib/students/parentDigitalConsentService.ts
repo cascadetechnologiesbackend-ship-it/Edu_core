@@ -26,6 +26,12 @@ import { sendEmail } from "../email";
 import { uploadBufferToS3 } from "../storage";
 import { scanContentForPII } from "../pii/scanEnforcement";
 import { evaluateStudentComplianceState } from "./complianceStateMachine";
+import {
+  __resetEphemeralStoreForTest,
+  ephemeralDelete,
+  ephemeralGet,
+  ephemeralSet,
+} from "../security/ephemeralStore";
 
 export const PARENT_MISMATCH_FLAG_PREFIX = "[PARENT_MISMATCH_FLAG]";
 export const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -57,36 +63,13 @@ interface RateRecord {
   sentTimestamps: number[];
 }
 
-const gStore = globalThis as unknown as {
-  __parentApaarOtpStore?: Map<string, OtpRecord>;
-  __parentApaarRateStore?: Map<string, RateRecord>;
-};
-
-function getOtpMap(): Map<string, OtpRecord> {
-  if (!gStore.__parentApaarOtpStore) {
-    gStore.__parentApaarOtpStore = new Map();
-  }
-  if (gStore.__parentApaarOtpStore.size > MAX_IN_MEMORY_OTP_ENTRIES) {
-    const now = Date.now();
-    for (const [k, v] of gStore.__parentApaarOtpStore.entries()) {
-      if (v.expiresAt <= now) gStore.__parentApaarOtpStore.delete(k);
-    }
-  }
-  return gStore.__parentApaarOtpStore;
-}
-
-function getRateMap(): Map<string, RateRecord> {
-  if (!gStore.__parentApaarRateStore) {
-    gStore.__parentApaarRateStore = new Map();
-  }
-  return gStore.__parentApaarRateStore;
-}
-
-/** Testing helper to clear in-memory OTP/rate state cleanly between test cases. */
+/** Testing helper to clear ephemeral OTP/rate state cleanly between test cases. */
 export function __resetParentApaarOtpStoresForTest(): void {
-  gStore.__parentApaarOtpStore?.clear();
-  gStore.__parentApaarRateStore?.clear();
+  __resetEphemeralStoreForTest();
 }
+
+const apaarOtpKey = (key: string) => `apaar:otp:${key}`;
+const apaarRateKey = (key: string) => `apaar:rate:${key}`;
 
 export function escapeHtml(raw: string | null | undefined): string {
   if (!raw) return "";
@@ -436,8 +419,10 @@ export async function requestApaarConsentOtpForParent(
   // Enforce 45s resend cooldown + 5/hour cap per (userId, studentId)
   const now = Date.now();
   const rateKey = `${schoolId}:${actor.userId}:${input.studentId}`;
-  const rateMap = getRateMap();
-  const prev = rateMap.get(rateKey) || { lastSentAt: 0, sentTimestamps: [] };
+  const rawPrev = await ephemeralGet(apaarRateKey(rateKey));
+  const prev: RateRecord = rawPrev
+    ? (JSON.parse(rawPrev) as RateRecord)
+    : { lastSentAt: 0, sentTimestamps: [] };
   const recentWindow = prev.sentTimestamps.filter((ts) => now - ts < 60 * 60 * 1000);
 
   if (prev.lastSentAt > 0 && now - prev.lastSentAt < OTP_RESEND_COOLDOWN_MS) {
@@ -462,14 +447,22 @@ export async function requestApaarConsentOtpForParent(
   });
 
   const otpKey = `${schoolId}:${actor.userId}:${input.studentId}:${input.intent}`;
-  getOtpMap().set(otpKey, {
-    hmacHex,
-    expiresAt: now + OTP_TTL_MS,
-    attempts: 0,
-  });
+  await ephemeralSet(
+    apaarOtpKey(otpKey),
+    JSON.stringify({
+      hmacHex,
+      expiresAt: now + OTP_TTL_MS,
+      attempts: 0,
+    }),
+    Math.ceil(OTP_TTL_MS / 1000),
+  );
 
   recentWindow.push(now);
-  rateMap.set(rateKey, { lastSentAt: now, sentTimestamps: recentWindow });
+  await ephemeralSet(
+    apaarRateKey(rateKey),
+    JSON.stringify({ lastSentAt: now, sentTimestamps: recentWindow }),
+    60 * 60,
+  );
 
   const intentLabel =
     input.intent === "GRANT"
@@ -533,14 +526,14 @@ export async function submitDigitalApaarConsentForParent(
   // 1. Validate keyed, context-bound OTP (blocks cross-ward & cross-intent replay)
   const intent = choiceToIntent(input.choice);
   const otpKey = `${schoolId}:${actor.userId}:${input.studentId}:${intent}`;
-  const otpMap = getOtpMap();
-  const stored = otpMap.get(otpKey);
+  const rawStored = await ephemeralGet(apaarOtpKey(otpKey));
+  const stored = rawStored ? (JSON.parse(rawStored) as OtpRecord) : null;
   if (!stored || stored.expiresAt <= Date.now()) {
-    otpMap.delete(otpKey);
+    await ephemeralDelete(apaarOtpKey(otpKey));
     throw new Error("BAD_REQUEST: Verification code expired or not found. Please request a new code.");
   }
   if (stored.attempts >= OTP_MAX_ATTEMPTS) {
-    otpMap.delete(otpKey);
+    await ephemeralDelete(apaarOtpKey(otpKey));
     throw new Error("BAD_REQUEST: Too many incorrect attempts. Please request a new verification code.");
   }
 
@@ -555,14 +548,19 @@ export async function submitDigitalApaarConsentForParent(
   if (!verifyBoundOtpHmac(stored.hmacHex, candidateHex)) {
     stored.attempts += 1;
     if (stored.attempts >= OTP_MAX_ATTEMPTS) {
-      otpMap.delete(otpKey);
+      await ephemeralDelete(apaarOtpKey(otpKey));
       throw new Error("BAD_REQUEST: Too many incorrect attempts. Please request a new verification code.");
     }
+    await ephemeralSet(
+      apaarOtpKey(otpKey),
+      JSON.stringify(stored),
+      Math.max(1, Math.ceil((stored.expiresAt - Date.now()) / 1000)),
+    );
     throw new Error("BAD_REQUEST: Invalid verification code.");
   }
 
   // Consume OTP immediately (single-use)
-  otpMap.delete(otpKey);
+  await ephemeralDelete(apaarOtpKey(otpKey));
 
   // 2. Fail-closed DPDP PII scan on mismatchNote (never accept Aadhaar/phone/email digits)
   const cleanNote = input.mismatchNote?.trim() || "";

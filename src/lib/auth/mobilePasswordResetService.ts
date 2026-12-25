@@ -19,6 +19,12 @@ import {
 import { getJwtSecret } from "./jwtSecret";
 import { decryptData, encryptData } from "../encryption";
 import { sendSMS } from "../sms";
+import {
+  __resetEphemeralStoreForTest,
+  ephemeralDelete,
+  ephemeralGet,
+  ephemeralSet,
+} from "../security/ephemeralStore";
 
 export const RESET_OTP_TTL_MS = 5 * 60 * 1000;
 export const RESET_TOKEN_TTL_MS = 10 * 60 * 1000;
@@ -45,30 +51,13 @@ interface RateEntry {
   sentTimestamps: number[];
 }
 
-const g = globalThis as unknown as {
-  __pwResetOtpMap?: Map<string, ResetOtpEntry>;
-  __pwResetTokenMap?: Map<string, ResetTokenEntry>;
-  __pwResetRateMap?: Map<string, RateEntry>;
-};
-
-function otpMap() {
-  if (!g.__pwResetOtpMap) g.__pwResetOtpMap = new Map();
-  return g.__pwResetOtpMap;
-}
-function tokenMap() {
-  if (!g.__pwResetTokenMap) g.__pwResetTokenMap = new Map();
-  return g.__pwResetTokenMap;
-}
-function rateMap() {
-  if (!g.__pwResetRateMap) g.__pwResetRateMap = new Map();
-  return g.__pwResetRateMap;
-}
-
 export function __resetMobilePwResetStoresForTest(): void {
-  g.__pwResetOtpMap?.clear();
-  g.__pwResetTokenMap?.clear();
-  g.__pwResetRateMap?.clear();
+  __resetEphemeralStoreForTest();
 }
+
+const pwOtpKey = (mobileHash: string) => `pwreset:otp:${mobileHash}`;
+const pwTokenKey = (tokenHash: string) => `pwreset:tok:${tokenHash}`;
+const pwRateKey = (mobileHash: string) => `pwreset:rate:${mobileHash}`;
 
 /** Keyed HMAC-SHA256 mobile search hash (normalized last 10 digits — never unsalted SHA-256). */
 export function computeMobileSearchHash(rawMobile: string): string {
@@ -116,7 +105,10 @@ export async function requestMobileResetOtp(rawInput: { mobile: string }) {
   const mobileHash = computeMobileSearchHash(last10);
   const now = Date.now();
 
-  const rate = rateMap().get(mobileHash) || { lastSentAt: 0, sentTimestamps: [] };
+  const rawRate = await ephemeralGet(pwRateKey(mobileHash));
+  const rate: RateEntry = rawRate
+    ? (JSON.parse(rawRate) as RateEntry)
+    : { lastSentAt: 0, sentTimestamps: [] };
   const recent = rate.sentTimestamps.filter((ts) => now - ts < 60 * 60 * 1000);
   if (
     (rate.lastSentAt > 0 && now - rate.lastSentAt < RESET_OTP_COOLDOWN_MS) ||
@@ -127,7 +119,11 @@ export async function requestMobileResetOtp(rawInput: { mobile: string }) {
   }
 
   recent.push(now);
-  rateMap().set(mobileHash, { lastSentAt: now, sentTimestamps: recent });
+  await ephemeralSet(
+    pwRateKey(mobileHash),
+    JSON.stringify({ lastSentAt: now, sentTimestamps: recent }),
+    60 * 60,
+  );
 
   // Indexed O(1) lookup by keyed mobile_search_hash
   const matchedUsers = await db.query.users.findMany({
@@ -146,11 +142,15 @@ export async function requestMobileResetOtp(rawInput: { mobile: string }) {
   }
 
   const otp = crypto.randomInt(100000, 1000000).toString();
-  otpMap().set(mobileHash, {
-    hmacHex: computeResetOtpHmac(mobileHash, otp),
-    expiresAt: now + RESET_OTP_TTL_MS,
-    attempts: 0,
-  });
+  await ephemeralSet(
+    pwOtpKey(mobileHash),
+    JSON.stringify({
+      hmacHex: computeResetOtpHmac(mobileHash, otp),
+      expiresAt: now + RESET_OTP_TTL_MS,
+      attempts: 0,
+    }),
+    Math.ceil(RESET_OTP_TTL_MS / 1000),
+  );
 
   // Never log plaintext OTP
   await sendSMS(
@@ -171,14 +171,15 @@ export async function verifyMobileResetOtp(rawInput: {
 }) {
   const input = mobileForgotVerifyOtpSchema.parse(rawInput);
   const mobileHash = computeMobileSearchHash(input.mobile);
-  const stored = otpMap().get(mobileHash);
+  const rawStored = await ephemeralGet(pwOtpKey(mobileHash));
+  const stored = rawStored ? (JSON.parse(rawStored) as ResetOtpEntry) : null;
 
   if (!stored || stored.expiresAt <= Date.now()) {
-    otpMap().delete(mobileHash);
+    await ephemeralDelete(pwOtpKey(mobileHash));
     throw new Error("BAD_REQUEST: Invalid or expired verification code.");
   }
   if (stored.attempts >= RESET_OTP_MAX_ATTEMPTS) {
-    otpMap().delete(mobileHash);
+    await ephemeralDelete(pwOtpKey(mobileHash));
     throw new Error("BAD_REQUEST: Too many incorrect attempts. Request a new code.");
   }
 
@@ -188,13 +189,19 @@ export async function verifyMobileResetOtp(rawInput: {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     stored.attempts += 1;
     if (stored.attempts >= RESET_OTP_MAX_ATTEMPTS) {
-      otpMap().delete(mobileHash);
+      await ephemeralDelete(pwOtpKey(mobileHash));
+    } else {
+      await ephemeralSet(
+        pwOtpKey(mobileHash),
+        JSON.stringify(stored),
+        Math.max(1, Math.ceil((stored.expiresAt - Date.now()) / 1000)),
+      );
     }
     throw new Error("BAD_REQUEST: Invalid or expired verification code.");
   }
 
   // Consume OTP (single-use)
-  otpMap().delete(mobileHash);
+  await ephemeralDelete(pwOtpKey(mobileHash));
 
   const matchedUsers = await db.query.users.findMany({
     where: and(
@@ -228,10 +235,14 @@ export async function verifyMobileResetOtp(rawInput: {
   }
 
   const rawResetToken = crypto.randomBytes(32).toString("base64url");
-  tokenMap().set(hashResetToken(rawResetToken), {
-    allowedUserIds,
-    expiresAt: Date.now() + RESET_TOKEN_TTL_MS,
-  });
+  await ephemeralSet(
+    pwTokenKey(hashResetToken(rawResetToken)),
+    JSON.stringify({
+      allowedUserIds,
+      expiresAt: Date.now() + RESET_TOKEN_TTL_MS,
+    }),
+    Math.ceil(RESET_TOKEN_TTL_MS / 1000),
+  );
 
   // Safe non-enumerating labels shown ONLY after OTP passes
   const accounts = eligible.map((u) => ({
@@ -259,10 +270,11 @@ export async function completeMobilePasswordReset(
 ) {
   const input = mobileForgotResetPasswordSchema.parse(rawInput);
   const key = hashResetToken(input.resetToken);
-  const record = tokenMap().get(key);
+  const rawRecord = await ephemeralGet(pwTokenKey(key));
+  const record = rawRecord ? (JSON.parse(rawRecord) as ResetTokenEntry) : null;
 
   if (!record || record.expiresAt <= Date.now()) {
-    tokenMap().delete(key);
+    await ephemeralDelete(pwTokenKey(key));
     throw new Error("BAD_REQUEST: Reset session expired. Please verify OTP again.");
   }
 
@@ -288,7 +300,7 @@ export async function completeMobilePasswordReset(
   const passwordHash = await bcrypt.hash(input.newPassword, 12);
 
   // Consume token before commit (single-use)
-  tokenMap().delete(key);
+  await ephemeralDelete(pwTokenKey(key));
 
   await db
     .update(users)
