@@ -9,6 +9,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { SetupGuideTrigger } from "@/components/onboarding/SetupGuideTrigger";
+import { BackButton } from "@/components/layout/BackButton";
 
 const ExamCommandSearch = dynamic(
   () => import("@/components/exams/ExamCommandSearch").then((m) => m.ExamCommandSearch),
@@ -101,49 +102,52 @@ export default function PwaHeader({
           <span className="text-[9px] text-amber-300/70 font-mono shrink-0 ml-2">DPA-DEMO</span>
         </div>
       )}
-      <header className="glass-nav sticky top-0 z-30 border-b px-4 py-2.5 flex items-center justify-between transition-colors pt-safe">
-        {/* Brand & Role Identification */}
-        <Link
-          data-tour-id="cta-pwa-home"
-          href={
-            role === "PARENT"
-              ? "/portal"
-              : role === "STUDENT"
-                ? "/student/dashboard"
-                : role === "DRIVER"
-                  ? "/driver/dashboard"
-                  : "/teacher/dashboard"
-          }
-          className="flex items-center gap-2.5 min-w-0 hover:opacity-90 transition-opacity"
-        >
-          <div
-            className={`w-9 h-9 rounded-xl border flex items-center justify-center font-bold shrink-0 shadow-sm ${accentStyles.iconBg}`}
+      <header className="glass-nav sticky top-0 z-30 border-b px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 transition-colors pt-safe">
+        <div className="flex items-center gap-2 min-w-0">
+          <BackButton role={role} variant="header" />
+          {/* Brand & Role Identification */}
+          <Link
+            data-tour-id="cta-pwa-home"
+            href={
+              role === "PARENT"
+                ? "/portal"
+                : role === "STUDENT"
+                  ? "/student/dashboard"
+                  : role === "DRIVER"
+                    ? "/driver/dashboard"
+                    : "/teacher/dashboard"
+            }
+            className="flex items-center gap-2.5 min-w-0 hover:opacity-90 transition-opacity"
           >
-            {icon || <Sparkles className="w-4 h-4" />}
-          </div>
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-sm font-bold tracking-tight text-foreground truncate">
-              {roleLabel}
-            </span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[9px] font-semibold uppercase tracking-wider ${accentStyles.pwa}`}
+            <div
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center font-bold shrink-0 shadow-sm ${accentStyles.iconBg}`}
             >
-              PWA
-            </span>
-          </div>
-          <div className="text-[11px] text-muted-foreground truncate flex items-center gap-1.5 mt-0.5">
-            <span className="font-medium text-foreground/80 capitalize">{userName}</span>
-            <span className="text-muted-foreground/60">•</span>
-            <span className="truncate">{schoolName}</span>
-            {schoolName?.includes("DEMO") && (
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
-                [DEMO]
-              </span>
-            )}
-          </div>
+              {icon || <Sparkles className="w-4 h-4" />}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-sm font-bold tracking-tight text-foreground truncate">
+                  {roleLabel}
+                </span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[9px] font-semibold uppercase tracking-wider ${accentStyles.pwa}`}
+                >
+                  PWA
+                </span>
+              </div>
+              <div className="text-[11px] text-muted-foreground truncate flex items-center gap-1.5 mt-0.5">
+                <span className="font-medium text-foreground/80 capitalize">{userName}</span>
+                <span className="text-muted-foreground/60">•</span>
+                <span className="truncate">{schoolName}</span>
+                {schoolName?.includes("DEMO") && (
+                  <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
+                    [DEMO]
+                  </span>
+                )}
+              </div>
+            </div>
+          </Link>
         </div>
-      </Link>
 
       {/* Header Actions (Guide, Search, Theme, Avatar Popover) */}
       <div className="flex items-center gap-1.5 shrink-0">

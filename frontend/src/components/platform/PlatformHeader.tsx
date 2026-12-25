@@ -25,6 +25,7 @@ import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { secureSignOut } from "@/lib/authClient";
 import { SetupGuideTrigger } from "@/components/onboarding/SetupGuideTrigger";
+import { BackButton } from "@/components/layout/BackButton";
 
 interface PlatformHeaderProps {
   breadcrumbs?: { label: string; href?: string }[];
@@ -122,10 +123,12 @@ export function PlatformHeader({
           <button
             onClick={() => setIsMobileDrawerOpen(true)}
             aria-label="Open platform menu"
-            className="md:hidden flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition active:scale-95"
+            className="md:hidden flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition active:scale-95 shrink-0"
           >
             <Menu className="w-5 h-5" />
           </button>
+
+          <BackButton role="SUPER_ADMIN" variant="header" />
 
           {/* Desktop Breadcrumbs */}
           <div className="hidden sm:flex items-center gap-2 text-xs">

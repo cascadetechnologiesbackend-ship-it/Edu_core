@@ -20,6 +20,7 @@ import { useState, useEffect, useRef } from "react";
 import { useTheme } from "next-themes";
 import dynamic from "next/dynamic";
 import { SetupGuideTrigger } from "@/components/onboarding/SetupGuideTrigger";
+import { BackButton } from "@/components/layout/BackButton";
 
 const ExamCommandSearch = dynamic(
   () => import("@/components/exams/ExamCommandSearch").then((m) => m.ExamCommandSearch),
@@ -106,12 +107,15 @@ export function Header({
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="md:hidden flex items-center justify-center w-11 h-11 -ml-1 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/60 active:scale-95 transition-all focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+          className="md:hidden flex items-center justify-center w-11 h-11 -ml-1 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/60 active:scale-95 transition-all focus:outline-none focus:ring-2 focus:ring-blue-500/30 shrink-0"
           aria-label="Open navigation menu"
         >
           <Menu className="w-5 h-5" aria-hidden="true" />
         </button>
       )}
+
+      {/* Role-aware smart Back CTA (icon-only < sm, ‹ Back on sm+) */}
+      <BackButton role={role} variant="header" />
 
       {/* Breadcrumbs */}
       <nav aria-label="Breadcrumb" className="flex-1 min-w-0 overflow-hidden">
