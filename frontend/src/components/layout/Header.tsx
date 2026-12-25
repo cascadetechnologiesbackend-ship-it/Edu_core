@@ -19,6 +19,7 @@ import { getRoleProfileHref } from "@schoolmitra/validators";
 import { useState, useEffect, useRef } from "react";
 import { useTheme } from "next-themes";
 import dynamic from "next/dynamic";
+import { SetupGuideTrigger } from "@/components/onboarding/SetupGuideTrigger";
 
 const ExamCommandSearch = dynamic(
   () => import("@/components/exams/ExamCommandSearch").then((m) => m.ExamCommandSearch),
@@ -245,6 +246,9 @@ export function Header({
           </div>
         )}
       </div>
+
+      {/* Interactive Role Guide Trigger (? Guide) */}
+      <SetupGuideTrigger role={role} compact className="hidden sm:inline-flex" />
 
       {/* Dark Mode Toggle */}
       <button

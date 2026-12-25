@@ -28,6 +28,7 @@ import {
 import { toast } from "sonner";
 import { AppModal } from "@/components/ui/AppModal";
 import { NextBestAction } from "@/components/ui/NextBestAction";
+import { InfoFlashCard } from "@/components/onboarding/InfoFlashCard";
 import {
   refreshIdIssuanceWorkspaceAction,
   loadSectionIdentityRosterAction,
@@ -1079,6 +1080,14 @@ export function IdIssuanceConsoleClient({
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+      <InfoFlashCard
+        cardId="students-id-issuance-guide"
+        title="How Student IDs, PEN & APAAR Work Together"
+        what="Student ID and Roll Numbers belong to your school. PEN (11 digits) and APAAR (12 digits) are national IDs generated on the official UDISE+ SDMS portal — never generated inside this ERP."
+        why="Parents can complete optional Annexure-1 APAAR consent digitally in the Parent PWA in under 1 minute, saving paper chasing."
+        tip="Verify Name & DOB match Aadhaar before exporting CSV to UDISE+ so approvals don't bounce."
+      />
+
       {/* Clean Apple HIG Header & Consolidated Toolbar (Max 2 Controls) */}
       <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pt-1 print:hidden">
         <div className="space-y-1 min-w-0">

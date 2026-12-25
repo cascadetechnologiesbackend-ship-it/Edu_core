@@ -28,6 +28,7 @@ import {
   getRolesAndUserAccess,
 } from "./actions";
 import { StewardshipStudio } from "./StewardshipStudio";
+import { InfoFlashCard } from "@/components/onboarding/InfoFlashCard";
 import type { StaffCandidate, StewardSeatItem } from "./AppointStewardSheet";
 import {
   BASELINE_PERMISSION_MATRIX,
@@ -437,6 +438,14 @@ export function RolesManagementClient({
           </button>
         </div>
       </div>
+
+      <InfoFlashCard
+        cardId="settings-roles-setup-guide"
+        title="Recommended Order: Appoint Leadership Before Hiring Staff"
+        what="Use Stewardship Studio to appoint your Principal and HR Manager first, then manage everyday role assignments and credential resets from User Access."
+        why="Every login-enabled role receives isolated RBAC permissions and their direct role PWA install link via SMS/WhatsApp."
+        tip="Non-login support roles (Security Guard, Caretaker, Bus Attendant) stay login-disabled inside HR until you explicitly turn access on."
+      />
 
       {/* TAB 0: INSTITUTIONAL LEADERSHIP & STEWARDSHIP */}
       {activeTab === "stewardship" && (

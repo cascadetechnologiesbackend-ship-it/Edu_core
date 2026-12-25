@@ -8,6 +8,7 @@ import { LogOut, Sun, Moon, Sparkles, Search, User } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { SetupGuideTrigger } from "@/components/onboarding/SetupGuideTrigger";
 
 const ExamCommandSearch = dynamic(
   () => import("@/components/exams/ExamCommandSearch").then((m) => m.ExamCommandSearch),
@@ -103,6 +104,7 @@ export default function PwaHeader({
       <header className="glass-nav sticky top-0 z-30 border-b px-4 py-2.5 flex items-center justify-between transition-colors pt-safe">
         {/* Brand & Role Identification */}
         <Link
+          data-tour-id="cta-pwa-home"
           href={
             role === "PARENT"
               ? "/portal"
@@ -143,8 +145,10 @@ export default function PwaHeader({
         </div>
       </Link>
 
-      {/* Header Actions (Search, Theme, Avatar Popover) */}
+      {/* Header Actions (Guide, Search, Theme, Avatar Popover) */}
       <div className="flex items-center gap-1.5 shrink-0">
+        <SetupGuideTrigger role={role} compact />
+
         <button
           type="button"
           onClick={() => setSearchOpen(true)}
@@ -169,6 +173,7 @@ export default function PwaHeader({
         <div className="relative" ref={menuRef}>
           <button
             type="button"
+            data-tour-id="cta-pwa-avatar"
             onClick={() => setMenuOpen((v) => !v)}
             className="w-9 h-9 rounded-full bg-primary/15 border border-border/60 flex items-center justify-center text-xs font-bold text-primary hover:opacity-90 active:scale-95 transition overflow-hidden"
             aria-label="Account menu"

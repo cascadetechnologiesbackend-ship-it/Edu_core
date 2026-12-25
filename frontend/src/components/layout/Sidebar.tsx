@@ -354,10 +354,36 @@ export function Sidebar({
                           pathname.startsWith(`${itemPath}/`));
                     const isPending = pendingHref === item.href;
 
+                    const navTourId =
+                      itemPath === "/dashboard" || itemPath === "/admin/day-one"
+                        ? "nav-dashboard"
+                        : itemPath === "/settings/roles"
+                          ? "nav-settings-roles"
+                          : itemPath === "/hr"
+                            ? "nav-hr"
+                            : itemPath.startsWith("/academics")
+                              ? "nav-academics"
+                              : itemPath === "/attendance"
+                                ? "nav-attendance"
+                                : itemPath === "/school/fee-structures"
+                                  ? "nav-fee-matrix"
+                                  : itemPath === "/school/collect-fees"
+                                    ? "nav-fee-collection"
+                                    : itemPath.startsWith("/accountant")
+                                      ? "nav-accounts"
+                                      : itemPath.startsWith("/exams")
+                                        ? "nav-exams"
+                                        : itemPath.startsWith("/library")
+                                          ? "nav-library"
+                                          : itemPath.startsWith("/transport")
+                                            ? "nav-transport"
+                                            : undefined;
+
                     return (
                       <li key={item.href}>
                         <Link
                           href={item.href as any}
+                          data-tour-id={navTourId}
                           prefetch={false}
                           onClick={() => {
                             setPendingHref(item.href);
