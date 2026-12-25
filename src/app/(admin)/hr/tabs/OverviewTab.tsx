@@ -115,7 +115,9 @@ export function OverviewTab({
 
   // ── Compute live census ───────────────────────────────────────────────────
   const totalStaff = staffList.length;
-  const activeStaff = staffList.filter((s) => s.status === "ACTIVE").length;
+  const activeStaff = staffList.filter(
+    (s) => s.isActive === true || s.status === "ACTIVE",
+  ).length;
   const teachingStaff = staffList.filter((s) => s.designation?.isTeaching).length;
   const nonTeachingStaff = totalStaff - teachingStaff;
   const onProbation = staffList.filter((s) => s.status === "PROBATION").length;
