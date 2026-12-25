@@ -13,6 +13,7 @@ import {
 import {
   getGeofenceConfigForSchool,
   getMyPunchStatus,
+  getPendingPunchOverridesForSchool,
   reviewOutsidePunchOverride,
   submitStaffGeoPunch,
   updateGeofenceConfigForSchool,
@@ -62,6 +63,7 @@ export const attendanceRouter = createTRPCRouter({
       z.object({
         sectionId: z.string().uuid(),
         date: z.string(),
+        periodId: z.string().uuid().nullable().optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
@@ -70,6 +72,7 @@ export const attendanceRouter = createTRPCRouter({
         getActor(ctx, schoolId),
         input.sectionId,
         input.date,
+        input.periodId ?? null,
       );
     }),
 
@@ -79,6 +82,7 @@ export const attendanceRouter = createTRPCRouter({
         .object({
           sectionId: z.string().uuid(),
           date: z.string(),
+          periodId: z.string().uuid().nullable().optional(),
           records: z.array(
             z.object({
               studentId: z.string().uuid(),
@@ -261,4 +265,10 @@ export const attendanceRouter = createTRPCRouter({
         input,
       );
     }),
+
+  getPendingPunchOverrides: protectedProcedure.query(async ({ ctx }) => {
+    const schoolId = await resolveSchoolIdForAttendance(ctx);
+    const user = ctx.session!.user!;
+    return await getPendingPunchOverridesForSchool(schoolId, { role: user.role });
+  }),
 });

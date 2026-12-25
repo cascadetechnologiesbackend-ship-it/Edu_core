@@ -1,4 +1,5 @@
 import { withTenant, withAuthContext } from "@schoolmitra/database";
+import { computeMobileSearchHash } from "../auth/mobilePasswordResetService";
 import {
   staff,
   salaryTemplates,
@@ -1615,6 +1616,7 @@ export async function createStaff(input: z.input<typeof CreateStaffSchema>) {
           schoolId: school.id,
           email: emailNormalized,
           mobileEncrypted: encryptData(cleanMobile),
+          mobileSearchHash: computeMobileSearchHash(cleanMobile),
           passwordHash,
           mustChangePassword: true,
           isActive: true,

@@ -209,6 +209,7 @@ export async function getSectionStudentsForActor(
   actor: AttendanceActor,
   sectionId: string,
   dateStr: string,
+  periodId?: string | null,
 ) {
   assertRole(actor.role, ALLOWED_STUDENT_ATTENDANCE_ROLES, "view section attendance");
 
@@ -248,6 +249,9 @@ export async function getSectionStudentsForActor(
           eq(studentAttendance.schoolId, actor.schoolId),
           eq(studentAttendance.sectionId, sectionId),
           eq(studentAttendance.academicYearId, activeYear.id),
+          periodId
+            ? eq(studentAttendance.periodId, periodId)
+            : isNull(studentAttendance.periodId),
           sql`${studentAttendance.attendanceDate} >= ${startOfDay}`,
           sql`${studentAttendance.attendanceDate} <= ${endOfDay}`,
         ),
@@ -308,6 +312,7 @@ export async function markSectionAttendanceForActor(
   input: {
     sectionId: string;
     date: string;
+    periodId?: string | null | undefined;
     records: Array<{
       studentId: string;
       status: "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE" | "HOLIDAY";
@@ -400,6 +405,9 @@ export async function markSectionAttendanceForActor(
             eq(studentAttendance.sectionId, input.sectionId),
             eq(studentAttendance.academicYearId, activeYear.id),
             inArray(studentAttendance.studentId, studentIds),
+            input.periodId
+              ? eq(studentAttendance.periodId, input.periodId)
+              : isNull(studentAttendance.periodId),
             sql`${studentAttendance.attendanceDate} >= ${startOfDay}`,
             sql`${studentAttendance.attendanceDate} <= ${endOfDay}`,
           ),
@@ -454,6 +462,7 @@ export async function markSectionAttendanceForActor(
           sectionId: input.sectionId,
           academicYearId: activeYear.id,
           attendanceDate: parsedDate,
+          periodId: input.periodId ?? null,
           status: finalStatus,
           markedById: actor.userId,
           remarks: finalRemarks,

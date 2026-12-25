@@ -478,3 +478,22 @@ export async function reviewOutsidePunchOverride(
     return { success: true as const, decision: input.decision };
   });
 }
+
+export async function getPendingPunchOverridesForSchool(
+  schoolId: string,
+  actor: { role: string },
+) {
+  if (!ADMIN_REVIEW_ROLES.has(actor.role)) {
+    throw new Error("FORBIDDEN: Only HR Manager, Principal, or Admin may view punch overrides.");
+  }
+  return await withTenant(schoolId, async (tx) => {
+    return await tx.query.staffAttendance.findMany({
+      where: and(
+        eq(staffAttendance.schoolId, schoolId),
+        eq(staffAttendance.punchOverrideStatus, "PENDING_REVIEW"),
+      ),
+      orderBy: [desc(staffAttendance.createdAt)],
+      limit: 50,
+    });
+  });
+}
