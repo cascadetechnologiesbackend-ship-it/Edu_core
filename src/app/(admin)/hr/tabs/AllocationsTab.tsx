@@ -100,14 +100,21 @@ export function AllocationsTab({
     loadData();
   }, [loadData]);
 
-  // Build section → class teacher map from live CTA rows
+  // Build section → class teacher map from live CTA rows, falling back to sections.classTeacherId
   const sectionCTMap = useMemo(() => {
     const map: Record<string, string | null> = {};
+    for (const sec of sections) {
+      if (sec.classTeacherId) {
+        map[sec.id] = sec.classTeacherId;
+      }
+    }
     for (const row of ctaRows) {
-      map[row.sectionId] = row.teacherId;
+      if (row.role === "PRIMARY" || !map[row.sectionId]) {
+        map[row.sectionId] = row.teacherId;
+      }
     }
     return map;
-  }, [ctaRows]);
+  }, [sections, ctaRows]);
 
   // Build classSubject → lead teacher map from SST rows
   const cstLeadMap = useMemo(() => {
@@ -304,7 +311,7 @@ export function AllocationsTab({
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {filteredSections.map((sec) => {
-                    const currentTeacherId = sectionCTMap[sec.id] ?? null;
+                    const currentTeacherId = sectionCTMap[sec.id] ?? sec.classTeacherId ?? null;
                     const currentTeacher = currentTeacherId ? teacherMap[currentTeacherId] : null;
                     return (
                       <tr key={sec.id} className="hover:bg-muted/30 transition-colors">
@@ -334,6 +341,14 @@ export function AllocationsTab({
                                   · {currentTeacher.employeeCode}
                                 </span>
                               )}
+                              {isAuthorizedHR && (
+                                <Pencil className="w-3 h-3 text-muted-foreground opacity-60 ml-0.5" />
+                              )}
+                            </span>
+                          ) : currentTeacherId ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-xs font-medium text-foreground">
+                              <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              <span>Assigned Teacher</span>
                               {isAuthorizedHR && (
                                 <Pencil className="w-3 h-3 text-muted-foreground opacity-60 ml-0.5" />
                               )}
