@@ -140,7 +140,7 @@ export interface RosterStudent {
   fullName: string;
   gender: string;
   sectionId: string | null;
-  feeStatus: "PAID" | "DUE" | "DEFAULTER";
+  feeStatus: "PAID" | "DUE" | "DEFAULTER" | "UNBILLED";
   attendancePct: number | null;
   lastExamAverage: number | null;
 }
@@ -510,7 +510,7 @@ export default function ClassHubClient({
 
   const avgAttendance = useMemo(() => {
     const validAtt = rosterStudents.filter((s) => s.attendancePct !== null);
-    if (validAtt.length === 0) return 92; // default healthy placeholder if no records yet
+    if (validAtt.length === 0) return null;
     const sum = validAtt.reduce((acc, s) => acc + (s.attendancePct || 0), 0);
     return Math.round(sum / validAtt.length);
   }, [rosterStudents]);
@@ -970,16 +970,20 @@ export default function ClassHubClient({
               <div className="flex items-baseline gap-2">
                 <span
                   className={`text-2xl font-black ${
-                    avgAttendance >= 85
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : avgAttendance >= 75
-                        ? "text-amber-500"
-                        : "text-rose-500"
+                    avgAttendance === null
+                      ? "text-muted-foreground"
+                      : avgAttendance >= 85
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : avgAttendance >= 75
+                          ? "text-amber-500"
+                          : "text-rose-500"
                   }`}
                 >
-                  {avgAttendance}%
+                  {avgAttendance === null ? "—" : `${avgAttendance}%`}
                 </span>
-                <span className="text-xs text-muted-foreground">30-day avg</span>
+                <span className="text-xs text-muted-foreground">
+                  {avgAttendance === null ? "No records yet" : "30-day avg"}
+                </span>
               </div>
             </div>
 
@@ -1172,6 +1176,11 @@ export default function ClassHubClient({
 
                         {/* Fee Status Badge */}
                         <td className="p-3.5 text-center">
+                          {student.feeStatus === "UNBILLED" && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-muted text-muted-foreground border border-border/60">
+                              UNBILLED
+                            </span>
+                          )}
                           {student.feeStatus === "PAID" && (
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
                               PAID

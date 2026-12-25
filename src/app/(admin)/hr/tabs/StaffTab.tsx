@@ -268,7 +268,8 @@ export function StaffTab({
       }
     });
 
-    return filtered.map((d) => ({
+    const finalList = filtered.length > 0 ? filtered : departments;
+    return finalList.map((d) => ({
       value: d.id,
       label: d.name,
     }));
@@ -281,7 +282,8 @@ export function StaffTab({
       const filteredByDept = list.filter((d) => d.departmentId === staffForm.departmentId);
       if (filteredByDept.length > 0) list = filteredByDept;
     }
-    return list.map((d) => ({
+    const finalList = list.length > 0 ? list : designations;
+    return finalList.map((d) => ({
       value: d.id,
       label: d.name,
       group: d.department?.name || (d.isTeaching ? "Teaching" : "Non-Teaching"),

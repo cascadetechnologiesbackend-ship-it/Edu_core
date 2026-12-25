@@ -1389,7 +1389,7 @@ export function QuickTimetable({
                     htmlFor="timetable-slot-room-select"
                     className="block text-[11px] font-bold uppercase text-gray-400 mb-1"
                   >
-                    Room / कमरा
+                    Room
                   </label>
                   <select
                     id="timetable-slot-room-select"
@@ -1405,7 +1405,7 @@ export function QuickTimetable({
                     }}
                     className="w-full rounded-xl border border-gray-300 dark:border-border/40 bg-background text-foreground px-3 py-2 text-xs focus:ring-1 focus:ring-primary min-h-[38px]"
                   >
-                    <option value="">Unassigned / आवंटित नहीं</option>
+                    <option value="">Unassigned</option>
                     {!formData.roomId && formData.roomNumber && (
                       <option value="" disabled>
                         Legacy: {formData.roomNumber}
