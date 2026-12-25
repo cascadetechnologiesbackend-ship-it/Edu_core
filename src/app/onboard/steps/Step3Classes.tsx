@@ -12,6 +12,8 @@ import {
   mapGradeLevelToClassGroup,
 } from "@/lib/examBoardBlueprints";
 import { Plus, X, Layers, Sparkles } from "lucide-react";
+import { InfoFlashCard } from "@/components/onboarding/InfoFlashCard";
+import { FieldHelpPopover } from "@/components/onboarding/FieldHelpPopover";
 
 export function Step3Classes() {
   const {
@@ -124,6 +126,16 @@ export function Step3Classes() {
         </div>
       </div>
 
+      {/* Prominent Inline Flash Card: Wing Attendance Modes */}
+      <InfoFlashCard
+        cardId="onboard-step3-attendance-mode"
+        tone="amber"
+        title="Important: Choose Attendance Mode for Each Wing"
+        what="Every academic wing below has an ATTENDANCE toggle on the right: Once Daily (single morning register by the Class Teacher) or Every Period (subject-wise register taken in each class period)."
+        why="This setting directly controls what teachers see in their Attendance screen and whether a Bell Schedule is required before marking registers."
+        tip="Recommended: Once Daily for Pre-Primary & Primary (Classes 1–5), and Every Period for High School / Class 11–12 if you track subject-wise attendance. You can change this anytime in Attendance → Modes & Geofence."
+      />
+
       {/* Class Groups Display */}
       <div className="space-y-4">
         {ALL_CLASS_GROUPS.map((grp) => {
@@ -153,11 +165,19 @@ export function Step3Classes() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Attendance:
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground inline-flex items-center gap-1">
+                    <span>Attendance:</span>
+                    <FieldHelpPopover
+                      title="Once Daily vs. Every Period"
+                      what="Once Daily records one status per student per day. Every Period records attendance separately for each timetable period."
+                      why="Affects teacher attendance screens, parent absentee alerts, and percentage calculations."
+                      tip="Every Period requires setting up your Bell Schedule in Academics after onboarding."
+                      align="right"
+                    />
                   </span>
                   <div
                     role="group"
+                    data-tour-id={grp === "NURSERY_UKG" ? "cta-wing-attendance-mode" : undefined}
                     aria-label={`${info.label} attendance mode`}
                     className="inline-flex rounded-xl border border-border/50 bg-muted/50 p-0.5 gap-0.5"
                   >

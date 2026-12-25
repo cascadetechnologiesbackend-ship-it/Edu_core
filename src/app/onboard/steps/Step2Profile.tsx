@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { useOnboarding } from "../onboardContext";
 import { buildAcademicSessionPresets } from "@/lib/curriculumPresets";
 import { Building2, Calendar, Mail, Phone, MapPin, Hash, UserCheck } from "lucide-react";
+import { FieldHelpPopover } from "@/components/onboarding/FieldHelpPopover";
 
 export function Step2Profile() {
   const {
@@ -66,6 +67,12 @@ export function Step2Profile() {
             <div className="flex items-center gap-2 text-foreground font-semibold text-sm">
               <Calendar className="w-4 h-4 text-semantic-interactive" />
               <span>Active Academic Session</span>
+              <FieldHelpPopover
+                title="Academic Session Window"
+                what="The start and end dates for your active school year (e.g., April 1 to March 31)."
+                why="Controls fee cycles, attendance calendars, report cards, and year-end student promotions."
+                tip="Choose a preset chip or adjust the dates manually to match your state calendar."
+              />
             </div>
             <span className="text-[11px] text-muted-foreground">
               Auto-filled from your board/state — pick a preset or edit manually
@@ -160,8 +167,14 @@ export function Step2Profile() {
             </div>
 
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block mb-1">
-                UDISE Code / URL Slug *
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5 mb-1">
+                <span>UDISE Code / URL Slug *</span>
+                <FieldHelpPopover
+                  title="UDISE+ Code or School Slug"
+                  what="Your school's official 11-digit UDISE+ code from the Ministry of Education, or a unique short slug."
+                  why="Used for tenant isolation and statutory UDISE+ / PEN / APAAR student exports."
+                  tip="If you don't have your 11-digit code handy, keep the auto-slug and update UDISE+ in School Settings before exporting."
+                />
               </label>
               <input
                 type="text"

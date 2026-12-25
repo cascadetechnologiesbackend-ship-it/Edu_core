@@ -5,6 +5,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { serverTrpcQuery } from "@/lib/serverApiClient";
 import { OnboardingMetricBadge, type MetricReadout } from "@/components/telemetry/OnboardingMetricBadge";
+import { SchoolSetupGuideCard } from "@/components/onboarding/SchoolSetupGuideCard";
 import {
   CheckCircle2,
   Clock,
@@ -155,7 +156,10 @@ export default async function DayOneCockpitPage({
       </div>
 
       {/* ── Progress Strip ─────────────────────────────────────────────────── */}
-      <div className="bg-slate-900/60 backdrop-blur-xl border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-3 shadow-level-1">
+      <div
+        data-tour-id="cta-day-one-progress"
+        className="bg-slate-900/60 backdrop-blur-xl border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-3 shadow-level-1"
+      >
         <div className="flex items-center justify-between text-xs">
           <div className="flex items-center gap-2">
             <Compass className="w-4 h-4 text-blue-400" />
@@ -216,6 +220,11 @@ export default async function DayOneCockpitPage({
           </div>
         </div>
       )}
+
+      {/* ── Complete 7-Milestone School Go-Live Setup Chain ─────────────────── */}
+      <SchoolSetupGuideCard
+        checks={readiness.checks.map((c) => ({ id: c.id, status: c.status }))}
+      />
 
       {/* ── Eight Day One Readiness Checks ─────────────────────────────────── */}
       <div className="space-y-3">

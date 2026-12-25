@@ -4,6 +4,7 @@ import React from "react";
 import { useOnboarding, BOARD_DISPLAY_DATA, BoardType } from "../onboardContext";
 import { STATE_PACK_LIST } from "@/lib/curriculumPresets";
 import { GraduationCap, Award, BookOpen, Globe2, Compass, CheckCircle2, MapPin } from "lucide-react";
+import { FieldHelpPopover } from "@/components/onboarding/FieldHelpPopover";
 
 const BOARD_ICONS: Record<BoardType, React.ReactNode> = {
   CBSE: <GraduationCap className="w-6 h-6 text-semantic-interactive" />,
@@ -23,8 +24,14 @@ export function Step1Board() {
         <span className="text-xs font-semibold uppercase tracking-wider text-semantic-interactive">
           Step 1: Board-First Provisioning
         </span>
-        <h2 className="text-2xl font-bold tracking-tight text-foreground mt-1">
-          Select Your Educational Board
+        <h2 className="text-2xl font-bold tracking-tight text-foreground mt-1 flex items-center gap-2">
+          <span>Select Your Educational Board</span>
+          <FieldHelpPopover
+            title="Educational Board"
+            what="Determines your default classes, subject matrix, exam blueprints, and grading scale."
+            why="Pre-fills Steps 3 and 4 automatically so setup takes minutes instead of hours."
+            tip="You can customize classes, languages, and subjects on the next screens or anytime later in Settings."
+          />
         </h2>
         <p className="text-xs text-muted-foreground mt-1 max-w-2xl leading-relaxed">
           The selected board establishes the canonical class hierarchy, statutory subject curriculum,
@@ -32,7 +39,7 @@ export function Step1Board() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+      <div data-tour-id="cta-onboard-board" className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
         {boards.map((b) => {
           const isSelected = board === b;
           const info = BOARD_DISPLAY_DATA[b];
