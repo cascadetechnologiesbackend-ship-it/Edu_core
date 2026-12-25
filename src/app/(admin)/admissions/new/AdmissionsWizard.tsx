@@ -540,6 +540,62 @@ export function AdmissionsWizard({
               )}
             </div>
 
+            <div className="p-4 rounded-xl border border-blue-500/25 bg-blue-500/5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-foreground">
+                    Admission Type (UDISE+ / SDMS)
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Transfer students carry over their existing 11-digit PEN — never generate a fresh UDISE+ entry.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-xl border border-border/60 bg-background p-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBasicInfo((prev) => ({
+                        ...prev,
+                        isTransferStudent: false,
+                      }))
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      !basicInfo.isTransferStudent
+                        ? "bg-blue-600 text-white"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Fresh Admission
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBasicInfo((prev) => ({
+                        ...prev,
+                        isTransferStudent: true,
+                      }))
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      basicInfo.isTransferStudent
+                        ? "bg-blue-600 text-white"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Transfer (Existing PEN)
+                  </button>
+                </div>
+              </div>
+              {basicInfo.isTransferStudent && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  For mid-year transfers with a previous school TC &amp; UDISE+ Dropbox tracking, you can also use the{" "}
+                  <a href="/admissions/mid-year/new" className="underline font-semibold">
+                    Mid-Year Transfer Wizard
+                  </a>
+                  .
+                </p>
+              )}
+            </div>
+
             <div className="p-4 bg-[#34C759]/10 dark:bg-[#30D158]/12 border border-[#34C759]/25 dark:border-[#30D158]/30 rounded-xl text-xs text-[#1B6A2E] dark:text-[#30D158] flex items-center gap-2">
               <span className="text-base font-bold">✓</span>
               <span>Parent login credentials will be dispatched to the primary mobile entered in Family Details upon enrollment.</span>
@@ -553,6 +609,9 @@ export function AdmissionsWizard({
             <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
               Student Basic Information
             </h2>
+            <div className="p-3 rounded-xl border border-amber-500/25 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200">
+              UDISE+ / APAAR Parity Tip: Enter Student Name, Date of Birth, and Gender <strong>exactly as printed on the Aadhaar card</strong> to avoid demographic mismatch errors during APAAR ID generation.
+            </div>
 
             <div className="grid gap-6 md:grid-cols-2">
               <div className="col-span-2">

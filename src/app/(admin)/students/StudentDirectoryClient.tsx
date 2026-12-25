@@ -29,7 +29,22 @@ export interface StudentListItem {
   sectionId: string | null;
   isActive: boolean;
   createdAt: string;
+  penStatus?: string | null;
+  udiseTransferStatus?: string | null;
+  apaarIdStatus?: string | null;
+  apaarConsentStatus?: string | null;
+  aadhaarNameMatch?: boolean | null;
+  aadhaarDobMatch?: boolean | null;
+  aadhaarGenderMatch?: boolean | null;
 }
+
+type ComplianceFilterKey =
+  | "ALL"
+  | "MISSING_PEN"
+  | "PENDING_DROPBOX"
+  | "APAAR_READY"
+  | "MISMATCH"
+  | "CONSENT_PENDING";
 
 interface ClassOption {
   id: string;
@@ -65,6 +80,8 @@ export function StudentDirectoryClient({
     classIdParam || "ALL",
   );
   const [selectedStatus, setSelectedStatus] = useState("ALL");
+  const [complianceFilter, setComplianceFilter] =
+    useState<ComplianceFilterKey>("ALL");
   const [isPending, startTransition] = useTransition();
   const [loadingMore, setLoadingMore] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -87,6 +104,38 @@ export function StudentDirectoryClient({
       if (selectedStatus === "ACTIVE" && !s.isActive) return false;
       if (selectedStatus === "INACTIVE" && s.isActive) return false;
 
+      // UDISE+ / PEN / APAAR compliance filter pills
+      if (complianceFilter === "MISSING_PEN") {
+        if (s.penStatus && s.penStatus !== "MISSING") return false;
+      } else if (complianceFilter === "PENDING_DROPBOX") {
+        if (
+          s.udiseTransferStatus !== "WAITING_PREVIOUS_SCHOOL_DROPBOX" &&
+          s.udiseTransferStatus !== "READY_FOR_IMPORT"
+        ) {
+          return false;
+        }
+      } else if (complianceFilter === "APAAR_READY") {
+        if (s.apaarIdStatus !== "PENDING_UDISE" && s.apaarIdStatus !== "PENDING") {
+          return false;
+        }
+      } else if (complianceFilter === "MISMATCH") {
+        if (
+          s.apaarIdStatus !== "DEMOGRAPHIC_MISMATCH" &&
+          s.aadhaarNameMatch !== false &&
+          s.aadhaarDobMatch !== false &&
+          s.aadhaarGenderMatch !== false
+        ) {
+          return false;
+        }
+      } else if (complianceFilter === "CONSENT_PENDING") {
+        if (
+          s.apaarConsentStatus !== "NOT_COLLECTED" &&
+          s.apaarIdStatus !== "CONSENT_PENDING"
+        ) {
+          return false;
+        }
+      }
+
       // Text search (name or admission number) using deferred value
       if (deferredSearchTerm.trim()) {
         const term = deferredSearchTerm.toLowerCase();
@@ -96,7 +145,13 @@ export function StudentDirectoryClient({
       }
       return true;
     });
-  }, [studentList, deferredSearchTerm, selectedClassId, selectedStatus]);
+  }, [
+    studentList,
+    deferredSearchTerm,
+    selectedClassId,
+    selectedStatus,
+    complianceFilter,
+  ]);
 
   // Server-side search trigger when filter changes or user presses enter
   const handleServerSearch = () => {
@@ -232,6 +287,36 @@ export function StudentDirectoryClient({
             <span>Enroll Student</span>
           </Link>
         </div>
+      </div>
+
+      {/* UDISE+ / PEN / APAAR Compliance Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { key: "ALL", label: "All Students" },
+            { key: "MISSING_PEN", label: "Missing PEN" },
+            { key: "PENDING_DROPBOX", label: "Pending UDISE Dropbox" },
+            { key: "APAAR_READY", label: "APAAR Ready" },
+            { key: "MISMATCH", label: "Demographic Mismatch" },
+            { key: "CONSENT_PENDING", label: "Consent Pending" },
+          ] as Array<{ key: ComplianceFilterKey; label: string }>
+        ).map((pill) => {
+          const active = complianceFilter === pill.key;
+          return (
+            <button
+              key={pill.key}
+              type="button"
+              onClick={() => setComplianceFilter(pill.key)}
+              className={`min-h-[34px] px-3 rounded-full text-xs font-semibold border transition ${
+                active
+                  ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                  : "bg-card text-muted-foreground border-border/60 hover:bg-muted/60 hover:text-foreground"
+              }`}
+            >
+              {pill.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Results Count & Data Container */}
