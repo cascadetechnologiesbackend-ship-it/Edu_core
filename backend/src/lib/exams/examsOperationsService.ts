@@ -139,7 +139,12 @@ import {
   normalizeEffectiveDateOnly,
 } from "@schoolmitra/validators";
 
-const ADMIN_LOCK_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"] as const;
+const ADMIN_LOCK_ROLES = [
+  "SUPER_ADMIN",
+  "SCHOOL_ADMIN",
+  "PRINCIPAL",
+  "EXAM_COORDINATOR",
+] as const;
 const ADMIT_CARD_ROLES = [
   "SUPER_ADMIN",
   "SCHOOL_ADMIN",
@@ -2720,6 +2725,43 @@ export async function saveSimpleMarkEntriesForActor(input: {
           return {
             success: false,
             message: "Unauthorized: You are not assigned to grade this subject.",
+          };
+        }
+      }
+
+      if (!Number.isFinite(entry.maxMarks) || entry.maxMarks <= 0) {
+        return {
+          success: false,
+          message: `Invalid max marks (${entry.maxMarks}). Must be greater than 0.`,
+        };
+      }
+      if (
+        !entry.isAbsent &&
+        !entry.isMedicalExempt &&
+        entry.marksObtained !== null &&
+        (!Number.isFinite(entry.marksObtained) ||
+          entry.marksObtained < 0 ||
+          entry.marksObtained > entry.maxMarks)
+      ) {
+        return {
+          success: false,
+          message: `Marks obtained (${entry.marksObtained}) must be between 0 and ${entry.maxMarks}.`,
+        };
+      }
+
+      if (student.currentClassId) {
+        const subjectLock = await tx.query.examMarksLocks.findFirst({
+          where: and(
+            eq(examMarksLocks.schoolId, school.id),
+            eq(examMarksLocks.examId, input.examId),
+            eq(examMarksLocks.classId, student.currentClassId),
+            eq(examMarksLocks.subjectId, entry.subjectId),
+          ),
+        });
+        if (subjectLock?.status === "LOCKED") {
+          return {
+            success: false,
+            message: "Marks for this subject are locked and cannot be edited.",
           };
         }
       }

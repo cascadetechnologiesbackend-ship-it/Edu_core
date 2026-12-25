@@ -212,11 +212,11 @@ export default function TimetableGeneratorClient({
 
       {bellPeriodsCount === 0 && (
         <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-300">
-          No active bell schedule found. Please configure period times at{" "}
-          <Link href="/academics/setup/bell-schedule" className="font-semibold underline">
-            Configure period times
-          </Link>{" "}
-          before generating.
+            No active bell schedule found. Please configure period times in{" "}
+            <Link href="/timetables?tab=bell" className="font-semibold underline">
+              Bell Schedule
+            </Link>{" "}
+            before generating.
         </div>
       )}
 
@@ -367,7 +367,7 @@ export default function TimetableGeneratorClient({
                 checked={matchLabCategory}
                 onChange={(e) => setMatchLabCategory(e.target.checked)}
               />
-              Match subject lab category to room labCategory (WP1)
+              Match subject lab category to room lab type
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input

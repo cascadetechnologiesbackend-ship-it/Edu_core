@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createTRPCRouter, protectedProcedure, withRole } from "../trpc";
 import { db } from "@schoolmitra/database";
+import { withTenant } from "@schoolmitra/database/tenant";
 import { schools, sections } from "@schoolmitra/database/schema";
 import { and, eq } from "drizzle-orm";
 import {
@@ -209,9 +210,11 @@ export const academicsRouter = createTRPCRouter({
             message: "HR Managers can only assign or change class teachers on existing sections.",
           });
         }
-        const existingSection = await db.query.sections.findFirst({
-          where: and(eq(sections.id, input.id), eq(sections.schoolId, schoolId)),
-        });
+        const existingSection = await withTenant(schoolId, async (tx) =>
+          tx.query.sections.findFirst({
+            where: and(eq(sections.id, input.id!), eq(sections.schoolId, schoolId)),
+          }),
+        );
         if (!existingSection) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Section not found." });
         }
