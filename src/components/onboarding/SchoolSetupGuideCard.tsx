@@ -25,23 +25,28 @@ export interface SchoolSetupGuideCardProps {
 export function SchoolSetupGuideCard({ checks: _initialChecks }: SchoolSetupGuideCardProps) {
   const router = useRouter();
   const [readiness, setReadiness] = useState<DockReadinessPayload | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadReadiness = React.useCallback(() => {
+    setLoadError(null);
+    trpcQuery<DockReadinessPayload>("adminOps.getEssentialSetupReadiness", undefined)
+      .then((res) => {
+        if (res?.milestones) setReadiness(res);
+      })
+      .catch((err: unknown) => {
+        setLoadError(
+          err instanceof Error ? err.message : "Could not load live setup readiness.",
+        );
+      });
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    const load = () => {
-      trpcQuery<DockReadinessPayload>("adminOps.getEssentialSetupReadiness", undefined)
-        .then((res) => {
-          if (active && res?.milestones) setReadiness(res);
-        })
-        .catch(() => {});
-    };
-    load();
-    window.addEventListener(SETUP_UPDATED_EVENT, load);
+    loadReadiness();
+    window.addEventListener(SETUP_UPDATED_EVENT, loadReadiness);
     return () => {
-      active = false;
-      window.removeEventListener(SETUP_UPDATED_EVENT, load);
+      window.removeEventListener(SETUP_UPDATED_EVENT, loadReadiness);
     };
-  }, []);
+  }, [loadReadiness]);
 
   const milestones: DockSetupMilestone[] = readiness?.milestones ?? [];
   const completedCount = readiness?.completedRequiredCount ?? 0;
@@ -100,7 +105,18 @@ export function SchoolSetupGuideCard({ checks: _initialChecks }: SchoolSetupGuid
       </div>
 
       {/* Milestone List */}
-      {!readiness ? (
+      {loadError ? (
+        <div className="py-6 px-4 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-foreground">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadReadiness}
+            className="px-3 py-1.5 rounded-xl bg-semantic-interactive text-white font-semibold hover:bg-semantic-interactive/90 transition shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      ) : !readiness ? (
         <div className="py-8 text-center text-xs text-muted-foreground">
           Loading live readiness checklist from database…
         </div>
