@@ -89,7 +89,7 @@ export default function ConsentPortalClient({
     setLoading(null);
     if (res.success) {
       setOtpStatusMsg(
-        "OTP generated and sent to console! (Accepts '123456' or code)",
+        "Verification code sent to your registered mobile number.",
       );
     } else {
       setOtpError(res.message || "Failed to trigger OTP");

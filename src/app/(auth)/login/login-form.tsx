@@ -17,18 +17,10 @@ import {
   ArrowRight,
   AlertCircle,
   KeyRound,
-  Sparkles,
-  Building2,
-  GraduationCap,
-  BookOpen,
-  IndianRupee,
-  Users,
-  Compass,
-  CheckCircle2,
 } from "lucide-react";
 import { ROLE_CONFIGS, type UserRole } from "@/lib/roleConfig";
 
-// â”€â”€â”€ Form schema â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// --- Form schema ---
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -37,156 +29,6 @@ const loginSchema = z.object({
 });
 
 type LoginFormData = z.infer<typeof loginSchema>;
-
-// â”€â”€â”€ Demo Board Specifications â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-interface DemoBoard {
-  code: "CBSE" | "ICSE" | "STATE" | "INTL";
-  label: string;
-  shortLabel: string;
-  schoolName: string;
-  prefix: string;
-  curriculum: string;
-}
-
-const DEMO_BOARDS: DemoBoard[] = [
-  {
-    code: "CBSE",
-    label: "CBSE (National)",
-    shortLabel: "CBSE",
-    schoolName: "Oakridge Global Academy",
-    prefix: "cbse",
-    curriculum: "CCE 9-Point Grading Â· NCERT Standards",
-  },
-  {
-    code: "ICSE",
-    label: "ICSE (Comprehensive)",
-    shortLabel: "ICSE",
-    schoolName: "St. Xavier's International Academy",
-    prefix: "icse",
-    curriculum: "Percentage Grading Â· Project Practicals",
-  },
-  {
-    code: "STATE",
-    label: "State Board",
-    shortLabel: "State Board",
-    schoolName: "Adarsh Vidya Mandir",
-    prefix: "state",
-    curriculum: "State Board (SSC) Â· Regional Language",
-  },
-  {
-    code: "INTL",
-    label: "International",
-    shortLabel: "Cambridge",
-    schoolName: "The Cambridge International School",
-    prefix: "intl",
-    curriculum: "CAIE / IGCSE Â· Checkpoint Evaluations",
-  },
-];
-
-// â”€â”€â”€ Demo Role Card Specifications â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-interface DemoRoleCard {
-  role: UserRole;
-  title: string;
-  description: string;
-  emailPrefix: string;
-  icon: any;
-  accentColor: {
-    bg: string;
-    text: string;
-    border: string;
-    ring: string;
-  };
-  destination: string;
-}
-
-const DEMO_ROLE_CARDS: DemoRoleCard[] = [
-  {
-    role: "SCHOOL_ADMIN",
-    title: "School Admin",
-    description: "Command Center, admissions, 360 roster & settings",
-    emailPrefix: "admin",
-    icon: Building2,
-    accentColor: {
-      bg: "bg-muted",
-      text: "text-foreground",
-      border: "border-border/40",
-      ring: "group-hover:border-semantic-interactive/40",
-    },
-    destination: "/dashboard",
-  },
-  {
-    role: "PRINCIPAL",
-    title: "Principal",
-    description: "Academic health, exam approvals & attendance audits",
-    emailPrefix: "principal",
-    icon: GraduationCap,
-    accentColor: {
-      bg: "bg-muted",
-      text: "text-foreground",
-      border: "border-border/40",
-      ring: "group-hover:border-semantic-interactive/40",
-    },
-    destination: "/principal/dashboard",
-  },
-  {
-    role: "TEACHER",
-    title: "Teacher",
-    description: "Mark attendance, record grades & post homework",
-    emailPrefix: "teacher",
-    icon: BookOpen,
-    accentColor: {
-      bg: "bg-muted",
-      text: "text-foreground",
-      border: "border-border/40",
-      ring: "group-hover:border-semantic-interactive/40",
-    },
-    destination: "/teacher/dashboard",
-  },
-  {
-    role: "ACCOUNTANT",
-    title: "Accountant",
-    description: "Fee collections, receipts & pending dues worklist",
-    emailPrefix: "finance",
-    icon: IndianRupee,
-    accentColor: {
-      bg: "bg-muted",
-      text: "text-foreground",
-      border: "border-border/40",
-      ring: "group-hover:border-semantic-interactive/40",
-    },
-    destination: "/school/fees-dashboard",
-  },
-  {
-    role: "PARENT",
-    title: "Parent",
-    description: "Child's live attendance, report cards & fee dues",
-    emailPrefix: "parent",
-    icon: Users,
-    accentColor: {
-      bg: "bg-muted",
-      text: "text-foreground",
-      border: "border-border/40",
-      ring: "group-hover:border-semantic-interactive/40",
-    },
-    destination: "/parent/dashboard",
-  },
-  {
-    role: "STUDENT",
-    title: "Student",
-    description: "Weekly timetable, homework & exam scores",
-    emailPrefix: "student",
-    icon: Compass,
-    accentColor: {
-      bg: "bg-muted",
-      text: "text-foreground",
-      border: "border-border/40",
-      ring: "group-hover:border-semantic-interactive/40",
-    },
-    destination: "/student/dashboard",
-  },
-];
 
 export default function LoginForm() {
   const router = useRouter();
@@ -444,7 +286,7 @@ export default function LoginForm() {
             {isLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-white/90" aria-hidden="true" />
-                <span>Signing inâ€¦</span>
+                <span>Signing in…</span>
               </>
             ) : (
               <>

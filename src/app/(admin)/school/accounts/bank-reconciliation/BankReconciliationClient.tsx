@@ -237,46 +237,6 @@ export function BankReconciliationClient({
     executeMatching(rows);
   };
 
-  // Load Sample Statement
-  const loadSampleStatement = () => {
-    if (!activeAccount) return;
-    const today = new Date().toISOString().slice(0, 10);
-    const currBal = parseFloat(activeAccount.currentBalance);
-
-    const sampleRows: BankStatementRowInput[] = [
-      {
-        id: "demo-1",
-        date: today,
-        description: "Direct Student Fee NEFT Deposit",
-        refNumber: "NEFT908123",
-        withdrawal: 0,
-        deposit: 15000,
-        balance: currBal + 15000,
-      },
-      {
-        id: "demo-2",
-        date: today,
-        description: "Consolidated SMS & Account Maintenance Fee",
-        refNumber: "CHG-BANK-01",
-        withdrawal: 354,
-        deposit: 0,
-        balance: currBal + 15000 - 354,
-      },
-      {
-        id: "demo-3",
-        date: today,
-        description: "Quarterly Savings Bank Interest",
-        refNumber: "INT-Q3-88",
-        withdrawal: 0,
-        deposit: 1250,
-        balance: currBal + 15000 - 354 + 1250,
-      },
-    ];
-
-    setStatementRows(sampleRows);
-    executeMatching(sampleRows);
-  };
-
   const executeMatching = async (rows: BankStatementRowInput[]) => {
     if (!selectedBankId) return;
     setIsMatching(true);
@@ -494,13 +454,6 @@ export function BankReconciliationClient({
               <UploadCloud className="w-5 h-5 text-[#00875A] dark:text-[#63E6BE]" />
               Upload Bank Statement
             </h2>
-            <button
-              onClick={loadSampleStatement}
-              className="text-xs font-medium text-[#00875A] dark:text-[#63E6BE] hover:underline flex items-center gap-1"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Load Sample Statement
-            </button>
           </div>
 
           <p className="text-xs text-muted-foreground">

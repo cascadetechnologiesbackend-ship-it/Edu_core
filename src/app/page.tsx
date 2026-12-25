@@ -161,7 +161,7 @@ export default function PublicLandingPage() {
                   href="/login"
                   className="w-full sm:w-auto px-8 py-3.5 min-h-[44px] rounded-xl border border-border/40 bg-muted/60 hover:bg-muted text-foreground font-medium text-sm transition flex items-center justify-center gap-2"
                 >
-                  <Lock className="w-4 h-4 text-muted-foreground" /> Demo Account Login
+                  <Lock className="w-4 h-4 text-muted-foreground" /> Sign In to School Portal
                 </Link>
               </>
             )}
