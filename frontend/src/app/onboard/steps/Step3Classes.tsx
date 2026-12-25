@@ -100,26 +100,26 @@ export function Step3Classes() {
         </div>
 
         {/* Quick Presets */}
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <span className="text-[11px] font-semibold text-muted-foreground mr-0.5">Presets:</span>
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 self-start sm:self-auto shrink-0">
+          <span className="text-[11px] font-semibold text-muted-foreground mr-0.5 whitespace-nowrap">Presets:</span>
           <button
             type="button"
             onClick={() => resetToBoardPreset("K10")}
-            className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-muted border border-border/40 text-foreground hover:bg-muted/80 transition active:scale-[0.98] min-h-[38px] sm:min-h-[44px]"
+            className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-muted border border-border/40 text-foreground hover:bg-muted/80 transition active:scale-[0.98] min-h-[38px] sm:min-h-[44px] whitespace-nowrap"
           >
             K-10
           </button>
           <button
             type="button"
             onClick={() => resetToBoardPreset("K12")}
-            className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-muted border border-border/40 text-foreground hover:bg-muted/80 transition active:scale-[0.98] min-h-[38px] sm:min-h-[44px]"
+            className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-muted border border-border/40 text-foreground hover:bg-muted/80 transition active:scale-[0.98] min-h-[38px] sm:min-h-[44px] whitespace-nowrap"
           >
             K-12
           </button>
           <button
             type="button"
             onClick={() => resetToBoardPreset("PRIMARY")}
-            className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-muted border border-border/40 text-foreground hover:bg-muted/80 transition active:scale-[0.98] min-h-[38px] sm:min-h-[44px]"
+            className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-muted border border-border/40 text-foreground hover:bg-muted/80 transition active:scale-[0.98] min-h-[38px] sm:min-h-[44px] whitespace-nowrap"
           >
             Primary Only
           </button>
