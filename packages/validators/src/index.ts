@@ -1100,6 +1100,7 @@ export * from "./csv";
 export * from "./roleConfig";
 export * from "./routeAccess";
 export * from "./studentIdentity";
+export * from "./attendanceAndGeofence";
 
 // ─── Web Push Notification Schemas (Spec 3.5) ─────────────────────────────────
 

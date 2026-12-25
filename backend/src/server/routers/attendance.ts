@@ -5,6 +5,20 @@ import { db } from "@schoolmitra/database";
 import { schools } from "@schoolmitra/database/schema";
 import { eq } from "drizzle-orm";
 import {
+  attendancePolicySchema,
+  reviewPunchOverrideSchema,
+  staffGeofenceConfigSchema,
+  staffGeoPunchSchema,
+} from "@schoolmitra/validators";
+import {
+  getGeofenceConfigForSchool,
+  getMyPunchStatus,
+  reviewOutsidePunchOverride,
+  submitStaffGeoPunch,
+  updateGeofenceConfigForSchool,
+} from "@/lib/attendance/staffGeofenceService";
+import { withTenant } from "@schoolmitra/database";
+import {
   getAssignedSectionsForActor,
   getSectionStudentsForActor,
   markSectionAttendanceForActor,
@@ -132,6 +146,119 @@ export const attendanceRouter = createTRPCRouter({
         getActor(ctx, schoolId),
         input,
         ctx,
+      );
+    }),
+
+  getPolicy: protectedProcedure.query(async ({ ctx }) => {
+    const schoolId = await resolveSchoolIdForAttendance(ctx);
+    return await withTenant(schoolId, async (tx) => {
+      const school = await tx.query.schools.findFirst({
+        where: eq(schools.id, schoolId),
+        columns: { featureFlags: true },
+      });
+      const flags = (school?.featureFlags as Record<string, any>) || {};
+      const parsed = attendancePolicySchema.safeParse(flags.attendancePolicy ?? { byWing: {} });
+      return parsed.success
+        ? parsed.data
+        : {
+            byWing: {
+              NURSERY_UKG: "ONCE_DAILY" as const,
+              CLASS_1_5: "ONCE_DAILY" as const,
+              CLASS_6_8: "ONCE_DAILY" as const,
+              CLASS_9_10: "EVERY_PERIOD" as const,
+              CLASS_11_12: "EVERY_PERIOD" as const,
+            },
+          };
+    });
+  }),
+
+  updatePolicy: protectedProcedure
+    .input(attendancePolicySchema)
+    .mutation(async ({ ctx, input }) => {
+      const role = ctx.session!.user!.role;
+      if (!["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"].includes(role)) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only Admin or Principal may update attendance policy.",
+        });
+      }
+      const schoolId = await resolveSchoolIdForAttendance(ctx);
+      return await withTenant(schoolId, async (tx) => {
+        const school = await tx.query.schools.findFirst({
+          where: eq(schools.id, schoolId),
+          columns: { featureFlags: true },
+        });
+        const nextFlags = {
+          ...((school?.featureFlags as Record<string, any>) || {}),
+          attendancePolicy: input,
+        };
+        await tx
+          .update(schools)
+          .set({ featureFlags: nextFlags, updatedAt: new Date() })
+          .where(eq(schools.id, schoolId));
+        return input;
+      });
+    }),
+
+  getGeofenceConfig: protectedProcedure.query(async ({ ctx }) => {
+    const schoolId = await resolveSchoolIdForAttendance(ctx);
+    return await getGeofenceConfigForSchool(schoolId);
+  }),
+
+  updateGeofenceConfig: protectedProcedure
+    .input(staffGeofenceConfigSchema)
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = await resolveSchoolIdForAttendance(ctx);
+      const user = ctx.session!.user!;
+      return await updateGeofenceConfigForSchool(
+        schoolId,
+        { userId: user.id, email: user.email || "", role: user.role },
+        input,
+      );
+    }),
+
+  getMyPunchStatus: protectedProcedure.query(async ({ ctx }) => {
+    const schoolId = await resolveSchoolIdForAttendance(ctx);
+    const user = ctx.session!.user!;
+    return await getMyPunchStatus(schoolId, { userId: user.id, role: user.role });
+  }),
+
+  submitStaffGeoPunch: protectedProcedure
+    .input(staffGeoPunchSchema)
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = await resolveSchoolIdForAttendance(ctx);
+      const user = ctx.session!.user!;
+      try {
+        return await submitStaffGeoPunch(
+          schoolId,
+          { userId: user.id, email: user.email || "", role: user.role },
+          input,
+          { ipAddress: ctx.ip || "0.0.0.0", userAgent: ctx.userAgent || "StaffPunchPWA" },
+        );
+      } catch (e: any) {
+        const msg = String(e?.message || "Failed to record punch.");
+        throw new TRPCError({
+          code: msg.startsWith("CONFLICT")
+            ? "CONFLICT"
+            : msg.startsWith("FORBIDDEN")
+              ? "FORBIDDEN"
+              : msg.startsWith("NOT_FOUND")
+                ? "NOT_FOUND"
+                : "BAD_REQUEST",
+          message: msg,
+        });
+      }
+    }),
+
+  reviewPunchOverride: protectedProcedure
+    .input(reviewPunchOverrideSchema)
+    .mutation(async ({ ctx, input }) => {
+      const schoolId = await resolveSchoolIdForAttendance(ctx);
+      const user = ctx.session!.user!;
+      return await reviewOutsidePunchOverride(
+        schoolId,
+        { userId: user.id, email: user.email || "", role: user.role },
+        input,
       );
     }),
 });

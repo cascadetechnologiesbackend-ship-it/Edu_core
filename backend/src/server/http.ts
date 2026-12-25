@@ -527,6 +527,92 @@ export async function buildBackendApp(): Promise<FastifyInstance> {
     },
   );
 
+  // ─── Forgot Password via Mobile OTP (All Roles · Non-Enumerating) ───────────
+  app.post(
+    "/api/auth/forgot-password/request-otp",
+    {
+      bodyLimit: 8 * 1024,
+      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+    },
+    async (req, reply) => {
+      try {
+        const { requestMobileResetOtp } = await import(
+          "../lib/auth/mobilePasswordResetService"
+        );
+        const body = (req.body || {}) as { mobile?: string };
+        const res = await requestMobileResetOtp({ mobile: String(body.mobile || "") });
+        return reply.code(200).send(res);
+      } catch (err: any) {
+        return reply.code(400).send({
+          success: false,
+          error: err?.issues?.[0]?.message || err?.message || "Invalid mobile number.",
+        });
+      }
+    },
+  );
+
+  app.post(
+    "/api/auth/forgot-password/verify-otp",
+    {
+      bodyLimit: 8 * 1024,
+      config: { rateLimit: { max: 15, timeWindow: "1 minute" } },
+    },
+    async (req, reply) => {
+      try {
+        const { verifyMobileResetOtp } = await import(
+          "../lib/auth/mobilePasswordResetService"
+        );
+        const body = (req.body || {}) as { mobile?: string; otp?: string };
+        const res = await verifyMobileResetOtp({
+          mobile: String(body.mobile || ""),
+          otp: String(body.otp || ""),
+        });
+        return reply.code(200).send(res);
+      } catch (err: any) {
+        return reply.code(400).send({
+          success: false,
+          error: err?.message || "Invalid or expired verification code.",
+        });
+      }
+    },
+  );
+
+  app.post(
+    "/api/auth/forgot-password/reset",
+    {
+      bodyLimit: 8 * 1024,
+      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+    },
+    async (req, reply) => {
+      try {
+        const { completeMobilePasswordReset } = await import(
+          "../lib/auth/mobilePasswordResetService"
+        );
+        const body = (req.body || {}) as {
+          resetToken?: string;
+          accountId?: string;
+          newPassword?: string;
+        };
+        const res = await completeMobilePasswordReset(
+          {
+            resetToken: String(body.resetToken || ""),
+            accountId: String(body.accountId || ""),
+            newPassword: String(body.newPassword || ""),
+          },
+          { ipAddress: req.ip, userAgent: String(req.headers["user-agent"] || "") },
+        );
+        return reply.code(200).send(res);
+      } catch (err: any) {
+        const msg = String(err?.message || "Password reset failed.");
+        const status = msg.startsWith("FORBIDDEN") ? 403 : 400;
+        return reply.code(status).send({
+          success: false,
+          error: err?.issues?.[0]?.message || msg,
+        });
+      }
+    },
+  );
+
   // ─── Post-Quantum Cryptography Public Verification Endpoints ─────────────────
   app.get("/api/security/pqc-manifest", async (_req, reply) => {
     return reply.code(200).send(getPublicPqcManifest());
