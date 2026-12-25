@@ -41,6 +41,12 @@ export interface ComprehensiveOnboardPayload {
   board: "CBSE" | "ICSE" | "STATE_BOARD" | "IGCSE" | "IB";
   stateCode?: string | undefined;
   selectedStreams?: string[] | undefined;
+  attendanceModesByWing?:
+    | Record<
+        "NURSERY_UKG" | "CLASS_1_5" | "CLASS_6_8" | "CLASS_9_10" | "CLASS_11_12",
+        "ONCE_DAILY" | "EVERY_PERIOD"
+      >
+    | undefined;
   udiseCode: string;
   address: string;
   city: string;

@@ -21,6 +21,8 @@ export function Step3Classes() {
     addClass,
     removeClass,
     toggleSectionForClass,
+    attendanceModesByWing,
+    setWingAttendanceMode,
   } = useOnboarding();
 
   const [customClassName, setCustomClassName] = useState("");
@@ -134,9 +136,9 @@ export function Step3Classes() {
               key={grp}
               className="rounded-2xl border border-border/40 p-5 bg-card shadow-xs space-y-4"
             >
-              {/* Group Header */}
-              <div className="flex items-center justify-between pb-3 border-b border-border/30">
-                <div className="flex items-center gap-2">
+              {/* Group Header with Apple HIG Wing Attendance Mode Toggle */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-border/30">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span
                     className={`text-xs font-bold uppercase tracking-wider ${info.colorClass}`}
                   >
@@ -145,10 +147,39 @@ export function Step3Classes() {
                   <span className="text-[11px] text-muted-foreground font-medium">
                     ({info.gradeRange})
                   </span>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    · {classesInGroup.length} class{classesInGroup.length === 1 ? "" : "es"}
+                  </span>
                 </div>
-                <span className="text-[11px] font-semibold text-muted-foreground">
-                  {classesInGroup.length} class{classesInGroup.length === 1 ? "" : "es"}
-                </span>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Attendance:
+                  </span>
+                  <div
+                    role="group"
+                    aria-label={`${info.label} attendance mode`}
+                    className="inline-flex rounded-xl border border-border/50 bg-muted/50 p-0.5 gap-0.5"
+                  >
+                    {(["ONCE_DAILY", "EVERY_PERIOD"] as const).map((mode) => {
+                      const active = attendanceModesByWing[grp] === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setWingAttendanceMode(grp, mode)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                            active
+                              ? "bg-semantic-interactive text-white shadow-xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {mode === "ONCE_DAILY" ? "Once Daily" : "Every Period"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               {/* Class Cards */}

@@ -842,6 +842,14 @@ export interface ComprehensiveOnboardPayload {
   board: "CBSE" | "ICSE" | "STATE_BOARD" | "IGCSE" | "IB";
   stateCode?: string | undefined;
   selectedStreams?: string[] | undefined;
+  attendanceModesByWing?:
+    | Partial<
+        Record<
+          "NURSERY_UKG" | "CLASS_1_5" | "CLASS_6_8" | "CLASS_9_10" | "CLASS_11_12",
+          "ONCE_DAILY" | "EVERY_PERIOD"
+        >
+      >
+    | undefined;
   udiseCode: string;
   address: string;
   city: string;
@@ -947,6 +955,18 @@ export async function registerSchoolTenantPublic(payload: ComprehensiveOnboardPa
           principalName: principalName || adminName,
           establishedYear: new Date().getFullYear(),
           isActive: true,
+          featureFlags: {
+            attendancePolicy: {
+              byWing: {
+                NURSERY_UKG: "ONCE_DAILY",
+                CLASS_1_5: "ONCE_DAILY",
+                CLASS_6_8: "ONCE_DAILY",
+                CLASS_9_10: "EVERY_PERIOD",
+                CLASS_11_12: "EVERY_PERIOD",
+                ...(payload.attendanceModesByWing || {}),
+              },
+            },
+          },
         })
         .returning();
 

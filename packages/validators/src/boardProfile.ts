@@ -88,6 +88,12 @@ export const comprehensiveOnboardSchema = z.object({
   board: schoolBoardSchema,
   stateCode: z.string().trim().max(10).optional(),
   selectedStreams: z.array(z.string().trim().max(32)).optional(),
+  attendanceModesByWing: z
+    .record(
+      z.enum(["NURSERY_UKG", "CLASS_1_5", "CLASS_6_8", "CLASS_9_10", "CLASS_11_12"]),
+      z.enum(["ONCE_DAILY", "EVERY_PERIOD"]),
+    )
+    .optional(),
   udiseCode: z.string(),
   address: z.string(),
   city: z.string(),
