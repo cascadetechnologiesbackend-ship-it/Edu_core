@@ -50,6 +50,10 @@ import {
   getTimetableGeneratorPageData,
   getCompareTimetablePageData,
 } from "@/lib/timetable/timetableOperationsService";
+import {
+  getTimetablesHubPageDataForActor,
+  getTeacherWeeklyOverviewForSchool,
+} from "@/lib/timetable/timetablesHubService";
 
 function getSchoolId(ctx: any): string {
   const schoolId = ctx.session?.user?.schoolId;
@@ -607,6 +611,22 @@ export const timetableRouter = createTRPCRouter({
       return await getTeacherLeaveStatusForDate(
         getSchoolId(ctx),
         input?.dateStr,
+      );
+    }),
+
+  getHubPageData: protectedProcedure.query(async ({ ctx }) => {
+    const actor = getActor(ctx);
+    return await getTimetablesHubPageDataForActor(actor);
+  }),
+
+  getTeacherWeeklyOverview: protectedProcedure
+    .input(z.object({ academicYearId: z.string().uuid().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const actor = getActor(ctx);
+      return await getTeacherWeeklyOverviewForSchool(
+        actor.schoolId,
+        actor.role,
+        input?.academicYearId,
       );
     }),
 });
