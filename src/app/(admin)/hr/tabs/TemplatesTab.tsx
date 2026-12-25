@@ -67,14 +67,22 @@ export function TemplatesTab({
     }));
   }, []);
 
-  // Staff options for assignment
+  // Staff options for assignment (using canonical ComboboxOption description & badge)
   const staffOptions: ComboboxOption[] = useMemo(() => {
-    return staffList.map((s) => ({
-      value: s.id,
-      label: `${s.firstName} ${s.lastName}`,
-      subLabel: `${s.employeeCode || "No Code"} • ${s.designation?.name || "Staff"}`,
-      searchTerms: [s.employeeCode || "", s.department?.name || ""],
-    }));
+    return staffList.map((s) => {
+      const fullName = `${s.firstName || ""} ${s.lastName || ""}`.trim();
+      const empCode = s.employeeCode || "No Code";
+      const desig = s.designation?.name || "Staff";
+      const dept = s.department?.name || "";
+      const label = fullName || empCode || s.email || "Staff Member";
+      const descParts = [fullName ? empCode : "", desig, dept].filter(Boolean);
+      return {
+        value: s.id,
+        label,
+        badge: s.designation?.isTeaching ? "Teaching" : "Non-Teaching",
+        description: descParts.join(" · "),
+      };
+    });
   }, [staffList]);
 
   // Filtered Templates
@@ -461,7 +469,7 @@ export function TemplatesTab({
             <label className="font-semibold text-muted-foreground dark:text-muted-foreground block">
               Statutory Contributions (EPFO & ESIC)
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <span className="text-[11px] text-muted-foreground font-medium">PF Employee %</span>
                 <input
@@ -574,7 +582,7 @@ export function TemplatesTab({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="font-semibold text-muted-foreground dark:text-muted-foreground">
                 Base Monthly Gross (₹) *

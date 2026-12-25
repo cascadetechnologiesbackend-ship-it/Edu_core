@@ -252,28 +252,28 @@ export function Combobox({
           <Popover.Content
             ref={contentRef}
             align="start"
-            sideOffset={4}
+            sideOffset={6}
             data-radix-scroll-lock-ignore="true"
             data-scroll-lock-ignore="true"
-            className="z-50 w-(--radix-popover-trigger-width) min-w-[240px] max-w-[420px] bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl shadow-xl p-1 text-xs md:text-sm animate-in fade-in-0 zoom-in-95"
+            className="z-[100] w-[var(--radix-popover-trigger-width)] min-w-[240px] max-w-[calc(100vw-2rem)] bg-card border border-border/70 rounded-2xl shadow-2xl p-1.5 text-xs md:text-sm text-foreground animate-in fade-in-0 zoom-in-95 backdrop-blur-xl"
             onKeyDown={handleKeyDown}
           >
             {/* Search Input */}
-            <div className="flex items-center px-2 py-1.5 border-b border-gray-100 dark:border-slate-800 mb-1">
-              <Search className="w-3.5 h-3.5 text-gray-400 mr-2 shrink-0" />
+            <div className="flex items-center px-2.5 py-2 border-b border-border/50 mb-1">
+              <Search className="w-3.5 h-3.5 text-muted-foreground mr-2 shrink-0" />
               <input
                 ref={searchInputRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="w-full bg-transparent text-xs text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-hidden"
+                className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-hidden"
               />
               {query && (
                 <button
                   type="button"
                   onClick={() => setQuery("")}
-                  className="p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                  className="p-0.5 text-muted-foreground hover:text-foreground"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -325,36 +325,36 @@ export function Combobox({
                         aria-selected={isSelected}
                         onClick={() => handleSelect(opt.value)}
                         onMouseEnter={() => setHighlightedIndex(itemFlatIndex)}
-                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-xs ${
+                        className={`flex items-center justify-between min-h-[42px] px-3 py-2 rounded-xl cursor-pointer transition-colors text-xs ${
                           isSelected
-                            ? "bg-primary/10 text-primary font-bold"
+                            ? "bg-blue-500/12 text-blue-600 dark:text-blue-300 font-semibold"
                             : isHighlighted
-                            ? "bg-gray-100 dark:bg-slate-800 text-gray-900 dark:text-gray-100"
-                            : "text-gray-700 dark:text-gray-300"
+                            ? "bg-muted/70 text-foreground"
+                            : "text-foreground/90 hover:bg-muted/50"
                         }`}
                       >
-                        <div className="flex flex-col min-w-0 pr-2">
-                          <div className="flex items-center gap-1.5 truncate">
-                            <span className="truncate">{opt.label}</span>
+                        <div className="flex flex-col min-w-0 pr-2 gap-0.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="truncate font-medium">{opt.label}</span>
                             {opt.labelHi && (
-                              <span className="text-[11px] text-gray-400 dark:text-gray-500 font-normal">
+                              <span className="text-[11px] text-muted-foreground font-normal shrink-0">
                                 {opt.labelHi}
                               </span>
                             )}
                             {opt.badge && (
-                              <span className="text-[10px] px-1.5 py-0.2 bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-gray-400 rounded-md">
+                              <span className="text-[10px] px-1.5 py-0.5 bg-muted text-muted-foreground rounded-md shrink-0 font-normal">
                                 {opt.badge}
                               </span>
                             )}
                           </div>
                           {opt.description && (
-                            <span className="text-[10px] text-gray-400 truncate">
+                            <span className="text-[11px] text-muted-foreground truncate">
                               {opt.description}
                             </span>
                           )}
                         </div>
                         {isSelected && (
-                          <Check className="w-3.5 h-3.5 text-primary shrink-0 ml-1" />
+                          <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 ml-1" />
                         )}
                       </div>
                     );
