@@ -69,11 +69,11 @@ export default async function StudentLayout({
       <div className="min-h-screen overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col font-sans pb-20 md:pb-6">
         {/* Mobile-First Student PWA Top Bar */}
         <PwaHeader
-          role="STUDENT"
-          roleLabel="Student Companion"
-          accentColor="indigo"
+          role={session.user.role === "PARENT" ? "PARENT" : "STUDENT"}
+          roleLabel={session.user.role === "PARENT" ? "Parent Companion" : "Student Companion"}
+          accentColor={session.user.role === "PARENT" ? "emerald" : "indigo"}
           schoolName={schoolName}
-          icon={<GraduationCap className="w-4 h-4 text-indigo-400" />}
+          icon={<GraduationCap className={session.user.role === "PARENT" ? "w-4 h-4 text-emerald-400" : "w-4 h-4 text-indigo-400"} />}
           userSession={session}
         />
 

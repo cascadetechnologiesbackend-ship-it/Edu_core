@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import VehiclesTab from "./VehiclesTab";
 import DriversTab from "./DriversTab";
 import RoutesStopsTab from "./RoutesStopsTab";
@@ -26,16 +27,25 @@ export default function TransportClientTabs({
   userId: string;
   isAdmin: boolean;
 }) {
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState("vehicles");
 
   useEffect(() => {
+    const paramTab = searchParams.get("tab")?.toLowerCase();
+    if (paramTab) {
+      const mapped = paramTab === "allocations" ? "passes" : paramTab;
+      if (["vehicles", "drivers", "routes", "passes", "gps"].includes(mapped)) {
+        setActiveTab(mapped);
+        return;
+      }
+    }
     try {
       const saved = localStorage.getItem("transport_tab");
-      if (saved) {
+      if (saved && ["vehicles", "drivers", "routes", "passes", "gps"].includes(saved)) {
         setActiveTab(saved);
       }
     } catch {}
-  }, []);
+  }, [searchParams]);
 
   const handleTabChange = (tabId: string) => {
     setActiveTab(tabId);
