@@ -839,14 +839,33 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       CLASS_9_10: groups.includes("CLASS_9_10"),
       CLASS_11_12: groups.includes("CLASS_11_12"),
     };
-    const newSub: MatrixSubjectItem = {
-      name,
-      code: code || name.substring(0, 4).toUpperCase(),
-      subjectType,
-      applicableGroups: groups,
-      isOfferedByGroup: isOffered,
-    };
-    setSubjectMatrix((prev) => [...prev, newSub]);
+    const normalizedCode = (code.trim() || name.trim().replace(/[^a-zA-Z0-9]/g, "").substring(0, 6)).toUpperCase();
+    setSubjectMatrix((prev) => {
+      const existingIdx = prev.findIndex((s) => s.code.toUpperCase() === normalizedCode);
+      if (existingIdx !== -1) {
+        return prev.map((item, idx) => {
+          if (idx !== existingIdx) return item;
+          const mergedGroups = Array.from(new Set([...item.applicableGroups, ...groups]));
+          const nextOffered = { ...item.isOfferedByGroup };
+          groups.forEach((g) => {
+            nextOffered[g] = true;
+          });
+          return {
+            ...item,
+            applicableGroups: mergedGroups,
+            isOfferedByGroup: nextOffered,
+          };
+        });
+      }
+      const newSub: MatrixSubjectItem = {
+        name: name.trim(),
+        code: normalizedCode,
+        subjectType,
+        applicableGroups: groups,
+        isOfferedByGroup: isOffered,
+      };
+      return [...prev, newSub];
+    });
   };
 
   const addFeeHead = (

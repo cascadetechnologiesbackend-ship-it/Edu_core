@@ -24,6 +24,7 @@ import {
   CheckCircle2,
   Sparkles,
   Plus,
+  X,
   HelpCircle,
   Clock,
   Languages,
@@ -53,6 +54,7 @@ export function Step4ReviewDrawer() {
       ? STATE_CURRICULUM_PRESETS[stateCode] || STATE_CURRICULUM_PRESETS.KA
       : null;
 
+  const [addingWing, setAddingWing] = useState<ClassGroup | null>(null);
   const [customSubjectName, setCustomSubjectName] = useState("");
   const [customSubjectCode, setCustomSubjectCode] = useState("");
   const [customSubjectType, setCustomSubjectType] =
@@ -78,17 +80,19 @@ export function Step4ReviewDrawer() {
     return previewBoardTermPlan(board, startDate, endDate, formattedClasses);
   }, [board, startDate, endDate, classesList]);
 
-  const handleAddCustom = (e: React.FormEvent) => {
+  const handleAddCustomForWing = (e: React.FormEvent, grp: ClassGroup) => {
     e.preventDefault();
     if (!customSubjectName.trim()) return;
     addCustomSubject(
       customSubjectName.trim(),
       customSubjectCode.trim(),
       customSubjectType,
-      [...activeClassGroups],
+      [grp],
     );
     setCustomSubjectName("");
     setCustomSubjectCode("");
+    setCustomSubjectType("THEORY");
+    setAddingWing(null);
   };
 
   return (
@@ -279,45 +283,85 @@ export function Step4ReviewDrawer() {
                         </button>
                       );
                     })}
+
+                    {/* Per-wing inline + Add button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (addingWing === grp) {
+                          setAddingWing(null);
+                        } else {
+                          setAddingWing(grp);
+                          setCustomSubjectName("");
+                          setCustomSubjectCode("");
+                          setCustomSubjectType("THEORY");
+                        }
+                      }}
+                      aria-label={`Add custom subject to ${info.label}`}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold transition inline-flex items-center gap-1 border border-dashed border-semantic-interactive/50 text-semantic-interactive hover:bg-semantic-interactive/10"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Subject</span>
+                    </button>
                   </div>
+
+                  {/* Inline Add Custom Subject Form scoped strictly to THIS wing */}
+                  {addingWing === grp && (
+                    <form
+                      onSubmit={(e) => handleAddCustomForWing(e, grp)}
+                      className="mt-3 pt-3 border-t border-border/40 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={customSubjectName}
+                        onChange={(e) => setCustomSubjectName(e.target.value)}
+                        placeholder={`Subject name for ${info.label} (e.g. French)`}
+                        className="sm:col-span-5 px-3 py-2 text-xs rounded-xl bg-muted/40 border border-border/50 text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-semantic-interactive min-h-[36px]"
+                      />
+                      <input
+                        type="text"
+                        value={customSubjectCode}
+                        onChange={(e) => setCustomSubjectCode(e.target.value.toUpperCase())}
+                        placeholder="Code (e.g. FRN)"
+                        className="sm:col-span-2 px-3 py-2 text-xs font-mono rounded-xl bg-muted/40 border border-border/50 text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-semantic-interactive min-h-[36px]"
+                      />
+                      <select
+                        value={customSubjectType}
+                        onChange={(e) =>
+                          setCustomSubjectType(e.target.value as MatrixSubjectItem["subjectType"])
+                        }
+                        className="sm:col-span-2 px-2.5 py-2 text-xs rounded-xl bg-muted/40 border border-border/50 text-foreground focus:outline-none focus:ring-1 focus:ring-semantic-interactive min-h-[36px]"
+                      >
+                        <option value="THEORY">Theory</option>
+                        <option value="PRACTICAL">Practical</option>
+                        <option value="LANGUAGE">Language</option>
+                        <option value="CO_CURRICULAR">Co-Curricular</option>
+                      </select>
+                      <div className="sm:col-span-3 flex items-center gap-1.5">
+                        <button
+                          type="submit"
+                          disabled={!customSubjectName.trim()}
+                          className="flex-1 px-3 py-2 rounded-xl bg-semantic-interactive hover:bg-semantic-interactive/90 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center justify-center gap-1 min-h-[36px]"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAddingWing(null)}
+                          aria-label="Cancel adding subject"
+                          className="p-2 rounded-xl border border-border/50 bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground min-h-[36px]"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               );
             })}
           </div>
-
-          {/* Quick Add Custom Subject */}
-          <form
-            onSubmit={handleAddCustom}
-            className="bg-card border border-border/40 rounded-2xl p-4 space-y-3 shadow-xs"
-          >
-            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">
-              Add Custom Subject to Blueprint
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <input
-                type="text"
-                value={customSubjectName}
-                onChange={(e) => setCustomSubjectName(e.target.value)}
-                placeholder="Subject name (e.g. French)"
-                className="px-3 py-2 text-xs rounded-xl bg-muted/40 border border-border/40 text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-semantic-interactive min-h-[38px]"
-              />
-              <input
-                type="text"
-                value={customSubjectCode}
-                onChange={(e) => setCustomSubjectCode(e.target.value.toUpperCase())}
-                placeholder="Code (e.g. FRN)"
-                className="px-3 py-2 text-xs font-mono rounded-xl bg-muted/40 border border-border/40 text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-semantic-interactive min-h-[38px]"
-              />
-              <button
-                type="button"
-                onClick={handleAddCustom}
-                className="px-4 py-2 bg-muted hover:bg-muted/80 text-foreground font-bold text-xs rounded-xl inline-flex items-center justify-center gap-1.5 transition min-h-[38px] border border-border/40"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Subject</span>
-              </button>
-            </div>
-          </form>
         </div>
 
         {/* Right Column: Derived Exam Blueprint Summary (5 cols) */}
