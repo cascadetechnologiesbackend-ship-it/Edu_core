@@ -3,13 +3,14 @@ import {
   uuid,
   text,
   boolean,
+  numeric,
   timestamp,
   pgEnum,
   index,
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { isNotNull } from "drizzle-orm";
+import { isNotNull, isNull } from "drizzle-orm";
 import { schools, academicYears, users } from "./core";
 import { sections } from "./academics";
 import { examSchedules } from "./examinations";
@@ -86,6 +87,9 @@ export const studentAttendance = pgTable(
       t.attendanceDate,
       t.periodId,
     ),
+    dailyUniqueIdx: uniqueIndex("student_attendance_daily_unique")
+      .on(t.schoolId, t.studentId, t.attendanceDate)
+      .where(isNull(t.periodId)),
     schoolDateIdx: index("student_attendance_school_date_idx").on(
       t.schoolId,
       t.attendanceDate,
@@ -128,6 +132,17 @@ export const staffAttendance = pgTable(
     clockOut: timestamp("clock_out", { withTimezone: true }),
     status: attendanceStatusEnum("status").notNull(),
     biometricVerified: boolean("biometric_verified").notNull().default(false),
+    clockInLat: numeric("clock_in_lat", { precision: 10, scale: 7 }),
+    clockInLng: numeric("clock_in_lng", { precision: 10, scale: 7 }),
+    clockInDistanceM: numeric("clock_in_distance_m", { precision: 10, scale: 2 }),
+    clockInAccuracyM: numeric("clock_in_accuracy_m", { precision: 10, scale: 2 }),
+    geofenceVerified: boolean("geofence_verified").notNull().default(false),
+    clockOutLat: numeric("clock_out_lat", { precision: 10, scale: 7 }),
+    clockOutLng: numeric("clock_out_lng", { precision: 10, scale: 7 }),
+    clockOutDistanceM: numeric("clock_out_distance_m", { precision: 10, scale: 2 }),
+    clockOutGeofenceVerified: boolean("clock_out_geofence_verified"),
+    outsideGeofenceReason: text("outside_geofence_reason"),
+    punchOverrideStatus: text("punch_override_status"),
     remarks: text("remarks"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

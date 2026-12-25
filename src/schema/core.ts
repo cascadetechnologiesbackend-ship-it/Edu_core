@@ -235,6 +235,7 @@ export const users = pgTable(
     email: text("email").notNull(),
     // PII encrypted at application layer (AES-256)
     mobileEncrypted: text("mobile_encrypted"),
+    mobileSearchHash: text("mobile_search_hash"),
     passwordHash: text("password_hash"),
     // 2FA
     totpSecret: text("totp_secret"), // encrypted
