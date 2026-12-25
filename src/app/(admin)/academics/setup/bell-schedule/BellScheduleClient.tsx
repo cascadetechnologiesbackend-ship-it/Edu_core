@@ -187,6 +187,8 @@ export default function BellScheduleClient({
   classes,
   schoolBoard,
   isAdmin,
+  embedded = false,
+  readOnly = false,
 }: {
   initialPeriods: BellPeriod[];
   initialSource: "CLASS_CUSTOM" | "SCHOOL_DEFAULT";
@@ -195,7 +197,10 @@ export default function BellScheduleClient({
   classes: ClassItem[];
   schoolBoard: string;
   isAdmin: boolean;
+  embedded?: boolean;
+  readOnly?: boolean;
 }) {
+  const effectiveIsAdmin = isAdmin && !readOnly;
   const [selectedClassId, setSelectedClassId] = useState<string | null>(initialClassId);
   const [dayPattern, setDayPattern] = useState<"WEEKDAY" | "SATURDAY">(initialDayPattern);
   const [scheduleProfile, setScheduleProfile] = useState<BellScheduleProfile>("STANDARD_DAY");
@@ -612,6 +617,7 @@ export default function BellScheduleClient({
       {/* ─── Breadcrumb & Top Bar ─────────────────────────────────────────── */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
+          {!embedded && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
             <Link
               href="/academics"
@@ -624,10 +630,13 @@ export default function BellScheduleClient({
             <span>/</span>
             <span className="text-foreground font-medium">Bell Schedule Studio</span>
           </div>
+          )}
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Bell Schedule Studio
-            </h1>
+            {!embedded && (
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                Bell Schedule Studio
+              </h1>
+            )}
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-muted text-muted-foreground border border-border/60">
               {schoolBoard}
             </span>

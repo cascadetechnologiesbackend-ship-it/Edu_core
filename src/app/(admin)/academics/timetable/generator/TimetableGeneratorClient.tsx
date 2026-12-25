@@ -44,11 +44,15 @@ export default function TimetableGeneratorClient({
   sections,
   bellPeriodsCount,
   latestRun,
+  embedded = false,
+  readOnly = false,
 }: {
   academicYears: AcademicYearOption[];
   sections: SectionOption[];
   bellPeriodsCount: number;
   latestRun: LatestRunSummary | null;
+  embedded?: boolean;
+  readOnly?: boolean;
 }) {
   const defaultYear = academicYears.find((y) => y.isActive) || academicYears[0];
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -164,6 +168,9 @@ export default function TimetableGeneratorClient({
       sectionsCount: res.sectionsCount,
       effectiveFrom: res.effectiveFrom,
     });
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("schoolmitra:setup-updated"));
+    }
     setStep(4);
   }
 
@@ -173,7 +180,8 @@ export default function TimetableGeneratorClient({
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 text-foreground">
+    <div className={embedded ? "space-y-6 text-foreground" : "mx-auto max-w-6xl space-y-6 p-4 sm:p-6 text-foreground"}>
+      {!embedded && (
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
@@ -200,6 +208,7 @@ export default function TimetableGeneratorClient({
           )}
         </div>
       </div>
+      )}
 
       {bellPeriodsCount === 0 && (
         <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-300">
@@ -412,7 +421,7 @@ export default function TimetableGeneratorClient({
                   </option>
                 ))}
               </select>
-              {runStatus === "DRAFT_READY" && (
+              {!readOnly && runStatus === "DRAFT_READY" && (
                 <button
                   type="button"
                   disabled={busy}

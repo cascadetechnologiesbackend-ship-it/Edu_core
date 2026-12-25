@@ -46,6 +46,7 @@ interface SubstitutionWorkbenchClientProps {
   uncoveredPeriods: UncoveredPeriodItem[];
   existingSubstitutions: ExistingSubstitutionItem[];
   availableTeachers: AvailableTeacherOption[];
+  readOnly?: boolean;
 }
 
 export function SubstitutionWorkbenchClient({
@@ -53,6 +54,7 @@ export function SubstitutionWorkbenchClient({
   uncoveredPeriods,
   existingSubstitutions,
   availableTeachers,
+  readOnly = false,
 }: SubstitutionWorkbenchClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -195,9 +197,9 @@ export function SubstitutionWorkbenchClient({
                   </select>
                   <button
                     type="button"
-                    disabled={isPending || !selectedTeacherByPeriod[item.periodId]}
+                    disabled={readOnly || isPending || !selectedTeacherByPeriod[item.periodId]}
                     onClick={() => handleAssignNew(item)}
-                    className="px-3.5 py-1.5 rounded-lg bg-semantic-interactive hover:bg-semantic-interactive/90 text-white text-xs font-semibold disabled:opacity-50 transition"
+                    className={`px-3.5 py-1.5 rounded-lg bg-semantic-interactive hover:bg-semantic-interactive/90 text-white text-xs font-semibold disabled:opacity-50 transition ${readOnly ? "hidden" : ""}`}
                   >
                     Assign &amp; Confirm
                   </button>
