@@ -114,15 +114,44 @@ export function StaffPunchCard() {
             </p>
             <p className="text-xs text-muted-foreground">
               {status.istDateKey}
-              {status.geofenceEnabled ? ` · Campus radius ${status.radiusMeters}m` : ""}
+              {status.geofenceEnabled
+                ? ` · Campus radius ${status.radiusMeters}m`
+                : " · Geofence Disabled"}
             </p>
           </div>
         </div>
-        {status.today?.punchOverrideStatus === "PENDING_REVIEW" && (
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30">
-            Review Pending
-          </span>
-        )}
+        {(() => {
+          const overrideStatus = status.today?.punchOverrideStatus;
+          if (!status.geofenceEnabled) {
+            return (
+              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border/60 shrink-0">
+                Geofence Disabled
+              </span>
+            );
+          }
+          if (overrideStatus === "REJECTED") {
+            return (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/30 shrink-0">
+                Override Rejected
+              </span>
+            );
+          }
+          if (overrideStatus === "PENDING_REVIEW") {
+            return (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-200 border border-amber-500/30 shrink-0">
+                Outside Campus · Review Pending
+              </span>
+            );
+          }
+          if (status.today?.clockIn && status.today.geofenceVerified) {
+            return (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
+                Inside Campus
+              </span>
+            );
+          }
+          return null;
+        })()}
       </div>
 
       {error && (
@@ -185,7 +214,7 @@ export function StaffPunchCard() {
               type="button"
               disabled={isPending}
               onClick={() => handlePunch("CLOCK_IN")}
-              className="min-h-[40px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
             >
               {isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>Punch In</span>
@@ -195,7 +224,7 @@ export function StaffPunchCard() {
               type="button"
               disabled={isPending}
               onClick={() => handlePunch("CLOCK_OUT")}
-              className="min-h-[40px] px-4 rounded-xl border border-border/60 bg-background hover:bg-muted/60 text-foreground text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="min-h-[42px] px-4 rounded-xl border border-border/60 bg-background hover:bg-muted/60 text-foreground text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
             >
               {isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>Punch Out</span>

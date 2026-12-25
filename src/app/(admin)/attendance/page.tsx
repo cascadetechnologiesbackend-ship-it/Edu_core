@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { MapPin, UserCheck, Users } from "lucide-react";
 import { getBackendServerAuth, serverTrpcQuery } from "@/lib/serverApiClient";
 import { assertRouteAccess } from "@/lib/routeGuards";
 import AttendanceManager from "./AttendanceManager";
@@ -77,54 +78,69 @@ export default async function AttendancePage({
   } = data;
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-gray-900 dark:text-white">
-            {activeTab === "staff" ? "Staff Attendance" : "Student Attendance"}
-          </h1>
-          <p className="text-gray-500 mt-1">
-            {activeTab === "staff"
-              ? "View and mark daily attendance for teaching and non-teaching staff."
+    <div className="space-y-5 max-w-7xl mx-auto">
+      {/* Unified Header */}
+      <div className="space-y-1">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+          {activeTab === "settings"
+            ? "Attendance Modes & Geofence"
+            : activeTab === "staff"
+              ? "Staff Attendance"
+              : "Student Attendance"}
+        </h1>
+        <p className="text-xs sm:text-sm text-muted-foreground">
+          {activeTab === "settings"
+            ? "Configure wing-wise attendance modes, campus GPS coordinates, and punch-in radius."
+            : activeTab === "staff"
+              ? "Review GPS punch-in overrides and mark daily attendance for teaching and non-teaching staff."
               : "Select section and date to mark or update student attendance."}
-          </p>
-        </div>
-
-        {isAdminOrPrincipal && (
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-card p-1">
-            <Link
-              href="/attendance"
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                activeTab === "students"
-                  ? "bg-semantic-interactive text-white"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Student Attendance
-            </Link>
-            <Link
-              href="/attendance?tab=staff"
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                activeTab === "staff"
-                  ? "bg-semantic-interactive text-white"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Staff Attendance
-            </Link>
-            <Link
-              href="/attendance?tab=settings"
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                activeTab === "settings"
-                  ? "bg-semantic-interactive text-white"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Modes &amp; Geofence
-            </Link>
-          </div>
-        )}
+        </p>
       </div>
+
+      {/* Prominent Full-Width Apple HIG Segmented Tab Bar */}
+      {isAdminOrPrincipal && (
+        <nav
+          aria-label="Attendance sections"
+          className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-border/60 bg-card/90 backdrop-blur-sm p-1.5 shadow-xs"
+        >
+          <Link
+            href="/attendance"
+            data-tour-id="cta-tab-student-attendance"
+            className={`inline-flex items-center justify-center gap-2 flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition min-h-[40px] ${
+              activeTab === "students"
+                ? "bg-blue-600 text-white shadow-sm"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+            }`}
+          >
+            <Users className="w-4 h-4 shrink-0" />
+            <span>Student Attendance</span>
+          </Link>
+          <Link
+            href="/attendance?tab=staff"
+            data-tour-id="cta-tab-staff-attendance"
+            className={`inline-flex items-center justify-center gap-2 flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition min-h-[40px] ${
+              activeTab === "staff"
+                ? "bg-blue-600 text-white shadow-sm"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+            }`}
+          >
+            <UserCheck className="w-4 h-4 shrink-0" />
+            <span>Staff Attendance</span>
+          </Link>
+          <Link
+            href="/attendance?tab=settings"
+            data-tour-id="cta-tab-modes-geofence"
+            className={`inline-flex items-center justify-center gap-2 flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition min-h-[40px] ${
+              activeTab === "settings"
+                ? "bg-blue-600 text-white shadow-sm"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+            }`}
+          >
+            <MapPin className="w-4 h-4 shrink-0" />
+            <span>Modes &amp; Geofence</span>
+          </Link>
+        </nav>
+      )}
 
       {isAdminOrPrincipal && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
