@@ -22,20 +22,12 @@ import {
   XCircle,
   Loader2,
 } from "lucide-react";
-import dynamic from "next/dynamic";
-import type {
-  ClassOption,
-  YearOption,
+import {
+  PromoteStudentModal,
+  type ClassOption,
+  type YearOption,
 } from "./class-history/PromoteStudentModal";
-
-const PromoteStudentModal = dynamic(
-  () => import("./class-history/PromoteStudentModal").then((m) => m.PromoteStudentModal),
-  { ssr: false }
-);
-const EditStudentProfileModal = dynamic(
-  () => import("./EditStudentProfileModal").then((m) => m.EditStudentProfileModal),
-  { ssr: false }
-);
+import { EditStudentProfileModal } from "./EditStudentProfileModal";
 import { generateInvoicesForStudent } from "./fees/actions";
 import { verifyStudentDocument, rejectStudentDocument } from "../actions";
 import { IdentityHeader } from "@/components/ui/IdentityHeader";

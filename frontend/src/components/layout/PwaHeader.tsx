@@ -7,18 +7,10 @@ import { getRoleProfileHref } from "@schoolmitra/validators";
 import { LogOut, Sun, Moon, Sparkles, Search, User } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import { SetupGuideTrigger } from "@/components/onboarding/SetupGuideTrigger";
 import { BackButton } from "@/components/layout/BackButton";
-
-const ExamCommandSearch = dynamic(
-  () => import("@/components/exams/ExamCommandSearch").then((m) => m.ExamCommandSearch),
-  { ssr: false }
-);
-const RoleCommandPalette = dynamic(
-  () => import("@/components/ui/RoleCommandPalette").then((m) => m.RoleCommandPalette),
-  { ssr: false }
-);
+import { ExamCommandSearch } from "@/components/exams/ExamCommandSearch";
+import { RoleCommandPalette } from "@/components/ui/RoleCommandPalette";
 
 interface PwaHeaderProps {
   role: "TEACHER" | "PARENT" | "DRIVER" | "STUDENT";

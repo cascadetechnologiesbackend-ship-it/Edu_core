@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition, useMemo } from "react";
+import { useState, useEffect, useTransition, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -16,6 +16,8 @@ import {
   ArrowRight,
   Info,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { batchUpdateClassSubjectMappings, assignSectionTeacher } from "./actions";
 import { BulkActionBar } from "@/components/ui/BulkActionBar";
@@ -135,6 +137,14 @@ export default function SubjectMappingTab({
   isAdmin: boolean;
 }) {
   const router = useRouter();
+  const matrixScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollMatrix = (delta: number) => {
+    matrixScrollRef.current?.scrollBy({ left: delta, behavior: "smooth" });
+  };
+  const formatSubjectType = (raw?: string | null) => {
+    const clean = (raw || "THEORY").replace(/_/g, " ").toLowerCase();
+    return clean.replace(/\b\w/g, (c) => c.toUpperCase());
+  };
   const [isPending, startTransition] = useTransition();
 
   // Canonical sort classrooms
@@ -785,13 +795,41 @@ export default function SubjectMappingTab({
 
       {/* ─── 4. Class x Subject Matrix Workbench (Surface 4 Matrix) ─────────── */}
       <div className="bg-card border border-gray-200 dark:border-border/40 rounded-2xl overflow-hidden shadow-xs">
-        <div className="overflow-x-auto max-h-[640px]">
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-gray-200 dark:border-border/40 bg-gray-50/70 dark:bg-muted/30">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            {sortedClassrooms.length} classes · Scroll horizontally or use arrows to view all columns
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollMatrix(-420)}
+              aria-label="Scroll matrix left"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-border/60 bg-card hover:bg-muted text-foreground transition active:scale-[0.98]"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              Left
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollMatrix(420)}
+              aria-label="Scroll matrix right"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-border/60 bg-card hover:bg-muted text-foreground transition active:scale-[0.98]"
+            >
+              Right
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+        <div
+          ref={matrixScrollRef}
+          className="overflow-auto max-h-[68vh] scroll-smooth"
+        >
           <table className="w-full border-collapse text-left text-xs">
             {/* Table Header: Canonically ordered classes */}
-            <thead className="bg-gray-50/90 dark:bg-muted/60 sticky top-0 z-10 backdrop-blur-xs border-b border-gray-200 dark:border-border/40">
+            <thead className="bg-gray-50 dark:bg-card sticky top-0 z-20 border-b border-gray-200 dark:border-border/60 shadow-xs">
               <tr>
                 {/* Sticky Left Subject Column */}
-                <th className="sticky left-0 z-20 bg-gray-100 bg-muted/60 p-3 min-w-[220px] max-w-[260px] font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider text-[11px] border-r border-gray-200 dark:border-border/40 shadow-sm">
+                <th className="sticky left-0 z-30 bg-gray-100 dark:bg-card p-3 min-w-[230px] max-w-[260px] font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider text-[11px] border-r border-gray-200 dark:border-border/60 shadow-sm">
                   Subject Catalog ({sortedSubjects.length})
                 </th>
 
@@ -800,11 +838,11 @@ export default function SubjectMappingTab({
                     key={cls.id}
                     onClick={() => handleToggleClassColumn(cls)}
                     title={`Click to bulk toggle all subjects for ${cls.displayName}`}
-                    className="p-3 min-w-[120px] font-bold text-gray-900 dark:text-white text-center cursor-pointer hover:bg-primary/10 transition select-none border-r border-gray-100 dark:border-border/40"
+                    className="p-3 min-w-[126px] bg-gray-50 dark:bg-card font-bold text-gray-900 dark:text-white text-center cursor-pointer hover:bg-primary/10 transition select-none border-r border-gray-100 dark:border-border/40 whitespace-nowrap"
                   >
-                    <div className="font-bold text-xs truncate">{cls.displayName}</div>
-                    <div className="text-[10px] text-gray-400 font-mono font-normal">
-                      {cls.gradeLevel}
+                    <div className="font-semibold text-xs truncate">{cls.displayName}</div>
+                    <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
+                      {cls.gradeLevel.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}
                     </div>
                   </th>
                 ))}
@@ -829,8 +867,8 @@ export default function SubjectMappingTab({
                         <span className="truncate block font-bold text-xs text-gray-800 dark:text-gray-100">
                           {sub.name}
                         </span>
-                        <span className="text-[10px] text-gray-400 font-mono block">
-                          {sub.code} · {sub.subjectType || "THEORY"}
+                        <span className="text-[10px] text-muted-foreground block mt-0.5">
+                          <span className="font-mono">{sub.code}</span> · {formatSubjectType(sub.subjectType)}
                         </span>
                       </div>
                       <span className="text-[10px] text-primary opacity-0 group-hover:opacity-100 transition shrink-0">

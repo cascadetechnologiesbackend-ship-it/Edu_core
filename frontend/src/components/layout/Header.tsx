@@ -18,14 +18,9 @@ import { secureSignOut } from "@/lib/authClient";
 import { getRoleProfileHref } from "@schoolmitra/validators";
 import { useState, useEffect, useRef } from "react";
 import { useTheme } from "next-themes";
-import dynamic from "next/dynamic";
 import { SetupGuideTrigger } from "@/components/onboarding/SetupGuideTrigger";
 import { BackButton } from "@/components/layout/BackButton";
-
-const ExamCommandSearch = dynamic(
-  () => import("@/components/exams/ExamCommandSearch").then((m) => m.ExamCommandSearch),
-  { ssr: false }
-);
+import { ExamCommandSearch } from "@/components/exams/ExamCommandSearch";
 
 interface BreadcrumbItem {
   label: string;

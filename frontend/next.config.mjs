@@ -59,7 +59,7 @@ const nextConfig = {
       process.env.RENDER_GIT_COMMIT ||
       process.env.VERCEL_GIT_COMMIT_SHA ||
       process.env.GITHUB_SHA ||
-      Date.now().toString(36),
+      "dev",
   },
 
   // ESLint is checked in CI; ignore in Next.js cloud container builds to avoid devDependency drift
@@ -135,7 +135,9 @@ const nextConfig = {
                 : `script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com https://cdn.razorpay.com https://www.clarity.ms https://scripts.clarity.ms${extraRzpOrigins ? ` ${extraRzpOrigins}` : ""}`,
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' data: https://fonts.gstatic.com",
-              "img-src 'self' data: blob: https:",
+              process.env.NODE_ENV === "production"
+                ? "img-src 'self' data: blob: https:"
+                : "img-src 'self' data: blob: https: http://localhost:9000 http://127.0.0.1:9000",
               `connect-src 'self' https://api.razorpay.com https://*.razorpay.com https://*.clarity.ms https://c.bing.com${extraRzpOrigins ? ` ${extraRzpOrigins}` : ""}`,
               `frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com${extraRzpOrigins ? ` ${extraRzpOrigins}` : ""}`,
               "object-src 'none'",
