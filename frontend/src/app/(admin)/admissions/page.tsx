@@ -91,16 +91,15 @@ export default async function AdmissionsDashboard({
           <Link
             href="/admissions/mid-year/new"
             prefetch={false}
-            className="w-full sm:w-auto"
+            className="w-full sm:w-auto min-h-[44px] bg-card hover:bg-muted/60 text-foreground font-semibold py-2.5 px-4 rounded-xl border border-border/60 shadow-xs transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer"
           >
-            <button className="w-full sm:w-auto min-h-[44px] bg-card hover:bg-muted/60 text-foreground font-semibold py-2.5 px-4 rounded-xl border border-border/60 shadow-xs transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer">
-              + Mid-Year Transfer
-            </button>
+            + Mid-Year Transfer
           </Link>
-          <Link href="/admissions/new" className="w-full sm:w-auto">
-            <button className="w-full sm:w-auto min-h-[44px] bg-[#007AFF] dark:bg-[#0A84FF] hover:bg-[#0068DB] dark:hover:bg-[#0071E3] text-white font-semibold py-2.5 px-5 rounded-xl shadow-sm transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer">
-              + New Admission
-            </button>
+          <Link
+            href="/admissions/new"
+            className="w-full sm:w-auto min-h-[44px] bg-[#007AFF] dark:bg-[#0A84FF] hover:bg-[#0068DB] dark:hover:bg-[#0071E3] text-white font-semibold py-2.5 px-5 rounded-xl shadow-sm transition-all active:scale-95 flex items-center justify-center text-sm cursor-pointer"
+          >
+            + New Admission
           </Link>
         </div>
       </div>

@@ -261,7 +261,7 @@ export function FeesDashboardClient({
 
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span className="w-2 h-2 rounded-full bg-semantic-money-in animate-pulse" />
-          Real-Time SQL Aggregated Telemetry
+          Live Collection Summary
         </div>
       </div>
 
@@ -319,7 +319,7 @@ export function FeesDashboardClient({
       <div>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
-            Band 1: Core Financial Metrics & Quick Drills
+            Key Financial Metrics &amp; Quick Drills
           </h2>
           <span className="text-xs text-gray-400">Click any card to inspect underlying ledger</span>
         </div>

@@ -75,8 +75,22 @@ export function AdminShell({
           breadcrumbs={[
             {
               label: activeSchoolName
-                ? `${activeSchoolName} Admin`
-                : "Admin",
+                ? `${activeSchoolName} ${
+                    effectiveRole === "PRINCIPAL"
+                      ? "Principal"
+                      : effectiveRole === "ACCOUNTANT"
+                        ? "Accounts"
+                        : effectiveRole === "HR_MANAGER"
+                          ? "HR"
+                          : effectiveRole === "EXAM_COORDINATOR"
+                            ? "Exams"
+                            : effectiveRole === "LIBRARIAN"
+                              ? "Library"
+                              : effectiveRole === "TRANSPORT_MANAGER"
+                                ? "Transport"
+                                : "Admin"
+                  }`
+                : "SchoolMitra",
               href: "/dashboard",
             },
           ]}

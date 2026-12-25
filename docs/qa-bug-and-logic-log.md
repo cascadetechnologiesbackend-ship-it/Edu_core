@@ -8,26 +8,32 @@
 ## Summary Table
 | BUG-ID | Severity | Role / Route | Category | Summary | Status |
 |---|---|---|---|---|---|
-| BUG-001 | Critical | `SCHOOL_ADMIN` / `SUPER_ADMIN` · `/school/refunds` | Money / Double-Posting | `processFeeRefundForActor` lacks atomic `status='APPROVED'` CAS guard → concurrent process double-reverses invoice & ledger | Open (Static Verified) |
-| BUG-002 | Major | `SCHOOL_ADMIN` / `ACCOUNTANT` · `/school/refunds` | Money / Race Condition | `requestFeeRefundForActor` checks max refundable in tx #1, inserts in tx #2 without `FOR UPDATE` → concurrent requests exceed payment amount | Open (Static Verified) |
+| BUG-001 | Critical | `SCHOOL_ADMIN` / `SUPER_ADMIN` · `/school/refunds` | Money / Double-Posting | `processFeeRefundForActor` lacks atomic `status='APPROVED'` CAS guard → concurrent process double-reverses invoice & ledger | Fixed (`05fce809`) |
+| BUG-002 | Major | `SCHOOL_ADMIN` / `ACCOUNTANT` · `/school/refunds` | Money / Race Condition | `requestFeeRefundForActor` checks max refundable in tx #1, inserts in tx #2 without `FOR UPDATE` → concurrent requests exceed payment amount | Fixed (`05fce809`) |
 | BUG-003 | Major | `SCHOOL_ADMIN` / `PRINCIPAL` · `/students/[id]` (TC Exit) | Logic / Cascade | `issueTransferCertificate` neither enforces `getStudentNocClearance` nor deactivates active bus passes / hostel allocations / library books | Open (Static Verified) |
-| BUG-004 | Major | `TEACHER` / `ADMIN` · `/exams/marks` | RBAC / Lock Bypass | `saveSimpleMarkEntriesForActor` ignores subject-level `examMarksLocks` and omits over-max / negative marks validation | Open (Static Verified) |
-| BUG-005 | Major | `EXAM_COORDINATOR` · `/exams/*` | RBAC Mismatch | `ROLE_EXAM_PERMISSIONS` grants `exam.marks.lock` to `EXAM_COORDINATOR`, but `lockExamForActor` blocks via `ADMIN_LOCK_ROLES` | Open (Static Verified) |
-| BUG-006 | Major | `HR_MANAGER` / `SCHOOL_ADMIN` · `/hr` | Multi-Tenant / RLS | `leaveEngine.ts` runs bare `db.query`/`db.insert` without `withTenant(schoolId)` (fail-closed returns 0 rows under RLS) | Open (Static Verified) |
-| BUG-007 | Major | `SCHOOL_ADMIN` · `/academics` | Multi-Tenant / RLS | `academics.ts` router line 212 runs bare `db.query.sections.findFirst` without `withTenant(schoolId)` | Open (Static Verified) |
+| BUG-004 | Major | `TEACHER` / `ADMIN` · `/exams/marks` | RBAC / Lock Bypass | `saveSimpleMarkEntriesForActor` ignores subject-level `examMarksLocks` and omits over-max / negative marks validation | Fixed (`05fce809`) |
+| BUG-005 | Major | `EXAM_COORDINATOR` · `/exams/*` | RBAC Mismatch | `ROLE_EXAM_PERMISSIONS` grants `exam.marks.lock` to `EXAM_COORDINATOR`, but `lockExamForActor` blocks via `ADMIN_LOCK_ROLES` | Fixed (`05fce809`) |
+| BUG-006 | Major | `HR_MANAGER` / `SCHOOL_ADMIN` · `/hr` | Multi-Tenant / RLS | `leaveEngine.ts` runs bare `db.query`/`db.insert` without `withTenant(schoolId)` (fail-closed returns 0 rows under RLS) | Fixed (`05fce809`) |
+| BUG-007 | Major | `SCHOOL_ADMIN` · `/academics` | Multi-Tenant / RLS | `academics.ts` router line 212 runs bare `db.query.sections.findFirst` without `withTenant(schoolId)` | Fixed (`05fce809`) |
 | BUG-008 | Major | `STUDENT` · `/student/homework` (Offline PWA) | Offline / Data Integrity | `studentSubmissionQueue.ts` lacks cross-tab/cross-call sync lock and `studentId` session scoping on shared devices | Open (Static Verified) |
 | BUG-009 | Minor | Multiple Backend Services | Concurrency / pg.Pool | Widespread `Promise.all` over `tx.query.*` inside a single `withTenant` Drizzle transaction client (reused via `AsyncLocalStorage`) | Open (Static Verified) |
 | BUG-010 | Minor | `SCHOOL_ADMIN` · `/admissions` | State Machine | `LEGAL_ADMISSION_TRANSITIONS.SCREENING` allows direct jump to `ENROLLED`, bypassing `OFFER_LETTER` / approval step | Open (Needs Confirmation) |
-| BUG-011 | Critical | `SCHOOL_ADMIN` · `/admin/day-one` & Global Setup Dock | DB Schema / 500 | `setupReadinessService.ts:746` queried nonexistent column `es.is_active` on `exam_schedules` → `500` on every admin page Setup Dock | Verified Fixed (In-Flight) |
+| BUG-011 | Critical | `SCHOOL_ADMIN` · `/admin/day-one` & Global Setup Dock | DB Schema / 500 | `setupReadinessService.ts:746` queried nonexistent column `es.is_active` on `exam_schedules` → `500` on every admin page Setup Dock | Fixed (`05fce809`) |
 | BUG-012 | Major | `SCHOOL_ADMIN` · `/hr?tab=allocations` | API / 500 & UI Revert | `hr.allocations.assignClassTeacher` returns `500 <empty response>` on conflict transfer; `<select>` stays stuck on un-saved value | Open (Live Verified) |
 | BUG-013 | Major | `SCHOOL_ADMIN` · All Admin Pages | SSR / Hydration | `SidebarIcon.tsx` (`cy` 12→8) & `Sidebar.tsx` (`data-tour-id`) hydration mismatch forces full CSR fallback & flickers `Timetables` nav link | Open (Live + Verified) |
-| BUG-014 | Minor | `SCHOOL_ADMIN` · `/hr` Overview | Logic / Data Contradiction | Shows `4 Total Staff` / `0 active` contradicting `/admin/day-one` (`4 active`); `OverviewTab.tsx:118` filters `s.status === "ACTIVE"` | Open (Live + Verified) |
-| BUG-015 | Minor | `SCHOOL_ADMIN` · `/timetables` | UX / Copy | Period 1 opens modal titled `Period 2` (Assembly off-by-one), internal `(WP1)` leak, hardcoded Hindi on EN tenant, wrong quick-fill subjects | Open (Live + Verified) |
+| BUG-014 | Minor | `SCHOOL_ADMIN` · `/hr` Overview | Logic / Data Contradiction | Shows `4 Total Staff` / `0 active` contradicting `/admin/day-one` (`4 active`); `OverviewTab.tsx:118` filters `s.status === "ACTIVE"` | Fixed (`05fce809`) |
+| BUG-015 | Minor | `SCHOOL_ADMIN` · `/timetables` | UX / Copy | Period 1 opens modal titled `Period 2` (Assembly off-by-one), internal `(WP1)` leak, hardcoded Hindi on EN tenant, wrong quick-fill subjects | Partially Fixed (Batch 2) |
 | BUG-016 | Major | All Roles · Layout Guards | Auth / Resilience | Every role layout redirects to `/login?error=SessionExpired` when `getBackendServerAuth()` returns null on transient `500`/proxy hiccups | Open (Live + Verified) |
 | BUG-017 | Minor | `SCHOOL_ADMIN` · `/settings/roles` | RBAC / UX | `EXAM_COORDINATOR` missing from Configured Roles list; Student/Parent display generic `"User"` name; sidebar omits `Role & Access` | Open (Live Verified) |
-| BUG-018 | Minor | `PRINCIPAL` · `/principal/dashboard` | UX / Copy | Breadcrumb reads `... Admin` under Principal role; `Pending roll call:` lists 12 of 15 sections with no `+3 more` indicator | Open (Live Verified) |
-| BUG-019 | Minor | `ACCOUNTANT` · `/school/fees-dashboard` | UX / Copy | Leaks wireframe headings (`BAND 1: CORE FINANCIAL METRICS...`, `Real-Time SQL Aggregated Telemetry`), breadcrumb says `Admin`, 2FA says `Leadership Seat` | Open (Live Verified) |
+| BUG-018 | Minor | `PRINCIPAL` · `/principal/dashboard` | UX / Copy | Breadcrumb reads `... Admin` under Principal role; `Pending roll call:` lists 12 of 15 sections with no `+3 more` indicator | Partially Fixed (Batch 2) |
+| BUG-019 | Minor | `ACCOUNTANT` · `/school/fees-dashboard` | UX / Copy | Leaks wireframe headings (`BAND 1: CORE FINANCIAL METRICS...`, `Real-Time SQL Aggregated Telemetry`), breadcrumb says `Admin`, 2FA says `Leadership Seat` | Fixed (Batch 2) |
 | BUG-020 | Minor | `TEACHER` · `/teacher/dashboard` | Logic / Zero-Clutter | Triggers `ACTION REQUIRED · Cutoff Passed · Attendance pending for Class 1-A (0 students)` with active `Mark Attendance` button | Open (Live Verified) |
+| BUG-021 | Major | `SCHOOL_ADMIN` · `/hr?tab=directory` | UI / Onboarding | Top-level "Onboard Staff" modal Department & Designation comboboxes (`StaffTab.tsx:1141-1165`) render empty listbox despite 12 existing departments | Fixed (Batch 2) |
+| BUG-022 | Major | `SCHOOL_ADMIN` · `/academics/classes/[id]` | Logic / Fabricated Data | Class 2 Hub with **0 enrolled students** displays fabricated `ATTENDANCE RATE: 92% (30-day avg)` (violates Charter Law #4: fabricate nothing) | Fixed (Batch 2) |
+| BUG-023 | Minor | `SCHOOL_ADMIN` · `/academics` vs Class Hub | Logic / Contradiction | `/academics` grid shows `Timetable: done` for Class 2, while Class 2 Hub Overview shows `Timetable Missing` ("No periods are scheduled yet") | Open (Run 2 Live) |
+| BUG-024 | Minor | `SCHOOL_ADMIN` · `/admissions/[id]` | UI / State Sync | After changing `APPLIED -> OFFER_LETTER`, status `<select>` shows `SCREENING (Not Allowed)` until reload | Open (Run 2 Live) |
+| BUG-025 | Major | `SCHOOL_ADMIN` · `/academics/classes/[id]?tab=roster` | Money / Logic | Newly enrolled `QA Rohan Patel` shows `FEE STATUS: PAID` before any fee payment (likely fallback when 0 invoices/overdue) | Fixed (Batch 2) |
+| BUG-026 | Minor | `SCHOOL_ADMIN` · `/admissions` | UI / Navigation | `<button>` inside `<Link>` (`+ New Admission`) and table link `APP/2026/0002` fail to trigger navigation reliably on click | Fixed (Batch 2) |
 
 ---
 
@@ -199,6 +205,7 @@
   - Quick-fill subject list shows ALL school subjects (Accountancy, Biology, Physics, etc.) for Class 1 instead of mapped subjects
   - Modal Advanced Settings hardcodes Hindi (`ROOM / कमरा`, `Unassigned / आवंटित नहीं`) on an English tenant
   - `Bell Schedule` tab badge shows `282` periods while defaulting to `School-Wide Fallback (All Classes)` (`0 periods configured`)
+  - `SECTIONS SCHEDULED` KPI stays stale (`1`) after `Copy Monday to Week` until switching tabs (`2`)
 - **Suggested Fix:** Use instructional period numbering excluding Assembly, filter quick-fill subjects to the selected class's mapped subjects, remove `(WP1)` dev suffix, localize labels cleanly, and default Bell Schedule view to a class with configured periods.
 
 ---
@@ -251,3 +258,52 @@
 - **Observation:** Shows `ACTION REQUIRED · Cutoff Passed · Attendance pending for Class 1-A (0 students) / 0 students waiting` with an active `Mark Attendance` CTA.
 - **Root Cause:** Zero-Clutter feed card emits an overdue attendance action even when the section has `0` active enrolled students.
 - **Suggested Fix:** Suppress attendance-pending / cutoff-passed cards when a section's active student count is `0`.
+
+---
+
+### BUG-021 — HR "Onboard Staff" Modal Comboboxes Render Empty Listbox
+- **Severity:** Major
+- **Source:** Run 2 Live Browser QA (`SCHOOL_ADMIN` · `/hr?tab=directory`) + Code Verification
+- **File & Lines:** `frontend/src/app/(admin)/hr/tabs/StaffTab.tsx:1141-1165`
+- **Root Cause:** Top-level "Onboard Staff" modal passes `trackDepartments` / `trackDesignations` to `<Combobox>`, which renders an empty listbox (only offering `Create new Department "..."`) even though 12 departments exist. Using "Add Staff" inside a department card works around it by pre-filling both fields.
+- **Suggested Fix:** Fix `trackDepartments` / `trackDesignations` filtering or `<Combobox>` options rendering when `selectedTrack` changes or modal opens.
+
+---
+
+### BUG-022 — Class 2 Hub Displays Fabricated `92%` Attendance Rate for 0 Enrolled Students
+- **Severity:** Major (Charter Law #4 violation: *"audit everything, fabricate nothing"*)
+- **Source:** Run 2 Live Browser QA (`SCHOOL_ADMIN` · `/academics/classes/09238ad9-70d0-43df-8664-4f5b92628aff`)
+- **Observation:** With **0 enrolled students**, Class 2 Hub renders `ATTENDANCE RATE: 92% (30-day avg)`.
+- **Suggested Fix:** Return `null` / `"—"` / `"No data"` when enrolled students or attendance records count is `0`.
+
+---
+
+### BUG-023 — `/academics` Grid & Class Hub Disagree on Timetable Readiness
+- **Severity:** Minor
+- **Source:** Run 2 Live Browser QA (`SCHOOL_ADMIN` · `/academics` vs `/academics/classes/[id]`)
+- **Observation:** `/academics` class grid displays `Timetable: done` for Class 2, while Class 2 Hub Overview reports `Timetable Missing` ("No periods are scheduled yet").
+- **Suggested Fix:** Align `/academics` grid badge with the actual `timetable_periods` count for that class (matching Class Hub).
+
+---
+
+### BUG-024 — Admissions Status `<select>` Displays Wrong Option After Transition
+- **Severity:** Minor
+- **Source:** Run 2 Live Browser QA (`SCHOOL_ADMIN` · `/admissions/[id]`)
+- **Observation:** Immediately after transitioning `APPLIED` → `OFFER_LETTER`, the status dropdown displays `SCREENING (Not Allowed)` instead of `OFFER LETTER (Current)` until reload or another transition.
+- **Suggested Fix:** Re-sync controlled `<select>` value with server-returned `status` after status mutation.
+
+---
+
+### BUG-025 — Newly Enrolled Student Shows `FEE STATUS: PAID` With Zero Payments
+- **Severity:** Major (Financial Misrepresentation / Charter Law #4)
+- **Source:** Run 2 Live Browser QA (`SCHOOL_ADMIN` · `/academics/classes/[id]?tab=roster`)
+- **Observation:** Right after enrolling `QA Rohan Patel` (`ADM-2026-0002`) into Class 1 A with no payments recorded, the Class Hub Roster badge displays `FEE STATUS: PAID`.
+- **Suggested Fix:** Distinguish `"NO INVOICES"` / `"UNBILLED"` from `"PAID"` when a student has 0 fee invoices generated; ensure fee invoice generation runs cleanly on enrollment.
+
+---
+
+### BUG-026 — `/admissions` Links & `+ New Admission` Button Unreliable on Click
+- **Severity:** Minor
+- **Source:** Run 2 Live Browser QA (`SCHOOL_ADMIN` · `/admissions`)
+- **Observation:** `<button>` nested inside `<Link>` (`+ New Admission`) and table link `APP/2026/0002` failed to trigger client navigation reliably; direct URL navigation worked immediately.
+- **Suggested Fix:** Avoid nesting interactive `<button>` inside `<Link>` (style `<Link>` directly as button) and ensure row/link click targets are unobstructed.
