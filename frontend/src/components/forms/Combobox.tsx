@@ -11,6 +11,9 @@ export interface ComboboxOption {
   group?: string | undefined;
   description?: string | undefined;
   badge?: string | undefined;
+  avatarInitials?: string | undefined;
+  avatarClassName?: string | undefined;
+  searchText?: string | undefined;
 }
 
 export interface ComboboxProps {
@@ -103,7 +106,8 @@ export function Combobox({
       const matchHi = opt.labelHi?.toLowerCase().includes(q);
       const matchVal = opt.value.toLowerCase().includes(q);
       const matchDesc = opt.description?.toLowerCase().includes(q);
-      return matchLabel || matchHi || matchVal || matchDesc;
+      const matchSearch = opt.searchText?.toLowerCase().includes(q);
+      return matchLabel || matchHi || matchVal || matchDesc || matchSearch;
     });
   }, [options, activeGroup, showAll, query]);
 
@@ -227,9 +231,18 @@ export function Combobox({
                 : "bg-white dark:bg-slate-900 border-gray-300 dark:border-slate-700 text-gray-900 dark:text-gray-100 hover:border-gray-400 dark:hover:border-slate-600 focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-xs"
             }`}
           >
-            <span className={`truncate text-left ${!selectedOption ? "text-gray-400 dark:text-gray-500" : ""}`}>
-              {selectedOption ? displayLabel : placeholder}
-            </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              {selectedOption?.avatarInitials && (
+                <span
+                  className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold shrink-0 ${selectedOption.avatarClassName || "bg-blue-500/15 text-blue-600 dark:text-blue-300 ring-1 ring-blue-500/20"}`}
+                >
+                  {selectedOption.avatarInitials}
+                </span>
+              )}
+              <span className={`truncate text-left ${!selectedOption ? "text-muted-foreground font-normal" : ""}`}>
+                {selectedOption ? displayLabel : placeholder}
+              </span>
+            </div>
             <div className="flex items-center gap-1 ml-2 shrink-0">
               {clearable && selectedOption && !disabled && (
                 <span
@@ -255,7 +268,12 @@ export function Combobox({
             sideOffset={6}
             data-radix-scroll-lock-ignore="true"
             data-scroll-lock-ignore="true"
-            className="z-[100] w-[var(--radix-popover-trigger-width)] min-w-[240px] max-w-[calc(100vw-2rem)] bg-card border border-border/70 rounded-2xl shadow-2xl p-1.5 text-xs md:text-sm text-foreground animate-in fade-in-0 zoom-in-95 backdrop-blur-xl"
+            style={{
+              width: "var(--radix-popover-trigger-width)",
+              minWidth: "260px",
+              maxWidth: "calc(100vw - 2rem)",
+            }}
+            className="z-[100] bg-card border border-border/70 rounded-2xl shadow-2xl p-1.5 text-xs md:text-sm text-foreground animate-in fade-in-0 zoom-in-95 backdrop-blur-xl"
             onKeyDown={handleKeyDown}
           >
             {/* Search Input */}
@@ -333,25 +351,34 @@ export function Combobox({
                             : "text-foreground/90 hover:bg-muted/50"
                         }`}
                       >
-                        <div className="flex flex-col min-w-0 pr-2 gap-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="truncate font-medium">{opt.label}</span>
-                            {opt.labelHi && (
-                              <span className="text-[11px] text-muted-foreground font-normal shrink-0">
-                                {opt.labelHi}
-                              </span>
-                            )}
-                            {opt.badge && (
-                              <span className="text-[10px] px-1.5 py-0.5 bg-muted text-muted-foreground rounded-md shrink-0 font-normal">
-                                {opt.badge}
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1 pr-2">
+                          {opt.avatarInitials && (
+                            <span
+                              className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${opt.avatarClassName || "bg-blue-500/15 text-blue-600 dark:text-blue-300 ring-1 ring-blue-500/20"}`}
+                            >
+                              {opt.avatarInitials}
+                            </span>
+                          )}
+                          <div className="flex flex-col min-w-0 gap-0.5 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="truncate font-semibold text-[13px] leading-tight">{opt.label}</span>
+                              {opt.labelHi && (
+                                <span className="text-[11px] text-muted-foreground font-normal shrink-0">
+                                  {opt.labelHi}
+                                </span>
+                              )}
+                              {opt.badge && (
+                                <span className="text-[10px] px-1.5 py-0.5 bg-muted/80 border border-border/50 text-muted-foreground rounded-md shrink-0 font-medium leading-none">
+                                  {opt.badge}
+                                </span>
+                              )}
+                            </div>
+                            {opt.description && (
+                              <span className="text-[11px] text-muted-foreground truncate leading-tight">
+                                {opt.description}
                               </span>
                             )}
                           </div>
-                          {opt.description && (
-                            <span className="text-[11px] text-muted-foreground truncate">
-                              {opt.description}
-                            </span>
-                          )}
                         </div>
                         {isSelected && (
                           <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 ml-1" />
